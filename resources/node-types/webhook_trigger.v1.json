@@ -1,0 +1,29 @@
+{
+  "node_type": "webhook_trigger",
+  "version": 1,
+  "definition": {
+    "name": "When a request arrives",
+    "description": "Start this path when another service calls its protected webhook address.",
+    "category": "triggers",
+    "placement": "start_only",
+    "fields": [],
+    "data_outputs": [],
+    "inputs": [],
+    "outputs": [
+      {
+        "id": "next",
+        "label": "Continue",
+        "max_connections": null
+      }
+    ],
+    "execution": {
+      "kind": "trigger",
+      "trigger": "webhook"
+    },
+    "duration_hint": {
+      "min_ms": 0,
+      "default_ms": 1,
+      "max_ms": 10
+    }
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "node_type": "schedule_trigger",
+  "version": 1,
+  "definition": {
+    "name": "Run on a schedule",
+    "description": "Start this path automatically using your schedule and timezone.",
+    "category": "triggers",
+    "placement": "start_only",
+    "fields": [
+      {
+        "key": "cron",
+        "label": "Schedule",
+        "description": "Minute hour day month weekday (1=Sunday, 7=Saturday).",
+        "kind": "string",
+        "required": true,
+        "nullable": false,
+        "default": "0 9 * * *",
+        "min_length": 1,
+        "max_length": 100,
+        "choices": []
+      },
+      {
+        "key": "timezone",
+        "label": "Timezone",
+        "description": "IANA timezone name, for example Asia/Kuala_Lumpur.",
+        "kind": "string",
+        "required": true,
+        "nullable": false,
+        "default": "Asia/Kuala_Lumpur",
+        "min_length": 1,
+        "max_length": 100,
+        "choices": []
+      }
+    ],
+    "data_outputs": [],
+    "inputs": [],
+    "outputs": [
+      {
+        "id": "next",
+        "label": "Continue",
+        "max_connections": null
+      }
+    ],
+    "execution": {
+      "kind": "trigger",
+      "trigger": "schedule"
+    },
+    "duration_hint": {
+      "min_ms": 0,
+      "default_ms": 1,
+      "max_ms": 10
+    }
+  }
+}

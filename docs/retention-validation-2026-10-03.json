@@ -1,0 +1,11 @@
+{
+  "database": "ai_workflow_retention_verify_01m40tww3g6ykrb1qcn358sbrh",
+  "archive_directory": "target/retention-validation/01m40tww3g6ykrb1qcn358sbrh",
+  "checks_passed": 14,
+  "http_checks_passed": 3,
+  "actual_environment_retention_enabled": false,
+  "notes": [
+    "Isolated databases only; no retention cleanup in the application's current database.",
+    "Archive restoration and complete execution API 410 regression were not exercised."
+  ]
+}

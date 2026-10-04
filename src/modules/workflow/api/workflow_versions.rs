@@ -1,0 +1,144 @@
+use crate::{
+    api::routes::{
+        request_auth::user,
+        response::{ApiError, ApiJson, success},
+    },
+    app::state::AppState,
+    modules::workflow::{
+        api::{
+            dto::workflow_version_response::{
+                RestoredDraftResponse, VersionResponse, VersionSummaryResponse,
+            },
+            workflows::workflow_id,
+        },
+        application::{
+            workflow_repository::WorkflowRepositoryError as Error,
+            workflow_version_service::WorkflowVersionService,
+        },
+    },
+};
+use axum::{
+    Router,
+    extract::{DefaultBodyLimit, Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use serde::Deserialize;
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/workflows/{workflow_id}/publish", post(publish))
+        .route("/api/workflows/{workflow_id}/versions", get(list))
+        .route(
+            "/api/workflows/{workflow_id}/versions/{version}/restore",
+            post(restore),
+        )
+        .route(
+            "/api/workflows/{workflow_id}/versions/{version}",
+            get(detail),
+        )
+        .layer(DefaultBodyLimit::max(16 * 1024))
+        .layer(axum::middleware::from_fn(
+            crate::api::routes::no_store::no_store,
+        ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PublishRequest {
+    revision: i64,
+    version_note: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VersionQuery {
+    before: Option<u32>,
+    limit: Option<u32>,
+}
+
+async fn publish(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    ApiJson(body): ApiJson<PublishRequest>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    let version = WorkflowVersionService::publish(
+        &s.workflow_version_service(),
+        workflow_id(&id)?,
+        actor,
+        body.revision,
+        body.version_note,
+    )
+    .await?;
+    Ok((StatusCode::CREATED, success(VersionResponse::from(version))).into_response())
+}
+
+async fn list(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    query: Result<Query<VersionQuery>, axum::extract::rejection::QueryRejection>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    let Query(query) = query.map_err(|_| Error::InvalidInput)?;
+    let versions = WorkflowVersionService::list(
+        &s.workflow_version_service(),
+        workflow_id(&id)?,
+        actor,
+        query.before,
+        query.limit.unwrap_or(20),
+    )
+    .await?;
+    Ok(success(
+        versions
+            .into_iter()
+            .map(VersionSummaryResponse::from)
+            .collect::<Vec<_>>(),
+    )
+    .into_response())
+}
+
+async fn detail(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path((id, version)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    let version = version.parse::<u32>().map_err(|_| Error::InvalidInput)?;
+    let snapshot = WorkflowVersionService::get(
+        &s.workflow_version_service(),
+        workflow_id(&id)?,
+        actor,
+        version,
+    )
+    .await?;
+    Ok(success(VersionResponse::from(snapshot)).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RestoreRequest {
+    revision: i64,
+}
+
+async fn restore(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path((id, version)): Path<(String, String)>,
+    ApiJson(body): ApiJson<RestoreRequest>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    let version = version.parse::<u32>().map_err(|_| Error::InvalidInput)?;
+    let draft = WorkflowVersionService::restore(
+        &s.workflow_version_service(),
+        workflow_id(&id)?,
+        actor,
+        version,
+        body.revision,
+    )
+    .await?;
+    Ok(success(RestoredDraftResponse::from(draft)).into_response())
+}

@@ -1,0 +1,272 @@
+use std::collections::HashMap;
+
+use chrono::{DateTime, Utc};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::modules::{
+    node_catalog::domain::node_type::NodeType,
+    workflow::domain::{data_binding::resolve_settings, version::WorkflowVersion},
+};
+use crate::shared::types::id::{ExecutionId, NodeId, TaskId, UserId, WorkflowId, WorkspaceId};
+
+pub const MAX_INPUT_BYTES: usize = 8192;
+pub const MAX_OUTPUT_BYTES: usize = 8192;
+pub const MAX_ACTIVE_EXECUTIONS: i64 = 100;
+pub const NODE_TIMEOUT_SECONDS: u64 = 130;
+pub const NODE_LEASE_SECONDS: i64 = 180;
+
+pub fn valid_outputs(definition: &NodeType, outputs: &Map<String, Value>) -> bool {
+    use crate::modules::node_catalog::domain::node_type::SettingKind;
+    outputs.len() == definition.data_outputs.len()
+        && definition.data_outputs.iter().all(|field| {
+            outputs.get(&field.key).is_some_and(|value| {
+                if value.is_null() {
+                    return field.nullable;
+                }
+                match field.kind {
+                    SettingKind::String => value.is_string(),
+                    SettingKind::Integer => value.is_i64(),
+                    SettingKind::Boolean => value.is_boolean(),
+                    SettingKind::Object => value.is_object(),
+                    SettingKind::Array => value.is_array(),
+                }
+            })
+        })
+        && serde_json::to_vec(outputs).is_ok_and(|bytes| bytes.len() <= MAX_OUTPUT_BYTES)
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExecutionMode {
+    #[default]
+    Published,
+    Draft,
+}
+
+#[derive(Clone, Copy)]
+pub enum ExecutionSource {
+    Retry {
+        id: ExecutionId,
+        revision: i64,
+    },
+    Triggered {
+        delivery_id: Option<crate::shared::types::id::WebhookDeliveryId>,
+        activation_revision: i64,
+        body_hash: Option<[u8; 32]>,
+        version: u32,
+        revision: i64,
+        due: Option<DateTime<Utc>>,
+    },
+    Published(u32),
+    Draft(i64),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExecutionStatus {
+    Queued,
+    Running,
+    Completed,
+    Failed,
+    Cancelled,
+}
+
+impl ExecutionStatus {
+    pub fn terminal(self) -> bool {
+        matches!(self, Self::Completed | Self::Failed | Self::Cancelled)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeStatus {
+    Pending,
+    Running,
+    Completed,
+    Skipped,
+    Failed,
+    Cancelled,
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct NodeRun {
+    pub started_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<DateTime<Utc>>,
+    pub node_id: NodeId,
+    pub status: NodeStatus,
+    pub outputs: Map<String, Value>,
+    pub selected_ports: Vec<String>,
+    pub error_code: Option<String>,
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Execution {
+    #[serde(default)]
+    pub archived: bool,
+    pub estimate: Option<crate::modules::execution::domain::prediction::WorkflowEstimate>,
+    pub id: ExecutionId,
+    pub retry_of: Option<ExecutionId>,
+    pub trigger_revision: Option<i64>,
+    #[serde(skip)]
+    pub webhook_body_hash: Option<String>,
+    pub entry_node_id: Option<crate::shared::types::id::NodeId>,
+    pub task_id: Option<TaskId>,
+    pub workflow_id: WorkflowId,
+    pub workspace_id: WorkspaceId,
+    pub version: Option<u32>,
+    pub mode: ExecutionMode,
+    pub source_revision: i64,
+    pub started_by: UserId,
+    pub request_key: String,
+    pub input: Map<String, Value>,
+    pub status: ExecutionStatus,
+    pub revision: i64,
+    pub nodes: Vec<NodeRun>,
+    pub active_node_id: Option<NodeId>,
+    pub lease_until: Option<DateTime<Utc>>,
+    pub error_code: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub finished_at: Option<DateTime<Utc>>,
+}
+
+impl Execution {
+    pub fn new(
+        snapshot: &WorkflowVersion,
+        actor: UserId,
+        request_key: String,
+        input: Map<String, Value>,
+        now: DateTime<Utc>,
+    ) -> Self {
+        Self {
+            archived: false,
+            estimate: None,
+            id: ExecutionId::new(),
+            retry_of: None,
+            trigger_revision: None,
+            webhook_body_hash: None,
+            entry_node_id: None,
+            task_id: None,
+            workflow_id: snapshot.summary.workflow_id,
+            workspace_id: snapshot.summary.workspace_id,
+            version: Some(snapshot.summary.version),
+            mode: ExecutionMode::Published,
+            source_revision: snapshot.summary.source_revision,
+            started_by: actor,
+            request_key,
+            input,
+            status: ExecutionStatus::Queued,
+            revision: 1,
+            nodes: snapshot
+                .nodes
+                .iter()
+                .map(|node| NodeRun {
+                    started_at: None,
+                    finished_at: None,
+                    node_id: node.id,
+                    status: NodeStatus::Pending,
+                    outputs: Map::new(),
+                    selected_ports: Vec::new(),
+                    error_code: None,
+                })
+                .collect(),
+            active_node_id: None,
+            lease_until: None,
+            error_code: None,
+            created_at: now,
+            updated_at: now,
+            finished_at: None,
+        }
+    }
+
+    pub fn stop(&mut self, status: ExecutionStatus, code: Option<&str>, now: DateTime<Utc>) {
+        for node in &mut self.nodes {
+            if matches!(node.status, NodeStatus::Running | NodeStatus::Pending) {
+                node.finished_at = Some(now);
+                node.status =
+                    if node.status == NodeStatus::Running && status == ExecutionStatus::Failed {
+                        node.error_code = code.map(str::to_owned);
+                        NodeStatus::Failed
+                    } else {
+                        NodeStatus::Cancelled
+                    };
+            }
+        }
+        self.status = status;
+        self.error_code = code.map(str::to_owned);
+        self.active_node_id = None;
+        self.lease_until = None;
+        self.finished_at = Some(now);
+    }
+
+    pub fn schedule(&mut self, snapshot: &WorkflowVersion, now: DateTime<Utc>) -> Option<usize> {
+        loop {
+            let mut skipped = false;
+            for index in 0..self.nodes.len() {
+                if self.nodes[index].status != NodeStatus::Pending {
+                    continue;
+                }
+                let incoming: Vec<_> = snapshot
+                    .edges
+                    .iter()
+                    .filter(|edge| edge.target_node_id == self.nodes[index].node_id)
+                    .collect();
+                if incoming.iter().any(|edge| {
+                    self.nodes
+                        .iter()
+                        .find(|node| node.node_id == edge.source_node_id)
+                        .is_none_or(|node| {
+                            !matches!(node.status, NodeStatus::Completed | NodeStatus::Skipped)
+                        })
+                }) {
+                    continue;
+                }
+                let active = incoming.is_empty()
+                    || incoming.iter().any(|edge| {
+                        self.nodes.iter().any(|node| {
+                            node.node_id == edge.source_node_id
+                                && node.status == NodeStatus::Completed
+                                && node.selected_ports.contains(&edge.source_port)
+                        })
+                    });
+                if active {
+                    return Some(index);
+                }
+                self.nodes[index].status = NodeStatus::Skipped;
+                self.nodes[index].finished_at = Some(now);
+                skipped = true;
+            }
+            if !skipped {
+                return None;
+            }
+        }
+    }
+
+    pub fn settings(
+        &self,
+        snapshot: &WorkflowVersion,
+        index: usize,
+    ) -> Result<(NodeType, Map<String, Value>), &'static str> {
+        let node = snapshot
+            .nodes
+            .iter()
+            .find(|node| node.id == self.nodes[index].node_id)
+            .ok_or("INVALID_SNAPSHOT")?;
+        let definition = snapshot
+            .node_definitions
+            .iter()
+            .find(|item| item.node_type == node.node_type && item.version == node.node_type_version)
+            .ok_or("INVALID_SNAPSHOT")?;
+        let outputs: HashMap<_, _> = self
+            .nodes
+            .iter()
+            .filter(|node| node.status == NodeStatus::Completed)
+            .map(|node| (node.node_id, node.outputs.clone()))
+            .collect();
+        let settings = resolve_settings(node, definition, &outputs, &self.input)
+            .map_err(|_| "SETTING_RESOLUTION_FAILED")?;
+        Ok((definition.clone(), settings))
+    }
+}

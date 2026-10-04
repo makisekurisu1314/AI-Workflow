@@ -1,0 +1,33 @@
+[package]
+name = "ai_workflow"
+version = "0.1.0"
+edition = "2024"
+[dependencies]
+futures-util = "0.3"
+axum = "0.8"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+async-trait = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+ulid = { version = "3", features = ["serde"] }
+mongodb = { version = "3", features = ["bson-3"] }
+argon2 = "0.6"
+jsonwebtoken = { version = "11", features = ["rust_crypto"] }
+dotenvy = "0.15"
+sha2 = "0.11"
+bson = { version = "3", features = ["chrono-0_4", "serde_with-3"] }
+getrandom = "0.4"
+url = "2"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls", "ring", "webpki-roots"] }
+hex = "0.4"
+base64 = "0.22"
+serde_with = "3"
+
+ring = "0.17"
+cron = "0.17.0"
+chrono-tz = "0.10.4"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }

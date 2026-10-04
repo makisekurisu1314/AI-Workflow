@@ -1,0 +1,142 @@
+{
+  "node_type": "discord_send_message",
+  "version": 1,
+  "definition": {
+    "name": "Discord: Send a message",
+    "description": "Post a message to a Discord text channel. Use this to share an update or let your team know that work is ready.",
+    "category": "communication",
+    "placement": "anywhere",
+    "fields": [
+      {
+        "key": "connection",
+        "label": "Discord connection",
+        "description": "Choose a saved Discord bot connection. The bot must be able to view this channel and send messages.",
+        "kind": "string",
+        "required": true,
+        "nullable": false,
+        "min_length": 26,
+        "max_length": 26,
+        "choices": []
+      },
+      {
+        "key": "channel_id",
+        "label": "Channel",
+        "description": "Paste the channel ID: enable Developer Mode in Discord, then right-click the channel and choose Copy Channel ID.",
+        "kind": "string",
+        "required": true,
+        "nullable": false,
+        "min_length": 17,
+        "max_length": 20,
+        "choices": []
+      },
+      {
+        "key": "message",
+        "label": "Message",
+        "description": "Write the message to send, or use text from an earlier step. Example: The report is ready for review. Mentions will not notify people.",
+        "kind": "string",
+        "required": true,
+        "nullable": false,
+        "min_length": 1,
+        "max_length": 2000,
+        "choices": []
+      }
+    ],
+    "inputs": [
+      {
+        "id": "in",
+        "label": "Start this step"
+      }
+    ],
+    "outputs": [
+      {
+        "id": "out",
+        "label": "Done",
+        "max_connections": 1
+      }
+    ],
+    "execution": {
+      "kind": "http",
+      "method": "POST",
+      "url": "https://discord.com/api/v10",
+      "path": [
+        {
+          "source": "literal",
+          "value": "channels"
+        },
+        {
+          "source": "setting",
+          "field": "channel_id"
+        },
+        {
+          "source": "literal",
+          "value": "messages"
+        }
+      ],
+      "query": {},
+      "headers": {
+        "user-agent": {
+          "source": "literal",
+          "value": "AI-Workflow"
+        }
+      },
+      "body": {
+        "source": "object",
+        "fields": {
+          "content": {
+            "source": "setting",
+            "field": "message"
+          },
+          "allowed_mentions": {
+            "source": "literal",
+            "value": {
+              "parse": []
+            }
+          }
+        }
+      },
+      "credential_injection": {
+        "mode": "api_key",
+        "header": "authorization",
+        "prefix": "Bot "
+      },
+      "response": {
+        "message_id": {
+          "source": "json",
+          "pointer": "/id"
+        },
+        "channel_id": {
+          "source": "json",
+          "pointer": "/channel_id"
+        }
+      },
+      "success_statuses": [
+        200
+      ],
+      "max_response_bytes": 262144,
+      "credential_field": "connection",
+      "timeout_seconds": 30,
+      "max_retries": 0
+    },
+    "data_outputs": [
+      {
+        "key": "message_id",
+        "label": "Sent message ID",
+        "description": "The ID of the message that Discord created.",
+        "kind": "string",
+        "nullable": false
+      },
+      {
+        "key": "channel_id",
+        "label": "Channel ID",
+        "description": "The channel where the message was posted.",
+        "kind": "string",
+        "nullable": false
+      }
+    ],
+    "duration_hint": {
+      "min_ms": 200,
+      "default_ms": 1000,
+      "max_ms": 5000
+    }
+  }
+}

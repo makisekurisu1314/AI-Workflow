@@ -1,0 +1,110 @@
+{
+  "node_type": "ai_generate_text",
+  "version": 1,
+  "definition": {
+    "name": "Generate text",
+    "description": "Ask AI to write, summarize, translate or answer a question.",
+    "category": "ai",
+    "placement": "anywhere",
+    "fields": [
+      {
+        "key": "connection",
+        "label": "AI connection",
+        "description": "Leave empty to use the workspace or platform default.",
+        "kind": "string",
+        "required": false,
+        "nullable": false,
+        "min_length": 0,
+        "max_length": 26,
+        "choices": [],
+        "default": ""
+      },
+      {
+        "key": "model",
+        "label": "Model override",
+        "description": "Leave empty to use the selected connection model.",
+        "kind": "string",
+        "required": false,
+        "nullable": false,
+        "min_length": 0,
+        "max_length": 200,
+        "choices": [],
+        "default": ""
+      },
+      {
+        "key": "instruction",
+        "label": "Instructions",
+        "description": "Describe what the AI should do.",
+        "kind": "string",
+        "required": false,
+        "nullable": false,
+        "min_length": 0,
+        "max_length": 4000,
+        "choices": [],
+        "default": "Respond clearly and concisely."
+      },
+      {
+        "key": "input",
+        "label": "Text or question",
+        "description": "Enter text or bind an earlier step output.",
+        "kind": "string",
+        "required": true,
+        "nullable": false,
+        "min_length": 1,
+        "max_length": 6000,
+        "choices": []
+      },
+      {
+        "key": "max_output_tokens",
+        "label": "Maximum response tokens",
+        "description": "Limits response length and reserves workspace allowance.",
+        "kind": "integer",
+        "required": true,
+        "nullable": false,
+        "default": 512,
+        "minimum": 1,
+        "maximum": 8192,
+        "choices": []
+      }
+    ],
+    "inputs": [
+      {
+        "id": "in",
+        "label": "Start"
+      }
+    ],
+    "outputs": [
+      {
+        "id": "next",
+        "label": "Continue",
+        "max_connections": 1
+      }
+    ],
+    "execution": {
+      "kind": "ai_text"
+    },
+    "data_outputs": [
+      {
+        "key": "text",
+        "label": "Generated text",
+        "description": "Generated text",
+        "kind": "string",
+        "nullable": false
+      },
+      {
+        "key": "model",
+        "label": "Reported model",
+        "description": "Reported model",
+        "kind": "string",
+        "nullable": false
+      },
+      {
+        "key": "usage",
+        "label": "Reported token usage",
+        "description": "Reported token usage",
+        "kind": "object",
+        "nullable": false
+      }
+    ]
+  }
+}

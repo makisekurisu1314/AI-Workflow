@@ -1,0 +1,131 @@
+{
+  "node_type": "ai_extract_data",
+  "version": 1,
+  "definition": {
+    "name": "Extract information",
+    "description": "Turn text into named fields, such as a person, date or amount, for the next step.",
+    "category": "ai",
+    "placement": "anywhere",
+    "fields": [
+      {
+        "key": "connection",
+        "label": "AI connection",
+        "description": "Leave empty to use the workspace or platform default.",
+        "kind": "string",
+        "required": false,
+        "nullable": false,
+        "min_length": 0,
+        "max_length": 26,
+        "choices": [],
+        "default": ""
+      },
+      {
+        "key": "model",
+        "label": "Model override",
+        "description": "Leave empty to use the selected connection model.",
+        "kind": "string",
+        "required": false,
+        "nullable": false,
+        "min_length": 0,
+        "max_length": 200,
+        "choices": [],
+        "default": ""
+      },
+      {
+        "key": "instruction",
+        "label": "Instructions",
+        "description": "Describe what the AI should do.",
+        "kind": "string",
+        "required": false,
+        "nullable": false,
+        "min_length": 0,
+        "max_length": 4000,
+        "choices": [],
+        "default": "Extract the requested fields from the supplied text. Use null for unknown values when the schema permits it."
+      },
+      {
+        "key": "input",
+        "label": "Text or question",
+        "description": "Enter text or bind an earlier step output.",
+        "kind": "string",
+        "required": true,
+        "nullable": false,
+        "min_length": 1,
+        "max_length": 6000,
+        "choices": []
+      },
+      {
+        "key": "max_output_tokens",
+        "label": "Maximum response tokens",
+        "description": "Limits response length and reserves workspace allowance.",
+        "kind": "integer",
+        "required": true,
+        "nullable": false,
+        "default": 1024,
+        "minimum": 1,
+        "maximum": 8192,
+        "choices": []
+      },
+      {
+        "key": "schema",
+        "label": "Fields to extract",
+        "description": "Strict object schema: declare properties, require every field and disable additional properties. Use nullable types for unknown values.",
+        "kind": "object",
+        "required": true,
+        "nullable": false,
+        "default": {
+          "type": "object",
+          "properties": {
+            "summary": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "summary"
+          ],
+          "additionalProperties": false
+        },
+        "choices": []
+      }
+    ],
+    "inputs": [
+      {
+        "id": "in",
+        "label": "Start"
+      }
+    ],
+    "outputs": [
+      {
+        "id": "next",
+        "label": "Continue",
+        "max_connections": 1
+      }
+    ],
+    "execution": {
+      "kind": "ai_structured"
+    },
+    "data_outputs": [
+      {
+        "key": "data",
+        "label": "Extracted information",
+        "description": "Validated JSON object. Reference its fields with a JSON pointer.",
+        "kind": "object",
+        "nullable": false
+      },
+      {
+        "key": "model",
+        "label": "Reported model",
+        "description": "Reported model",
+        "kind": "string",
+        "nullable": false
+      },
+      {
+        "key": "usage",
+        "label": "Reported token usage",
+        "description": "Reported token usage",
+        "kind": "object",
+        "nullable": false
+      }
+    ]
+  }
+}

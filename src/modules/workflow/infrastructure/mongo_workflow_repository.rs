@@ -1,0 +1,390 @@
+use crate::modules::credential::infrastructure::bson_models::CredentialDocument;
+use crate::modules::workflow::infrastructure::bson_models::WorkflowDocument;
+use crate::modules::workflow::infrastructure::bson_models::WorkflowVersionDocument;
+use crate::modules::workspace::infrastructure::bson_models::WorkspaceDocument;
+use async_trait::async_trait;
+use mongodb::{
+    Client, ClientSession, Collection, Database, IndexModel,
+    bson::{self, Bson, Document, doc},
+    options::{Acknowledgment, IndexOptions, ReadConcern, ReturnDocument, WriteConcern},
+};
+
+use crate::modules::audit::infrastructure::audit_outbox;
+use crate::{
+    modules::{
+        audit::domain::AuditEvent,
+        workflow::{
+            application::workflow_repository::{WorkflowRepository, WorkflowRepositoryError},
+            domain::Workflow,
+        },
+        workspace::domain::{Workspace, WorkspacePermission},
+    },
+    shared::types::id::{UserId, WorkflowId, WorkspaceId},
+};
+
+pub struct MongoWorkflowRepository {
+    pub(super) collection: Collection<WorkflowDocument>,
+    pub(super) database: Database,
+}
+
+pub(super) fn storage(error: mongodb::error::Error) -> WorkflowRepositoryError {
+    if error.contains_label("TransientTransactionError") {
+        return WorkflowRepositoryError::Conflict;
+    }
+    if matches!(error.kind.as_ref(), mongodb::error::ErrorKind::Command(command) if command.code == 20)
+    {
+        return WorkflowRepositoryError::TransactionsRequired;
+    }
+    WorkflowRepositoryError::Storage
+}
+
+impl MongoWorkflowRepository {
+    pub async fn connect(uri: &str, database_name: &str) -> mongodb::error::Result<Self> {
+        let client = Client::with_uri_str(uri).await?;
+        Ok(Self::from_database(client.database(database_name)))
+    }
+
+    pub fn from_database(database: Database) -> Self {
+        Self {
+            collection: database.collection("workflows"),
+            database,
+        }
+    }
+
+    pub async fn ensure_indexes(&self) -> mongodb::error::Result<()> {
+        self.ensure_version_indexes().await?;
+        self.collection
+            .create_indexes([
+                IndexModel::builder()
+                    .keys(doc! { "id": 1 })
+                    .options(IndexOptions::builder().unique(true).build())
+                    .build(),
+                IndexModel::builder()
+                    .keys(doc! { "workspace_id": 1, "deleted": 1, "id": 1 })
+                    .build(),
+            ])
+            .await?;
+        Ok(())
+    }
+
+    fn value(value: &impl serde::Serialize) -> Result<Bson, WorkflowRepositoryError> {
+        bson::serialize_to_bson(value).map_err(|_| WorkflowRepositoryError::Storage)
+    }
+
+    async fn write(
+        &self,
+        workflow: &Workflow,
+        actor: UserId,
+        permission: WorkspacePermission,
+        event: AuditEvent,
+        creating: bool,
+    ) -> Result<Workflow, WorkflowRepositoryError> {
+        let topology = self
+            .database
+            .run_command(doc! { "hello": 1 })
+            .await
+            .map_err(storage)?;
+        if topology.get_str("setName").is_err() && topology.get_str("msg").ok() != Some("isdbgrid")
+        {
+            return Err(WorkflowRepositoryError::TransactionsRequired);
+        }
+        self.ensure_indexes().await.map_err(storage)?;
+        let mut session = self
+            .database
+            .client()
+            .start_session()
+            .await
+            .map_err(storage)?;
+        session
+            .start_transaction()
+            .read_concern(ReadConcern::snapshot())
+            .write_concern(
+                WriteConcern::builder()
+                    .w(Acknowledgment::Majority)
+                    .journal(true)
+                    .build(),
+            )
+            .await
+            .map_err(storage)?;
+        let result = self
+            .write_in_transaction(workflow, actor, permission, &event, creating, &mut session)
+            .await;
+        let result = match result {
+            Ok(result) => result,
+            Err(error) => {
+                let _ = session.abort_transaction().await;
+                return Err(error);
+            }
+        };
+        for _ in 0..3 {
+            match session.commit_transaction().await {
+                Ok(()) => return Ok(result),
+                Err(error) if error.contains_label("UnknownTransactionCommitResult") => continue,
+                Err(error) => return Err(storage(error)),
+            }
+        }
+        Err(WorkflowRepositoryError::Storage)
+    }
+
+    pub(super) async fn validate_snapshot(
+        &self,
+        workflow: &Workflow,
+        actor: UserId,
+        workspace: &Workspace,
+        complete: bool,
+        session: &mut ClientSession,
+    ) -> Result<
+        (
+            Vec<crate::modules::node_catalog::domain::node_type::NodeType>,
+            Vec<String>,
+        ),
+        WorkflowRepositoryError,
+    > {
+        use crate::modules::workflow::domain::validator::WorkflowValidator;
+        if complete {
+            WorkflowValidator::validate(workflow)
+        } else {
+            WorkflowValidator::validate_draft(workflow)
+        }
+        .map_err(WorkflowRepositoryError::InvalidGraph)?;
+        let mut credential_ids = Vec::new();
+        use crate::modules::node_catalog::domain::node_type::{NodeType, validate_nodes};
+        let collection = self.database.collection::<NodeType>("node_types");
+        let mut types = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for node in &workflow.nodes {
+            if seen.insert((&node.node_type, node.node_type_version)) {
+                if let Some(definition) = collection.find_one(doc! { "node_type": &node.node_type, "version": i64::from(node.node_type_version), "status": "published", "$or": [{ "workspace_id": null, "builtin": true }, { "workspace_id": workflow.workspace_id.to_string(), "builtin": false }] }).session(&mut *session).await.map_err(storage)? {
+                        types.push(definition);
+                    }
+            }
+        }
+        for definition in &types {
+            definition
+                .validate_definition(true)
+                .map_err(WorkflowRepositoryError::DefinitionInvalid)?;
+        }
+        let ids = crate::modules::credential::domain::references(workflow, &types)
+            .map_err(WorkflowRepositoryError::NodeSettings)?;
+        if !ids.is_empty() && !workspace.can(actor, WorkspacePermission::UseCredentials) {
+            return Err(WorkflowRepositoryError::Forbidden);
+        }
+        for id in ids {
+            let credential = self.database.collection::<CredentialDocument>("credentials").find_one(doc! {"id": id.to_string(), "workspace_id": workflow.workspace_id.to_string(), "deleted": false})
+                    .projection(doc! {"encrypted_secret": 0}).session(&mut *session).await.map(|record| record.map(CredentialDocument::into_domain)).map_err(storage)?
+                    .ok_or(WorkflowRepositoryError::InvalidGraph("Credential is unavailable in this workspace"))?;
+            if !crate::modules::credential::domain::compatible(
+                workflow,
+                &types,
+                id,
+                credential.kind,
+            ) {
+                return Err(WorkflowRepositoryError::InvalidGraph(
+                    "Credential type does not match HTTP injection",
+                ));
+            }
+            credential_ids.push(id.to_string());
+        }
+        let issues = validate_nodes(workflow, &types, complete);
+        if !issues.is_empty() {
+            return Err(WorkflowRepositoryError::NodeSettings(issues));
+        }
+        credential_ids.sort();
+        Ok((types, credential_ids))
+    }
+
+    async fn write_in_transaction(
+        &self,
+        workflow: &Workflow,
+        actor: UserId,
+        permission: WorkspacePermission,
+        event: &AuditEvent,
+        creating: bool,
+        session: &mut ClientSession,
+    ) -> Result<Workflow, WorkflowRepositoryError> {
+        let restoring =
+            event.action == crate::modules::audit::domain::action::WORKFLOW_VERSION_RESTORED;
+        let updates_canvas = restoring
+            || event.action == crate::modules::audit::domain::action::WORKFLOW_CANVAS_UPDATED;
+        let workspaces = self.database.collection::<WorkspaceDocument>("workspaces");
+        let filter = doc! { "id": Self::value(&workflow.workspace_id)?, "deleted": false, "members": Self::value(&actor)? };
+        let workspace = workspaces
+            .find_one(filter.clone())
+            .session(&mut *session)
+            .await
+            .map(|record| record.map(WorkspaceDocument::into_domain))
+            .map_err(storage)?
+            .ok_or(WorkflowRepositoryError::NotFound)?;
+        if !workspace.can(actor, permission)
+            || (updates_canvas && !workspace.can(actor, WorkspacePermission::ReadWorkflows))
+        {
+            return Err(WorkflowRepositoryError::Forbidden);
+        }
+        let locked = workspaces
+            .update_one(filter, doc! { "$inc": { "workflow_write_version": 1_i64 } })
+            .session(&mut *session)
+            .await
+            .map_err(storage)?;
+        if locked.matched_count != 1 {
+            return Err(WorkflowRepositoryError::Conflict);
+        }
+        let mut credential_ids = Vec::<String>::new();
+        if updates_canvas {
+            let (_, ids) = self
+                .validate_snapshot(workflow, actor, &workspace, restoring, session)
+                .await?;
+            credential_ids = ids;
+        }
+        if creating {
+            let mut document = bson::serialize_to_document(&WorkflowDocument::from(workflow))
+                .map_err(|_| WorkflowRepositoryError::Storage)?;
+            document.insert("credential_ids", credential_ids.clone());
+            document.insert(
+                "_audit_outbox",
+                vec![audit_outbox::entry(event).map_err(storage)?],
+            );
+            self.collection
+                .clone_with_type::<Document>()
+                .insert_one(document)
+                .session(&mut *session)
+                .await
+                .map_err(storage)?;
+            return Ok(workflow.clone());
+        }
+        let mut filter = doc! { "id": Self::value(&workflow.id)?, "workspace_id": Self::value(&workflow.workspace_id)?, "deleted": false,
+        "revision": workflow.revision };
+        if workflow.deleted {
+            filter.insert("active_execution_count", doc! {"$not": {"$gt": 0_i64}});
+            filter.insert("active_task_count", doc! {"$not": {"$gt": 0_i64}});
+        }
+        let mut update = audit_outbox::append(doc! {
+            "$set": { "name": &workflow.name, "description": Self::value(&workflow.description)?, "deleted": workflow.deleted,
+                "nodes": Self::value(&workflow.nodes)?, "edges": Self::value(&workflow.edges)?,
+                "updated_at": bson::DateTime::now(), "revision": workflow.revision.checked_add(1).ok_or(WorkflowRepositoryError::Conflict)? }
+        }, event, false).map_err(storage)?;
+        if updates_canvas {
+            update
+                .get_document_mut("$set")
+                .map_err(|_| WorkflowRepositoryError::Storage)?
+                .insert("credential_ids", credential_ids);
+        }
+        if restoring {
+            filter.insert("status", "draft");
+            update
+                .get_document_mut("$set")
+                .map_err(|_| WorkflowRepositoryError::Storage)?
+                .insert("variables", Self::value(&workflow.variables)?);
+        }
+        self.collection
+            .find_one_and_update(audit_outbox::bounded(filter), update)
+            .return_document(ReturnDocument::After)
+            .session(&mut *session)
+            .await
+            .map(|record| record.map(WorkflowDocument::into_domain))
+            .map_err(storage)?
+            .ok_or(WorkflowRepositoryError::Conflict)
+    }
+}
+
+#[async_trait]
+impl WorkflowRepository for MongoWorkflowRepository {
+    async fn publish(
+        &self,
+        workflow: WorkflowId,
+        actor: UserId,
+        revision: i64,
+        note: Option<String>,
+        event: AuditEvent,
+    ) -> Result<crate::modules::workflow::domain::version::WorkflowVersion, WorkflowRepositoryError>
+    {
+        self.publish_version(workflow, actor, revision, note, event)
+            .await
+    }
+    async fn versions(
+        &self,
+        workflow: WorkflowId,
+        before: Option<u32>,
+        limit: u32,
+    ) -> Result<
+        Vec<crate::modules::workflow::domain::version::WorkflowVersionSummary>,
+        WorkflowRepositoryError,
+    > {
+        self.list_versions(workflow, before, limit).await
+    }
+    async fn version(
+        &self,
+        workflow: WorkflowId,
+        version: u32,
+    ) -> Result<
+        Option<crate::modules::workflow::domain::version::WorkflowVersion>,
+        WorkflowRepositoryError,
+    > {
+        self.database
+            .collection::<WorkflowVersionDocument>("workflow_versions")
+            .find_one(doc! {"workflow_id": workflow.to_string(), "version": i64::from(version)})
+            .await
+            .map(|record| record.map(Into::into))
+            .map_err(storage)
+    }
+
+    async fn create(
+        &self,
+        workflow: &Workflow,
+        actor: UserId,
+        event: AuditEvent,
+    ) -> Result<Workflow, WorkflowRepositoryError> {
+        self.write(
+            workflow,
+            actor,
+            WorkspacePermission::CreateWorkflows,
+            event,
+            true,
+        )
+        .await
+    }
+
+    async fn find_by_id(
+        &self,
+        id: WorkflowId,
+    ) -> Result<Option<Workflow>, WorkflowRepositoryError> {
+        self.collection
+            .find_one(doc! { "id": Self::value(&id)?, "deleted": false })
+            .await
+            .map(|record| record.map(WorkflowDocument::into_domain))
+            .map_err(storage)
+    }
+
+    async fn list(
+        &self,
+        workspace: WorkspaceId,
+        after: Option<WorkflowId>,
+        limit: u32,
+    ) -> Result<Vec<Workflow>, WorkflowRepositoryError> {
+        let mut filter = doc! { "workspace_id": Self::value(&workspace)?, "deleted": false };
+        if let Some(after) = after {
+            filter.insert("id", doc! { "$gt": Self::value(&after)? });
+        }
+        let mut cursor = self
+            .collection
+            .find(filter)
+            .sort(doc! { "id": 1 })
+            .limit(i64::from(limit))
+            .await
+            .map_err(storage)?;
+        let mut items = Vec::new();
+        while cursor.advance().await.map_err(storage)? {
+            items.push(cursor.deserialize_current().map_err(storage)?.into());
+        }
+        Ok(items)
+    }
+
+    async fn save(
+        &self,
+        workflow: &Workflow,
+        actor: UserId,
+        permission: WorkspacePermission,
+        event: AuditEvent,
+    ) -> Result<Workflow, WorkflowRepositoryError> {
+        self.write(workflow, actor, permission, event, false).await
+    }
+}

@@ -1,0 +1,83 @@
+use crate::modules::node_catalog::api::dto::node_type_response::NodeTypeResponse;
+use crate::{
+    modules::workflow::domain::{
+        Edge, Node,
+        version::{WorkflowVersion, WorkflowVersionSummary},
+    },
+    shared::types::id::{CredentialId, UserId, WorkflowId, WorkspaceId},
+};
+use serde::Serialize;
+
+#[derive(Serialize)]
+pub struct VersionSummaryResponse {
+    workflow_id: WorkflowId,
+    workspace_id: WorkspaceId,
+    version: u32,
+    source_revision: i64,
+    published_revision: i64,
+    published_by: UserId,
+    published_at: chrono::DateTime<chrono::Utc>,
+    version_note: Option<String>,
+    name: String,
+    description: Option<String>,
+}
+
+impl From<WorkflowVersionSummary> for VersionSummaryResponse {
+    fn from(value: WorkflowVersionSummary) -> Self {
+        Self {
+            workflow_id: value.workflow_id,
+            workspace_id: value.workspace_id,
+            version: value.version,
+            source_revision: value.source_revision,
+            published_revision: value.published_revision,
+            published_by: value.published_by,
+            published_at: value.published_at,
+            version_note: value.version_note,
+            name: value.name,
+            description: value.description,
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct VersionResponse {
+    #[serde(flatten)]
+    summary: VersionSummaryResponse,
+    nodes: Vec<Node>,
+    edges: Vec<Edge>,
+    variables: std::collections::HashMap<String, serde_json::Value>,
+
+    node_definitions: Vec<NodeTypeResponse>,
+    credential_ids: Vec<CredentialId>,
+}
+
+impl From<WorkflowVersion> for VersionResponse {
+    fn from(value: WorkflowVersion) -> Self {
+        Self {
+            summary: value.summary.into(),
+            nodes: value.nodes,
+            edges: value.edges,
+            variables: value.variables,
+
+            node_definitions: value.node_definitions.into_iter().map(Into::into).collect(),
+            credential_ids: value.credential_ids,
+        }
+    }
+}
+
+#[derive(serde::Serialize)]
+pub struct RestoredDraftResponse {
+    #[serde(flatten)]
+    canvas: super::canvas_response::CanvasResponse,
+    variables: std::collections::HashMap<String, serde_json::Value>,
+}
+
+impl From<crate::modules::workflow::domain::Workflow> for RestoredDraftResponse {
+    fn from(mut workflow: crate::modules::workflow::domain::Workflow) -> Self {
+        let variables = std::mem::take(&mut workflow.variables);
+        Self {
+            canvas: workflow.into(),
+            variables,
+        }
+    }
+}

@@ -1,0 +1,173 @@
+{
+  "node_type": "github_create_issue",
+  "version": 1,
+  "definition": {
+    "name": "GitHub: Create a work item",
+    "description": "Create a GitHub issue to record a task, report a problem, or request a change.",
+    "category": "tasks",
+    "placement": "anywhere",
+    "fields": [
+      {
+        "key": "connection",
+        "label": "GitHub connection",
+        "description": "Choose a saved GitHub connection with permission to create issues in this repository.",
+        "kind": "string",
+        "required": true,
+        "nullable": false,
+        "min_length": 26,
+        "max_length": 26,
+        "choices": []
+      },
+      {
+        "key": "owner",
+        "label": "Repository owner",
+        "description": "The account or organization before the repository name. For github.com/my-team/my-project, enter my-team.",
+        "kind": "string",
+        "required": true,
+        "nullable": false,
+        "min_length": 1,
+        "max_length": 100,
+        "choices": []
+      },
+      {
+        "key": "repository",
+        "label": "Repository name",
+        "description": "The project name. For github.com/my-team/my-project, enter my-project.",
+        "kind": "string",
+        "required": true,
+        "nullable": false,
+        "min_length": 1,
+        "max_length": 100,
+        "choices": []
+      },
+      {
+        "key": "title",
+        "label": "Title",
+        "description": "A short description of what needs doing. Example: Review this week's report.",
+        "kind": "string",
+        "required": true,
+        "nullable": false,
+        "min_length": 1,
+        "max_length": 256,
+        "choices": []
+      },
+      {
+        "key": "details",
+        "label": "Details",
+        "description": "Optional background or instructions for the person doing the work.",
+        "kind": "string",
+        "required": false,
+        "nullable": false,
+        "min_length": 0,
+        "max_length": 4000,
+        "choices": [],
+        "default": ""
+      }
+    ],
+    "inputs": [
+      {
+        "id": "in",
+        "label": "Start this step"
+      }
+    ],
+    "outputs": [
+      {
+        "id": "out",
+        "label": "Done",
+        "max_connections": 1
+      }
+    ],
+    "execution": {
+      "kind": "http",
+      "method": "POST",
+      "url": "https://api.github.com",
+      "path": [
+        {
+          "source": "literal",
+          "value": "repos"
+        },
+        {
+          "source": "setting",
+          "field": "owner"
+        },
+        {
+          "source": "setting",
+          "field": "repository"
+        },
+        {
+          "source": "literal",
+          "value": "issues"
+        }
+      ],
+      "query": {},
+      "headers": {
+        "user-agent": {
+          "source": "literal",
+          "value": "AI-Workflow"
+        },
+        "accept": {
+          "source": "literal",
+          "value": "application/vnd.github+json"
+        },
+        "x-github-api-version": {
+          "source": "literal",
+          "value": "2026-03-10"
+        }
+      },
+      "body": {
+        "source": "object",
+        "fields": {
+          "title": {
+            "source": "setting",
+            "field": "title"
+          },
+          "body": {
+            "source": "setting",
+            "field": "details"
+          }
+        }
+      },
+      "credential_injection": {
+        "mode": "bearer"
+      },
+      "response": {
+        "issue_number": {
+          "source": "json",
+          "pointer": "/number"
+        },
+        "issue_url": {
+          "source": "json",
+          "pointer": "/html_url"
+        }
+      },
+      "success_statuses": [
+        201
+      ],
+      "max_response_bytes": 262144,
+      "credential_field": "connection",
+      "timeout_seconds": 30,
+      "max_retries": 0
+    },
+    "data_outputs": [
+      {
+        "key": "issue_number",
+        "label": "Work item number",
+        "description": "The number GitHub assigned to this issue.",
+        "kind": "integer",
+        "nullable": false
+      },
+      {
+        "key": "issue_url",
+        "label": "Open work item",
+        "description": "A link to view the created issue in GitHub.",
+        "kind": "string",
+        "nullable": false
+      }
+    ],
+    "duration_hint": {
+      "min_ms": 300,
+      "default_ms": 1500,
+      "max_ms": 8000
+    }
+  }
+}

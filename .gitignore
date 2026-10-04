@@ -1,0 +1,7 @@
+/target
+/.audit-spool/
+.env
+.env.*
+!.env.example
+
+/.data-archive/

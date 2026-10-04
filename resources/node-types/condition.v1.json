@@ -1,0 +1,88 @@
+{
+  "node_type": "condition",
+  "version": 1,
+  "definition": {
+    "name": "Choose a path",
+    "description": "Check a value and choose what happens next. Example: if approval equals approved, follow Yes; otherwise follow No.",
+    "category": "control",
+    "placement": "anywhere",
+    "fields": [
+      {
+        "key": "variable",
+        "label": "Value to check",
+        "description": "Enter the name of a workflow input or variable. Example: approval. This step checks its text value.",
+        "kind": "string",
+        "required": true,
+        "nullable": false,
+        "min_length": 1,
+        "max_length": 100,
+        "choices": []
+      },
+      {
+        "key": "operator",
+        "label": "Check whether it",
+        "description": "Choose how to compare the value with the text below.",
+        "kind": "string",
+        "required": true,
+        "nullable": false,
+        "min_length": 1,
+        "max_length": 16,
+        "choices": [
+          "equals",
+          "not_equals"
+        ],
+        "default": "equals",
+        "choice_labels": {
+          "equals": "is the same as",
+          "not_equals": "is different from"
+        }
+      },
+      {
+        "key": "value",
+        "label": "Compare with",
+        "description": "The text to compare against. Example: approved. Uppercase letters and spaces must match exactly.",
+        "kind": "string",
+        "required": true,
+        "nullable": false,
+        "min_length": 0,
+        "max_length": 1000,
+        "choices": []
+      }
+    ],
+    "inputs": [
+      {
+        "id": "in",
+        "label": "Start this check"
+      }
+    ],
+    "outputs": [
+      {
+        "id": "true",
+        "label": "Yes",
+        "max_connections": 1
+      },
+      {
+        "id": "false",
+        "label": "No",
+        "max_connections": 1
+      }
+    ],
+    "execution": {
+      "kind": "condition"
+    },
+    "data_outputs": [
+      {
+        "key": "matched",
+        "label": "Did it match?",
+        "description": "Yes when the comparison matches; otherwise No.",
+        "kind": "boolean",
+        "nullable": false
+      }
+    ],
+    "duration_hint": {
+      "min_ms": 0,
+      "default_ms": 1,
+      "max_ms": 10
+    }
+  }
+}

@@ -1,0 +1,4194 @@
+{
+  "created_at": "2026-09-23T06:39:03.768543+00:00",
+  "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+  "workflow_ids": [
+    "01M36F66F1XC180HHYK0Z7Z25J",
+    "01M36FBVD10XA25PWNGD2BGMKV",
+    "01M36FNC5AAT037X4JZ0YQK093"
+  ],
+  "task_ids": [
+    "01M36FA6RMWJT579V5VNBZ4XRB",
+    "01M36FTD01JH2TJ04HB9KEFQPC"
+  ],
+  "user_ids": [
+    "01M36F4Y4XSA59DN62ZVFHRES4",
+    "01M36FA50T6AX44R1T7NJJ5AGK"
+  ],
+  "passed_assertions": [
+    "warm 0",
+    "warm 1",
+    "warm 2",
+    "warm 3",
+    "warm 4",
+    "warm 5",
+    "duplicate concurrent responses are accepted or conflict",
+    "duplicate requests have one execution identity",
+    "duplicate request completes",
+    "duplicate Mongo count is one",
+    "burst response burst-0",
+    "burst eventually accepted burst-0",
+    "burst response burst-1",
+    "burst eventually accepted burst-1",
+    "burst response burst-2",
+    "burst eventually accepted burst-2",
+    "burst response burst-3",
+    "burst eventually accepted burst-3",
+    "burst response burst-4",
+    "burst eventually accepted burst-4",
+    "burst response burst-5",
+    "burst eventually accepted burst-5",
+    "burst response burst-6",
+    "burst eventually accepted burst-6",
+    "burst response burst-7",
+    "burst eventually accepted burst-7",
+    "burst response burst-8",
+    "burst eventually accepted burst-8",
+    "burst response burst-9",
+    "burst eventually accepted burst-9",
+    "burst response burst-10",
+    "burst eventually accepted burst-10",
+    "burst response burst-11",
+    "burst eventually accepted burst-11",
+    "burst response burst-12",
+    "burst eventually accepted burst-12",
+    "burst response burst-13",
+    "burst eventually accepted burst-13",
+    "burst response burst-14",
+    "burst eventually accepted burst-14",
+    "burst response burst-15",
+    "burst eventually accepted burst-15",
+    "burst response burst-16",
+    "burst eventually accepted burst-16",
+    "burst response burst-17",
+    "burst eventually accepted burst-17",
+    "burst response burst-18",
+    "burst eventually accepted burst-18",
+    "burst response burst-19",
+    "burst eventually accepted burst-19",
+    "burst completed 01M36F7Z8R7QJF9RN8VWCD6437",
+    "burst completed 01M36F7WJ4T9XH2TJR8S6BVRAK",
+    "burst completed 01M36F7WZE6V60QPD93ZE3J0SQ",
+    "burst completed 01M36F7X60XSXFDEY5A4DAY626",
+    "burst completed 01M36F7XEMYD5FMZDYGGXVBQGP",
+    "burst completed 01M36F7XG9YVWFXCM1GJYRMY86",
+    "burst completed 01M36F7XSTZNW6SA7P13PNS05N",
+    "burst completed 01M36F7XJ0KYRWKWYPXE71GADT",
+    "burst completed 01M36F7XQETGDBD53DRPMVV1BE",
+    "burst completed 01M36F7Y1MX54VRZBGJNYNK8FB",
+    "burst completed 01M36F7YFGJS3KYH9QK1T57GC0",
+    "burst completed 01M36F7YH677XSTWN9KVJJXAPW",
+    "burst completed 01M36F7ZJB2AFWJ7JQVHGDSP3B",
+    "burst completed 01M36F7YPNHF5PWKYX0ZG7RF4X",
+    "burst completed 01M36F7ZWQ14DTVBJ2X99BN3S5",
+    "burst completed 01M36F8060VYKB47BHZDB4Y5KN",
+    "burst completed 01M36F80RFTDFSF35G0VSPM0YB",
+    "burst completed 01M36F811R5TCSQF83AMQ5NQNF",
+    "burst completed 01M36F81CK5TT818FV1MFQER2J",
+    "burst completed 01M36F81Q6KCA1DCQVAM27DKA8",
+    "20 unique burst executions",
+    "published run 0 completed",
+    "published prediction explicitly unavailable 0",
+    "published run 1 completed",
+    "published prediction explicitly unavailable 1",
+    "published run 2 completed",
+    "published prediction explicitly unavailable 2",
+    "published executions excluded from draft history",
+    "concurrent task start status",
+    "concurrent task start one execution",
+    "task execution succeeds",
+    "task does not invent draft prediction",
+    "successful execution waits for employee submission",
+    "reviewer cannot submit for employee",
+    "employee submits for review",
+    "employee cannot self-review",
+    "concurrent reviews exactly one accepted",
+    "task completed",
+    "task executions excluded from draft history",
+    "published snapshot unaffected by draft changes",
+    "changed draft falls back to baseline",
+    "canvas edit contention returns conflict",
+    "24 node chain completes",
+    "24 nodes never overlap",
+    "observe active run before cancelling",
+    "cancel conflict is revision contention",
+    "cancel conflict is revision contention",
+    "cancel conflict is revision contention",
+    "cancel conflict is revision contention",
+    "cancel conflict is revision contention",
+    "cancel conflict is revision contention",
+    "cancel conflict is revision contention",
+    "cancel conflict is revision contention",
+    "cancel conflict is revision contention",
+    "cancel conflict is revision contention",
+    "cancel conflict is revision contention",
+    "cancel conflict is revision contention",
+    "cancel conflict is revision contention",
+    "cancel conflict is revision contention",
+    "cancel conflict is revision contention",
+    "cancel conflict is revision contention",
+    "cancel conflict is revision contention",
+    "cancel conflict is revision contention",
+    "cancel conflict is revision contention",
+    "cancel conflict is revision contention",
+    "warm 0",
+    "warm 1",
+    "warm 2",
+    "warm 3",
+    "warm 4",
+    "warm 5",
+    "duplicate concurrent responses are accepted or conflict",
+    "duplicate requests have one execution identity",
+    "duplicate request completes",
+    "duplicate Mongo count is one",
+    "burst response burst-0",
+    "burst eventually accepted burst-0",
+    "burst response burst-1",
+    "burst eventually accepted burst-1",
+    "burst response burst-2",
+    "burst eventually accepted burst-2",
+    "burst response burst-3",
+    "burst eventually accepted burst-3",
+    "burst response burst-4",
+    "burst eventually accepted burst-4",
+    "burst response burst-5",
+    "burst eventually accepted burst-5",
+    "burst response burst-6",
+    "burst eventually accepted burst-6",
+    "burst response burst-7",
+    "burst eventually accepted burst-7",
+    "burst response burst-8",
+    "burst eventually accepted burst-8",
+    "burst response burst-9",
+    "burst eventually accepted burst-9",
+    "burst response burst-10",
+    "burst eventually accepted burst-10",
+    "burst response burst-11",
+    "burst eventually accepted burst-11",
+    "burst response burst-12",
+    "burst eventually accepted burst-12",
+    "burst response burst-13",
+    "burst eventually accepted burst-13",
+    "burst response burst-14",
+    "burst eventually accepted burst-14",
+    "burst response burst-15",
+    "burst eventually accepted burst-15",
+    "burst response burst-16",
+    "burst eventually accepted burst-16",
+    "burst response burst-17",
+    "burst eventually accepted burst-17",
+    "burst response burst-18",
+    "burst eventually accepted burst-18",
+    "burst response burst-19",
+    "burst eventually accepted burst-19",
+    "burst completed 01M36FNQMEQH8N42W2ADS4KTJM",
+    "burst completed 01M36FNS1TAF5ZR7HMN9VW52X4",
+    "burst completed 01M36FNQQVXPK2FZCP22AQ4808",
+    "burst completed 01M36FNR66XB6EECG6YDJTTXJW",
+    "burst completed 01M36FNRESQ8VTDYEAFHKBHKMP",
+    "burst completed 01M36FNT3KQKR40PDCV4AAVA7D",
+    "burst completed 01M36FNRN874H3HMJRB06VNHVV",
+    "burst completed 01M36FNSE7JJTA0P0MK41PX7MJ",
+    "burst completed 01M36FNRG2ESWVX8FGEH093CXX",
+    "burst completed 01M36FNTBWB77HRBHN0T0P59D5",
+    "burst completed 01M36FNSK12ASS16QEKEGY4RT7",
+    "burst completed 01M36FNTNADZSEAYGMWNB0BVNB",
+    "burst completed 01M36FNTYG46QG2DBNTBCZHC9R",
+    "burst completed 01M36FNV7E4RBQ2YH84767N4KR",
+    "burst completed 01M36FNVFCPHWZWRBHXSFCZSDX",
+    "burst completed 01M36FNWGDPC78STVJF1TARTPE",
+    "burst completed 01M36FNWRM39Y6ME1X79965E3C",
+    "burst completed 01M36FNX232WJKSJNS7VXJ46G1",
+    "burst completed 01M36FNSVB7415TQFP0MQ9AHA8",
+    "burst completed 01M36FNXKHEC4P7WSDDGB2MBJ7",
+    "20 unique burst executions",
+    "cancellation race has only success or conflict",
+    "cancelled execution has no successful error",
+    "cancellation race has only success or conflict",
+    "cancelled execution has no successful error",
+    "cancellation race has only success or conflict",
+    "cancellation race has only success or conflict",
+    "cancellation race has only success or conflict",
+    "queued cancellation observed",
+    "post-fix published execution completes",
+    "post-fix task completes with approval",
+    "missing-input failure remains safe",
+    "queue continues after failure",
+    "cancel race final state stable 01M36FQYRNNTVG4HVN4AN3EVSQ",
+    "cancel race final state stable 01M36FQZWWBJTWZFR59RP1ZZWT",
+    "cancel race final state stable 01M36FR14TZ6458V02165K6N5N",
+    "cancel race final state stable 01M36FR2WGTN6M77MB4GEM8MBT",
+    "workspace counters released",
+    "all retained executions terminal"
+  ],
+  "before_fix": {
+    "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+    "burst_analysis": [
+      {
+        "actual_node_execution_ms": 8,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 12914,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 561.6,
+            "expected_ms": 686.0,
+            "max_ms": 905.4000000000001,
+            "samples": 9
+          },
+          "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:28:57.240Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 9,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 9,
+          "basis": "history",
+          "turnaround": {
+            "samples": 9,
+            "median_ms": 686.0,
+            "p10_ms": 561.6,
+            "p90_ms": 905.4000000000001
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.6,
+                "expected_ms": 8.0,
+                "max_ms": 9.2,
+                "samples": 9
+              },
+              "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+              "basis": "history",
+              "successful_samples": 9,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 9,
+                "median_ms": 8.0,
+                "p10_ms": 6.6,
+                "p90_ms": 9.2
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 12914,
+        "error_ms": 12228.0,
+        "absolute_error_percent": 94.68793557379588,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.6,
+              "expected_ms": 8.0,
+              "max_ms": 9.2,
+              "samples": 9
+            },
+            "error_ms": 0.0,
+            "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+            "duration_ms": 8,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 7,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 777,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 515.2,
+            "expected_ms": 651.0,
+            "max_ms": 784.2,
+            "samples": 7
+          },
+          "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:28:54.468Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 7,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 7,
+          "basis": "history",
+          "turnaround": {
+            "samples": 7,
+            "median_ms": 651.0,
+            "p10_ms": 515.2,
+            "p90_ms": 784.2
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.2,
+                "expected_ms": 8.0,
+                "max_ms": 9.4,
+                "samples": 7
+              },
+              "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+              "basis": "history",
+              "successful_samples": 7,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 7,
+                "median_ms": 8.0,
+                "p10_ms": 6.2,
+                "p90_ms": 9.4
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 777,
+        "error_ms": 126.0,
+        "absolute_error_percent": 16.216216216216218,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.2,
+              "expected_ms": 8.0,
+              "max_ms": 9.4,
+              "samples": 7
+            },
+            "error_ms": -1.0,
+            "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+            "duration_ms": 7,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 7,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 1383,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 515.2,
+            "expected_ms": 651.0,
+            "max_ms": 784.2,
+            "samples": 7
+          },
+          "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:28:54.894Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 7,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 7,
+          "basis": "history",
+          "turnaround": {
+            "samples": 7,
+            "median_ms": 651.0,
+            "p10_ms": 515.2,
+            "p90_ms": 784.2
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.2,
+                "expected_ms": 8.0,
+                "max_ms": 9.4,
+                "samples": 7
+              },
+              "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+              "basis": "history",
+              "successful_samples": 7,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 7,
+                "median_ms": 8.0,
+                "p10_ms": 6.2,
+                "p90_ms": 9.4
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 1383,
+        "error_ms": 732.0,
+        "absolute_error_percent": 52.92841648590022,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.2,
+              "expected_ms": 8.0,
+              "max_ms": 9.4,
+              "samples": 7
+            },
+            "error_ms": -1.0,
+            "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+            "duration_ms": 7,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 8,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 2202,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 515.2,
+            "expected_ms": 651.0,
+            "max_ms": 784.2,
+            "samples": 7
+          },
+          "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:28:55.104Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 7,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 7,
+          "basis": "history",
+          "turnaround": {
+            "samples": 7,
+            "median_ms": 651.0,
+            "p10_ms": 515.2,
+            "p90_ms": 784.2
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.2,
+                "expected_ms": 8.0,
+                "max_ms": 9.4,
+                "samples": 7
+              },
+              "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+              "basis": "history",
+              "successful_samples": 7,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 7,
+                "median_ms": 8.0,
+                "p10_ms": 6.2,
+                "p90_ms": 9.4
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 2202,
+        "error_ms": 1551.0,
+        "absolute_error_percent": 70.43596730245231,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.2,
+              "expected_ms": 8.0,
+              "max_ms": 9.4,
+              "samples": 7
+            },
+            "error_ms": 0.0,
+            "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+            "duration_ms": 8,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 6,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 5435,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 538.4,
+            "expected_ms": 668.5,
+            "max_ms": 783.9,
+            "samples": 8
+          },
+          "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:28:55.380Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 8,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 8,
+          "basis": "history",
+          "turnaround": {
+            "samples": 8,
+            "median_ms": 668.5,
+            "p10_ms": 538.4,
+            "p90_ms": 783.9
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.4,
+                "expected_ms": 8.0,
+                "max_ms": 9.3,
+                "samples": 8
+              },
+              "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+              "basis": "history",
+              "successful_samples": 8,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 8,
+                "median_ms": 8.0,
+                "p10_ms": 6.4,
+                "p90_ms": 9.3
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 5435,
+        "error_ms": 4766.5,
+        "absolute_error_percent": 87.70009199632015,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.4,
+              "expected_ms": 8.0,
+              "max_ms": 9.3,
+              "samples": 8
+            },
+            "error_ms": -2.0,
+            "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+            "duration_ms": 6,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 6,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 6411,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 538.4,
+            "expected_ms": 668.5,
+            "max_ms": 783.9,
+            "samples": 8
+          },
+          "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:28:55.433Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 8,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 8,
+          "basis": "history",
+          "turnaround": {
+            "samples": 8,
+            "median_ms": 668.5,
+            "p10_ms": 538.4,
+            "p90_ms": 783.9
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.4,
+                "expected_ms": 8.0,
+                "max_ms": 9.3,
+                "samples": 8
+              },
+              "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+              "basis": "history",
+              "successful_samples": 8,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 8,
+                "median_ms": 8.0,
+                "p10_ms": 6.4,
+                "p90_ms": 9.3
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 6411,
+        "error_ms": 5742.5,
+        "absolute_error_percent": 89.57260957728903,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.4,
+              "expected_ms": 8.0,
+              "max_ms": 9.3,
+              "samples": 8
+            },
+            "error_ms": -2.0,
+            "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+            "duration_ms": 6,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 6,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 9227,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 538.4,
+            "expected_ms": 668.5,
+            "max_ms": 783.9,
+            "samples": 8
+          },
+          "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:28:55.738Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 8,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 8,
+          "basis": "history",
+          "turnaround": {
+            "samples": 8,
+            "median_ms": 668.5,
+            "p10_ms": 538.4,
+            "p90_ms": 783.9
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.4,
+                "expected_ms": 8.0,
+                "max_ms": 9.3,
+                "samples": 8
+              },
+              "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+              "basis": "history",
+              "successful_samples": 8,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 8,
+                "median_ms": 8.0,
+                "p10_ms": 6.4,
+                "p90_ms": 9.3
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 9227,
+        "error_ms": 8558.5,
+        "absolute_error_percent": 92.7549582746288,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.4,
+              "expected_ms": 8.0,
+              "max_ms": 9.3,
+              "samples": 8
+            },
+            "error_ms": -2.0,
+            "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+            "duration_ms": 6,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 10,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 7399,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 538.4,
+            "expected_ms": 668.5,
+            "max_ms": 783.9,
+            "samples": 8
+          },
+          "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:28:55.488Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 8,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 8,
+          "basis": "history",
+          "turnaround": {
+            "samples": 8,
+            "median_ms": 668.5,
+            "p10_ms": 538.4,
+            "p90_ms": 783.9
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.4,
+                "expected_ms": 8.0,
+                "max_ms": 9.3,
+                "samples": 8
+              },
+              "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+              "basis": "history",
+              "successful_samples": 8,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 8,
+                "median_ms": 8.0,
+                "p10_ms": 6.4,
+                "p90_ms": 9.3
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 7399,
+        "error_ms": 6730.5,
+        "absolute_error_percent": 90.96499526963103,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.4,
+              "expected_ms": 8.0,
+              "max_ms": 9.3,
+              "samples": 8
+            },
+            "error_ms": 2.0,
+            "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+            "duration_ms": 10,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 7,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 8266,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 538.4,
+            "expected_ms": 668.5,
+            "max_ms": 783.9,
+            "samples": 8
+          },
+          "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:28:55.662Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 8,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 8,
+          "basis": "history",
+          "turnaround": {
+            "samples": 8,
+            "median_ms": 668.5,
+            "p10_ms": 538.4,
+            "p90_ms": 783.9
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.4,
+                "expected_ms": 8.0,
+                "max_ms": 9.3,
+                "samples": 8
+              },
+              "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+              "basis": "history",
+              "successful_samples": 8,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 8,
+                "median_ms": 8.0,
+                "p10_ms": 6.4,
+                "p90_ms": 9.3
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 8266,
+        "error_ms": 7597.5,
+        "absolute_error_percent": 91.91265424631018,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.4,
+              "expected_ms": 8.0,
+              "max_ms": 9.3,
+              "samples": 8
+            },
+            "error_ms": -1.0,
+            "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+            "duration_ms": 7,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 7,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 10018,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 538.4,
+            "expected_ms": 668.5,
+            "max_ms": 783.9,
+            "samples": 8
+          },
+          "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:28:55.988Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 8,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 8,
+          "basis": "history",
+          "turnaround": {
+            "samples": 8,
+            "median_ms": 668.5,
+            "p10_ms": 538.4,
+            "p90_ms": 783.9
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.4,
+                "expected_ms": 8.0,
+                "max_ms": 9.3,
+                "samples": 8
+              },
+              "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+              "basis": "history",
+              "successful_samples": 8,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 8,
+                "median_ms": 8.0,
+                "p10_ms": 6.4,
+                "p90_ms": 9.3
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 10018,
+        "error_ms": 9349.5,
+        "absolute_error_percent": 93.32701137951686,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.4,
+              "expected_ms": 8.0,
+              "max_ms": 9.3,
+              "samples": 8
+            },
+            "error_ms": -1.0,
+            "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+            "duration_ms": 7,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 7,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 10612,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 561.6,
+            "expected_ms": 686.0,
+            "max_ms": 905.4000000000001,
+            "samples": 9
+          },
+          "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:28:56.432Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 9,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 9,
+          "basis": "history",
+          "turnaround": {
+            "samples": 9,
+            "median_ms": 686.0,
+            "p10_ms": 561.6,
+            "p90_ms": 905.4000000000001
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.6,
+                "expected_ms": 8.0,
+                "max_ms": 9.2,
+                "samples": 9
+              },
+              "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+              "basis": "history",
+              "successful_samples": 9,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 9,
+                "median_ms": 8.0,
+                "p10_ms": 6.6,
+                "p90_ms": 9.2
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 10612,
+        "error_ms": 9926.0,
+        "absolute_error_percent": 93.53562005277045,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.6,
+              "expected_ms": 8.0,
+              "max_ms": 9.2,
+              "samples": 9
+            },
+            "error_ms": -1.0,
+            "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+            "duration_ms": 7,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 8,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 11594,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 561.6,
+            "expected_ms": 686.0,
+            "max_ms": 905.4000000000001,
+            "samples": 9
+          },
+          "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:28:56.486Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 9,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 9,
+          "basis": "history",
+          "turnaround": {
+            "samples": 9,
+            "median_ms": 686.0,
+            "p10_ms": 561.6,
+            "p90_ms": 905.4000000000001
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.6,
+                "expected_ms": 8.0,
+                "max_ms": 9.2,
+                "samples": 9
+              },
+              "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+              "basis": "history",
+              "successful_samples": 9,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 9,
+                "median_ms": 8.0,
+                "p10_ms": 6.6,
+                "p90_ms": 9.2
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 11594,
+        "error_ms": 10908.0,
+        "absolute_error_percent": 94.08314645506296,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.6,
+              "expected_ms": 8.0,
+              "max_ms": 9.2,
+              "samples": 9
+            },
+            "error_ms": 0.0,
+            "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+            "duration_ms": 8,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 12,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 13648,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 584.8,
+            "expected_ms": 731.5,
+            "max_ms": 1464.8999999999996,
+            "samples": 10
+          },
+          "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:28:57.547Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 10,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 10,
+          "basis": "history",
+          "turnaround": {
+            "samples": 10,
+            "median_ms": 731.5,
+            "p10_ms": 584.8,
+            "p90_ms": 1464.8999999999996
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.8,
+                "expected_ms": 8.0,
+                "max_ms": 9.1,
+                "samples": 10
+              },
+              "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+              "basis": "history",
+              "successful_samples": 10,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 10,
+                "median_ms": 8.0,
+                "p10_ms": 6.8,
+                "p90_ms": 9.1
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 13648,
+        "error_ms": 12916.5,
+        "absolute_error_percent": 94.64024032825323,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.8,
+              "expected_ms": 8.0,
+              "max_ms": 9.1,
+              "samples": 10
+            },
+            "error_ms": 4.0,
+            "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+            "duration_ms": 12,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 8,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 12455,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 561.6,
+            "expected_ms": 686.0,
+            "max_ms": 905.4000000000001,
+            "samples": 9
+          },
+          "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:28:56.661Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 9,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 9,
+          "basis": "history",
+          "turnaround": {
+            "samples": 9,
+            "median_ms": 686.0,
+            "p10_ms": 561.6,
+            "p90_ms": 905.4000000000001
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.6,
+                "expected_ms": 8.0,
+                "max_ms": 9.2,
+                "samples": 9
+              },
+              "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+              "basis": "history",
+              "successful_samples": 9,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 9,
+                "median_ms": 8.0,
+                "p10_ms": 6.6,
+                "p90_ms": 9.2
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 12455,
+        "error_ms": 11769.0,
+        "absolute_error_percent": 94.49217181854677,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.6,
+              "expected_ms": 8.0,
+              "max_ms": 9.2,
+              "samples": 9
+            },
+            "error_ms": 0.0,
+            "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+            "duration_ms": 8,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 10,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 14342,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 584.8,
+            "expected_ms": 731.5,
+            "max_ms": 1464.8999999999996,
+            "samples": 10
+          },
+          "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:28:57.879Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 10,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 10,
+          "basis": "history",
+          "turnaround": {
+            "samples": 10,
+            "median_ms": 731.5,
+            "p10_ms": 584.8,
+            "p90_ms": 1464.8999999999996
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.8,
+                "expected_ms": 8.0,
+                "max_ms": 9.1,
+                "samples": 10
+              },
+              "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+              "basis": "history",
+              "successful_samples": 10,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 10,
+                "median_ms": 8.0,
+                "p10_ms": 6.8,
+                "p90_ms": 9.1
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 14342,
+        "error_ms": 13610.5,
+        "absolute_error_percent": 94.89959559336215,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.8,
+              "expected_ms": 8.0,
+              "max_ms": 9.1,
+              "samples": 10
+            },
+            "error_ms": 2.0,
+            "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+            "duration_ms": 10,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 10,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 15178,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 584.8,
+            "expected_ms": 731.5,
+            "max_ms": 1464.8999999999996,
+            "samples": 10
+          },
+          "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:28:58.176Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 10,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 10,
+          "basis": "history",
+          "turnaround": {
+            "samples": 10,
+            "median_ms": 731.5,
+            "p10_ms": 584.8,
+            "p90_ms": 1464.8999999999996
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.8,
+                "expected_ms": 8.0,
+                "max_ms": 9.1,
+                "samples": 10
+              },
+              "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+              "basis": "history",
+              "successful_samples": 10,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 10,
+                "median_ms": 8.0,
+                "p10_ms": 6.8,
+                "p90_ms": 9.1
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 15178,
+        "error_ms": 14446.5,
+        "absolute_error_percent": 95.18052444327316,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.8,
+              "expected_ms": 8.0,
+              "max_ms": 9.1,
+              "samples": 10
+            },
+            "error_ms": 2.0,
+            "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+            "duration_ms": 10,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 7,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 15611,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 584.8,
+            "expected_ms": 731.5,
+            "max_ms": 1464.8999999999996,
+            "samples": 10
+          },
+          "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:28:58.767Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 10,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 10,
+          "basis": "history",
+          "turnaround": {
+            "samples": 10,
+            "median_ms": 731.5,
+            "p10_ms": 584.8,
+            "p90_ms": 1464.8999999999996
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.8,
+                "expected_ms": 8.0,
+                "max_ms": 9.1,
+                "samples": 10
+              },
+              "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+              "basis": "history",
+              "successful_samples": 10,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 10,
+                "median_ms": 8.0,
+                "p10_ms": 6.8,
+                "p90_ms": 9.1
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 15611,
+        "error_ms": 14879.5,
+        "absolute_error_percent": 95.31420152456602,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.8,
+              "expected_ms": 8.0,
+              "max_ms": 9.1,
+              "samples": 10
+            },
+            "error_ms": -1.0,
+            "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+            "duration_ms": 7,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 5,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 16349,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 584.8,
+            "expected_ms": 731.5,
+            "max_ms": 1464.8999999999996,
+            "samples": 10
+          },
+          "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:28:59.064Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 10,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 10,
+          "basis": "history",
+          "turnaround": {
+            "samples": 10,
+            "median_ms": 731.5,
+            "p10_ms": 584.8,
+            "p90_ms": 1464.8999999999996
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.8,
+                "expected_ms": 8.0,
+                "max_ms": 9.1,
+                "samples": 10
+              },
+              "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+              "basis": "history",
+              "successful_samples": 10,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 10,
+                "median_ms": 8.0,
+                "p10_ms": 6.8,
+                "p90_ms": 9.1
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 16349,
+        "error_ms": 15617.5,
+        "absolute_error_percent": 95.52572022753685,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.8,
+              "expected_ms": 8.0,
+              "max_ms": 9.1,
+              "samples": 10
+            },
+            "error_ms": -3.0,
+            "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+            "duration_ms": 5,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 6,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 17033,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 584.8,
+            "expected_ms": 731.5,
+            "max_ms": 1464.8999999999996,
+            "samples": 10
+          },
+          "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:28:59.411Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 10,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 10,
+          "basis": "history",
+          "turnaround": {
+            "samples": 10,
+            "median_ms": 731.5,
+            "p10_ms": 584.8,
+            "p90_ms": 1464.8999999999996
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.8,
+                "expected_ms": 8.0,
+                "max_ms": 9.1,
+                "samples": 10
+              },
+              "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+              "basis": "history",
+              "successful_samples": 10,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 10,
+                "median_ms": 8.0,
+                "p10_ms": 6.8,
+                "p90_ms": 9.1
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 17033,
+        "error_ms": 16301.5,
+        "absolute_error_percent": 95.70539540891211,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.8,
+              "expected_ms": 8.0,
+              "max_ms": 9.1,
+              "samples": 10
+            },
+            "error_ms": -2.0,
+            "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+            "duration_ms": 6,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 7,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 17731,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 584.8,
+            "expected_ms": 731.5,
+            "max_ms": 1464.8999999999996,
+            "samples": 10
+          },
+          "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:28:59.750Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 10,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 10,
+          "basis": "history",
+          "turnaround": {
+            "samples": 10,
+            "median_ms": 731.5,
+            "p10_ms": 584.8,
+            "p90_ms": 1464.8999999999996
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.8,
+                "expected_ms": 8.0,
+                "max_ms": 9.1,
+                "samples": 10
+              },
+              "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+              "basis": "history",
+              "successful_samples": 10,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 10,
+                "median_ms": 8.0,
+                "p10_ms": 6.8,
+                "p90_ms": 9.1
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 17731,
+        "error_ms": 16999.5,
+        "absolute_error_percent": 95.8744571654165,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.8,
+              "expected_ms": 8.0,
+              "max_ms": 9.1,
+              "samples": 10
+            },
+            "error_ms": -1.0,
+            "node_id": "01M36F66QTG4MRE02YYR28HNEB",
+            "duration_ms": 7,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      }
+    ],
+    "burst_statuses": {
+      "409": 8,
+      "202": 12
+    },
+    "same_statuses": {
+      "202": 15,
+      "409": 5
+    },
+    "baseline": {
+      "basis": "history",
+      "metric": "turnaround",
+      "range_kind": "historical_percentiles",
+      "min_ms": 624.5,
+      "expected_ms": 668.5,
+      "max_ms": 784.5,
+      "samples": 6
+    },
+    "burst_mae_ms": 9737.825,
+    "burst_mape_percent": 86.48759646698804,
+    "burst_median_turnaround_ms": 11103.0,
+    "burst_max_turnaround_ms": 17731
+  },
+  "after_fix": {
+    "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+    "burst_analysis": [
+      {
+        "actual_node_execution_ms": 6,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 4186,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 701.2,
+            "expected_ms": 816.0,
+            "max_ms": 1305.4000000000003,
+            "samples": 7
+          },
+          "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:36:28.174Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 7,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 7,
+          "basis": "history",
+          "turnaround": {
+            "samples": 7,
+            "median_ms": 816.0,
+            "p10_ms": 701.2,
+            "p90_ms": 1305.4000000000003
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.0,
+                "expected_ms": 7.0,
+                "max_ms": 8.0,
+                "samples": 7
+              },
+              "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+              "basis": "history",
+              "successful_samples": 7,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 7,
+                "median_ms": 7.0,
+                "p10_ms": 6.0,
+                "p90_ms": 8.0
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 4186,
+        "error_ms": 3370.0,
+        "absolute_error_percent": 80.50645007166747,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.0,
+              "expected_ms": 7.0,
+              "max_ms": 8.0,
+              "samples": 7
+            },
+            "error_ms": -1.0,
+            "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+            "duration_ms": 6,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 6,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 3080,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 701.2,
+            "expected_ms": 816.0,
+            "max_ms": 1305.4000000000003,
+            "samples": 7
+          },
+          "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:36:29.626Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 7,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 7,
+          "basis": "history",
+          "turnaround": {
+            "samples": 7,
+            "median_ms": 816.0,
+            "p10_ms": 701.2,
+            "p90_ms": 1305.4000000000003
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.0,
+                "expected_ms": 7.0,
+                "max_ms": 8.0,
+                "samples": 7
+              },
+              "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+              "basis": "history",
+              "successful_samples": 7,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 7,
+                "median_ms": 7.0,
+                "p10_ms": 6.0,
+                "p90_ms": 8.0
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 3080,
+        "error_ms": 2264.0,
+        "absolute_error_percent": 73.50649350649351,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.0,
+              "expected_ms": 7.0,
+              "max_ms": 8.0,
+              "samples": 7
+            },
+            "error_ms": -1.0,
+            "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+            "duration_ms": 6,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 8,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 4100,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 701.2,
+            "expected_ms": 816.0,
+            "max_ms": 1305.4000000000003,
+            "samples": 7
+          },
+          "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:36:28.283Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 7,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 7,
+          "basis": "history",
+          "turnaround": {
+            "samples": 7,
+            "median_ms": 816.0,
+            "p10_ms": 701.2,
+            "p90_ms": 1305.4000000000003
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.0,
+                "expected_ms": 7.0,
+                "max_ms": 8.0,
+                "samples": 7
+              },
+              "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+              "basis": "history",
+              "successful_samples": 7,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 7,
+                "median_ms": 7.0,
+                "p10_ms": 6.0,
+                "p90_ms": 8.0
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 4100,
+        "error_ms": 3284.0,
+        "absolute_error_percent": 80.09756097560977,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.0,
+              "expected_ms": 7.0,
+              "max_ms": 8.0,
+              "samples": 7
+            },
+            "error_ms": 1.0,
+            "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+            "duration_ms": 8,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 7,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 3663,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 701.2,
+            "expected_ms": 816.0,
+            "max_ms": 1305.4000000000003,
+            "samples": 7
+          },
+          "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:36:28.742Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 7,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 7,
+          "basis": "history",
+          "turnaround": {
+            "samples": 7,
+            "median_ms": 816.0,
+            "p10_ms": 701.2,
+            "p90_ms": 1305.4000000000003
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.0,
+                "expected_ms": 7.0,
+                "max_ms": 8.0,
+                "samples": 7
+              },
+              "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+              "basis": "history",
+              "successful_samples": 7,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 7,
+                "median_ms": 7.0,
+                "p10_ms": 6.0,
+                "p90_ms": 8.0
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 3663,
+        "error_ms": 2847.0,
+        "absolute_error_percent": 77.72317772317773,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.0,
+              "expected_ms": 7.0,
+              "max_ms": 8.0,
+              "samples": 7
+            },
+            "error_ms": 0.0,
+            "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+            "duration_ms": 7,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 8,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 3513,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 701.2,
+            "expected_ms": 816.0,
+            "max_ms": 1305.4000000000003,
+            "samples": 7
+          },
+          "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:36:29.017Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 7,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 7,
+          "basis": "history",
+          "turnaround": {
+            "samples": 7,
+            "median_ms": 816.0,
+            "p10_ms": 701.2,
+            "p90_ms": 1305.4000000000003
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.0,
+                "expected_ms": 7.0,
+                "max_ms": 8.0,
+                "samples": 7
+              },
+              "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+              "basis": "history",
+              "successful_samples": 7,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 7,
+                "median_ms": 7.0,
+                "p10_ms": 6.0,
+                "p90_ms": 8.0
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 3513,
+        "error_ms": 2697.0,
+        "absolute_error_percent": 76.77198975234842,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.0,
+              "expected_ms": 7.0,
+              "max_ms": 8.0,
+              "samples": 7
+            },
+            "error_ms": 1.0,
+            "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+            "duration_ms": 8,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 7,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 2080,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 701.2,
+            "expected_ms": 816.0,
+            "max_ms": 1305.4000000000003,
+            "samples": 7
+          },
+          "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:36:30.707Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 7,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 7,
+          "basis": "history",
+          "turnaround": {
+            "samples": 7,
+            "median_ms": 816.0,
+            "p10_ms": 701.2,
+            "p90_ms": 1305.4000000000003
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.0,
+                "expected_ms": 7.0,
+                "max_ms": 8.0,
+                "samples": 7
+              },
+              "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+              "basis": "history",
+              "successful_samples": 7,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 7,
+                "median_ms": 7.0,
+                "p10_ms": 6.0,
+                "p90_ms": 8.0
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 2080,
+        "error_ms": 1264.0,
+        "absolute_error_percent": 60.76923076923077,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.0,
+              "expected_ms": 7.0,
+              "max_ms": 8.0,
+              "samples": 7
+            },
+            "error_ms": 0.0,
+            "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+            "duration_ms": 7,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 6,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 3464,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 701.2,
+            "expected_ms": 816.0,
+            "max_ms": 1305.4000000000003,
+            "samples": 7
+          },
+          "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:36:29.224Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 7,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 7,
+          "basis": "history",
+          "turnaround": {
+            "samples": 7,
+            "median_ms": 816.0,
+            "p10_ms": 701.2,
+            "p90_ms": 1305.4000000000003
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.0,
+                "expected_ms": 7.0,
+                "max_ms": 8.0,
+                "samples": 7
+              },
+              "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+              "basis": "history",
+              "successful_samples": 7,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 7,
+                "median_ms": 7.0,
+                "p10_ms": 6.0,
+                "p90_ms": 8.0
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 3464,
+        "error_ms": 2648.0,
+        "absolute_error_percent": 76.44341801385681,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.0,
+              "expected_ms": 7.0,
+              "max_ms": 8.0,
+              "samples": 7
+            },
+            "error_ms": -1.0,
+            "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+            "duration_ms": 6,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 7,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 2701,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 701.2,
+            "expected_ms": 816.0,
+            "max_ms": 1305.4000000000003,
+            "samples": 7
+          },
+          "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:36:30.023Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 7,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 7,
+          "basis": "history",
+          "turnaround": {
+            "samples": 7,
+            "median_ms": 816.0,
+            "p10_ms": 701.2,
+            "p90_ms": 1305.4000000000003
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.0,
+                "expected_ms": 7.0,
+                "max_ms": 8.0,
+                "samples": 7
+              },
+              "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+              "basis": "history",
+              "successful_samples": 7,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 7,
+                "median_ms": 7.0,
+                "p10_ms": 6.0,
+                "p90_ms": 8.0
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 2701,
+        "error_ms": 1885.0,
+        "absolute_error_percent": 69.78896704924102,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.0,
+              "expected_ms": 7.0,
+              "max_ms": 8.0,
+              "samples": 7
+            },
+            "error_ms": 0.0,
+            "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+            "duration_ms": 7,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 8,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 3491,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 701.2,
+            "expected_ms": 816.0,
+            "max_ms": 1305.4000000000003,
+            "samples": 7
+          },
+          "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:36:29.058Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 7,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 7,
+          "basis": "history",
+          "turnaround": {
+            "samples": 7,
+            "median_ms": 816.0,
+            "p10_ms": 701.2,
+            "p90_ms": 1305.4000000000003
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.0,
+                "expected_ms": 7.0,
+                "max_ms": 8.0,
+                "samples": 7
+              },
+              "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+              "basis": "history",
+              "successful_samples": 7,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 7,
+                "median_ms": 7.0,
+                "p10_ms": 6.0,
+                "p90_ms": 8.0
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 3491,
+        "error_ms": 2675.0,
+        "absolute_error_percent": 76.62560870810657,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.0,
+              "expected_ms": 7.0,
+              "max_ms": 8.0,
+              "samples": 7
+            },
+            "error_ms": 1.0,
+            "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+            "duration_ms": 8,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 6,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 1836,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 701.2,
+            "expected_ms": 816.0,
+            "max_ms": 1305.4000000000003,
+            "samples": 7
+          },
+          "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:36:30.972Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 7,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 7,
+          "basis": "history",
+          "turnaround": {
+            "samples": 7,
+            "median_ms": 816.0,
+            "p10_ms": 701.2,
+            "p90_ms": 1305.4000000000003
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.0,
+                "expected_ms": 7.0,
+                "max_ms": 8.0,
+                "samples": 7
+              },
+              "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+              "basis": "history",
+              "successful_samples": 7,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 7,
+                "median_ms": 7.0,
+                "p10_ms": 6.0,
+                "p90_ms": 8.0
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 1836,
+        "error_ms": 1020.0,
+        "absolute_error_percent": 55.55555555555556,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.0,
+              "expected_ms": 7.0,
+              "max_ms": 8.0,
+              "samples": 7
+            },
+            "error_ms": -1.0,
+            "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+            "duration_ms": 6,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 12,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 2569,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 701.2,
+            "expected_ms": 816.0,
+            "max_ms": 1305.4000000000003,
+            "samples": 7
+          },
+          "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:36:30.177Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 7,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 7,
+          "basis": "history",
+          "turnaround": {
+            "samples": 7,
+            "median_ms": 816.0,
+            "p10_ms": 701.2,
+            "p90_ms": 1305.4000000000003
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.0,
+                "expected_ms": 7.0,
+                "max_ms": 8.0,
+                "samples": 7
+              },
+              "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+              "basis": "history",
+              "successful_samples": 7,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 7,
+                "median_ms": 7.0,
+                "p10_ms": 6.0,
+                "p90_ms": 8.0
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 2569,
+        "error_ms": 1753.0,
+        "absolute_error_percent": 68.2366679641884,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.0,
+              "expected_ms": 7.0,
+              "max_ms": 8.0,
+              "samples": 7
+            },
+            "error_ms": 5.0,
+            "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+            "duration_ms": 12,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 6,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 1554,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 701.2,
+            "expected_ms": 816.0,
+            "max_ms": 1305.4000000000003,
+            "samples": 7
+          },
+          "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:36:31.274Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 7,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 7,
+          "basis": "history",
+          "turnaround": {
+            "samples": 7,
+            "median_ms": 816.0,
+            "p10_ms": 701.2,
+            "p90_ms": 1305.4000000000003
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.0,
+                "expected_ms": 7.0,
+                "max_ms": 8.0,
+                "samples": 7
+              },
+              "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+              "basis": "history",
+              "successful_samples": 7,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 7,
+                "median_ms": 7.0,
+                "p10_ms": 6.0,
+                "p90_ms": 8.0
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 1554,
+        "error_ms": 738.0,
+        "absolute_error_percent": 47.49034749034749,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.0,
+              "expected_ms": 7.0,
+              "max_ms": 8.0,
+              "samples": 7
+            },
+            "error_ms": -1.0,
+            "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+            "duration_ms": 6,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 7,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 1284,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 701.2,
+            "expected_ms": 816.0,
+            "max_ms": 1305.4000000000003,
+            "samples": 7
+          },
+          "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:36:31.568Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 7,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 7,
+          "basis": "history",
+          "turnaround": {
+            "samples": 7,
+            "median_ms": 816.0,
+            "p10_ms": 701.2,
+            "p90_ms": 1305.4000000000003
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.0,
+                "expected_ms": 7.0,
+                "max_ms": 8.0,
+                "samples": 7
+              },
+              "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+              "basis": "history",
+              "successful_samples": 7,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 7,
+                "median_ms": 7.0,
+                "p10_ms": 6.0,
+                "p90_ms": 8.0
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 1284,
+        "error_ms": 468.0,
+        "absolute_error_percent": 36.44859813084112,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.0,
+              "expected_ms": 7.0,
+              "max_ms": 8.0,
+              "samples": 7
+            },
+            "error_ms": 0.0,
+            "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+            "duration_ms": 7,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 7,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 1019,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 701.2,
+            "expected_ms": 816.0,
+            "max_ms": 1305.4000000000003,
+            "samples": 7
+          },
+          "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:36:31.854Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 7,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 7,
+          "basis": "history",
+          "turnaround": {
+            "samples": 7,
+            "median_ms": 816.0,
+            "p10_ms": 701.2,
+            "p90_ms": 1305.4000000000003
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.0,
+                "expected_ms": 7.0,
+                "max_ms": 8.0,
+                "samples": 7
+              },
+              "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+              "basis": "history",
+              "successful_samples": 7,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 7,
+                "median_ms": 7.0,
+                "p10_ms": 6.0,
+                "p90_ms": 8.0
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 1019,
+        "error_ms": 203.0,
+        "absolute_error_percent": 19.921491658488712,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.0,
+              "expected_ms": 7.0,
+              "max_ms": 8.0,
+              "samples": 7
+            },
+            "error_ms": 0.0,
+            "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+            "duration_ms": 7,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 7,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 786,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 701.2,
+            "expected_ms": 816.0,
+            "max_ms": 1305.4000000000003,
+            "samples": 7
+          },
+          "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:36:32.108Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 7,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 7,
+          "basis": "history",
+          "turnaround": {
+            "samples": 7,
+            "median_ms": 816.0,
+            "p10_ms": 701.2,
+            "p90_ms": 1305.4000000000003
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.0,
+                "expected_ms": 7.0,
+                "max_ms": 8.0,
+                "samples": 7
+              },
+              "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+              "basis": "history",
+              "successful_samples": 7,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 7,
+                "median_ms": 7.0,
+                "p10_ms": 6.0,
+                "p90_ms": 8.0
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 786,
+        "error_ms": -30.0,
+        "absolute_error_percent": 3.816793893129771,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.0,
+              "expected_ms": 7.0,
+              "max_ms": 8.0,
+              "samples": 7
+            },
+            "error_ms": 0.0,
+            "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+            "duration_ms": 7,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 7,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 866,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 761.2,
+            "expected_ms": 1836.0,
+            "max_ms": 3633.0,
+            "samples": 23
+          },
+          "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:36:33.165Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 23,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 23,
+          "basis": "history",
+          "turnaround": {
+            "samples": 23,
+            "median_ms": 1836.0,
+            "p10_ms": 761.2,
+            "p90_ms": 3633.0
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.0,
+                "expected_ms": 7.0,
+                "max_ms": 8.0,
+                "samples": 23
+              },
+              "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+              "basis": "history",
+              "successful_samples": 23,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 23,
+                "median_ms": 7.0,
+                "p10_ms": 6.0,
+                "p90_ms": 8.0
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 866,
+        "error_ms": -970.0,
+        "absolute_error_percent": 112.00923787528869,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.0,
+              "expected_ms": 7.0,
+              "max_ms": 8.0,
+              "samples": 23
+            },
+            "error_ms": 0.0,
+            "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+            "duration_ms": 7,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 9,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 623,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 761.2,
+            "expected_ms": 1836.0,
+            "max_ms": 3633.0,
+            "samples": 23
+          },
+          "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:36:33.428Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 23,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 23,
+          "basis": "history",
+          "turnaround": {
+            "samples": 23,
+            "median_ms": 1836.0,
+            "p10_ms": 761.2,
+            "p90_ms": 3633.0
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.0,
+                "expected_ms": 7.0,
+                "max_ms": 8.0,
+                "samples": 23
+              },
+              "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+              "basis": "history",
+              "successful_samples": 23,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 23,
+                "median_ms": 7.0,
+                "p10_ms": 6.0,
+                "p90_ms": 8.0
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 623,
+        "error_ms": -1213.0,
+        "absolute_error_percent": 194.70304975922954,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.0,
+              "expected_ms": 7.0,
+              "max_ms": 8.0,
+              "samples": 23
+            },
+            "error_ms": 2.0,
+            "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+            "duration_ms": 9,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 8,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 340,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 761.2,
+            "expected_ms": 1836.0,
+            "max_ms": 3633.0,
+            "samples": 23
+          },
+          "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:36:33.731Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 23,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 23,
+          "basis": "history",
+          "turnaround": {
+            "samples": 23,
+            "median_ms": 1836.0,
+            "p10_ms": 761.2,
+            "p90_ms": 3633.0
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.0,
+                "expected_ms": 7.0,
+                "max_ms": 8.0,
+                "samples": 23
+              },
+              "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+              "basis": "history",
+              "successful_samples": 23,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 23,
+                "median_ms": 7.0,
+                "p10_ms": 6.0,
+                "p90_ms": 8.0
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 340,
+        "error_ms": -1496.0,
+        "absolute_error_percent": 440.00000000000006,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.0,
+              "expected_ms": 7.0,
+              "max_ms": 8.0,
+              "samples": 23
+            },
+            "error_ms": 1.0,
+            "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+            "duration_ms": 8,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 7,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 2324,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 701.2,
+            "expected_ms": 816.0,
+            "max_ms": 1305.4000000000003,
+            "samples": 7
+          },
+          "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:36:30.443Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 7,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 7,
+          "basis": "history",
+          "turnaround": {
+            "samples": 7,
+            "median_ms": 816.0,
+            "p10_ms": 701.2,
+            "p90_ms": 1305.4000000000003
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.0,
+                "expected_ms": 7.0,
+                "max_ms": 8.0,
+                "samples": 7
+              },
+              "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+              "basis": "history",
+              "successful_samples": 7,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 7,
+                "median_ms": 7.0,
+                "p10_ms": 6.0,
+                "p90_ms": 8.0
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 2324,
+        "error_ms": 1508.0,
+        "absolute_error_percent": 64.8881239242685,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.0,
+              "expected_ms": 7.0,
+              "max_ms": 8.0,
+              "samples": 7
+            },
+            "error_ms": 0.0,
+            "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+            "duration_ms": 7,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      },
+      {
+        "actual_node_execution_ms": 8,
+        "comparison_metric": "turnaround",
+        "comparison_basis": "history",
+        "actual_compared_ms": 859,
+        "estimate": {
+          "history_basis": "same_revision",
+          "prediction": {
+            "basis": "history",
+            "metric": "turnaround",
+            "range_kind": "historical_percentiles",
+            "min_ms": 696.0,
+            "expected_ms": 1674.5,
+            "max_ms": 3588.0,
+            "samples": 26
+          },
+          "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+          "workspace_id": "01M36F666JWSHZJE142GJFBK92",
+          "source_revision": 2,
+          "generated_at": "2026-09-23T06:36:34.289Z",
+          "lookback_days": 90,
+          "minimum_samples": 5,
+          "scanned_runs": 26,
+          "sample_limit_reached": false,
+          "matching_successful_runs": 26,
+          "basis": "history",
+          "turnaround": {
+            "samples": 26,
+            "median_ms": 1674.5,
+            "p10_ms": 696.0,
+            "p90_ms": 3588.0
+          },
+          "nodes": [
+            {
+              "history_basis": "same_revision",
+              "prediction": {
+                "basis": "history",
+                "metric": "node_execution",
+                "range_kind": "historical_percentiles",
+                "min_ms": 6.0,
+                "expected_ms": 7.0,
+                "max_ms": 8.0,
+                "samples": 26
+              },
+              "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+              "basis": "history",
+              "successful_samples": 26,
+              "failed_samples": 0,
+              "timeout_samples": 0,
+              "duration": {
+                "samples": 26,
+                "median_ms": 7.0,
+                "p10_ms": 6.0,
+                "p90_ms": 8.0
+              },
+              "suggestions": [
+                "slowest_observed_node"
+              ]
+            }
+          ]
+        },
+        "actual_turnaround_ms": 859,
+        "error_ms": -815.5,
+        "absolute_error_percent": 94.9359720605355,
+        "nodes": [
+          {
+            "prediction": {
+              "basis": "history",
+              "metric": "node_execution",
+              "range_kind": "historical_percentiles",
+              "min_ms": 6.0,
+              "expected_ms": 7.0,
+              "max_ms": 8.0,
+              "samples": 26
+            },
+            "error_ms": 1.0,
+            "node_id": "01M36FNC9EMV9VCW2BE0BHYR36",
+            "duration_ms": 8,
+            "measured_node_time_percent": 100.0,
+            "slowest": true
+          }
+        ]
+      }
+    ],
+    "burst_statuses": {
+      "202": 10,
+      "409": 10
+    },
+    "same_statuses": {
+      "409": 7,
+      "202": 13
+    },
+    "baseline": {
+      "basis": "history",
+      "metric": "turnaround",
+      "range_kind": "historical_percentiles",
+      "min_ms": 696.0,
+      "expected_ms": 785.5,
+      "max_ms": 1342.5,
+      "samples": 6
+    },
+    "burst_mae_ms": 1657.425,
+    "burst_mape_percent": 90.51193674408027,
+    "burst_median_turnaround_ms": 2202.0,
+    "burst_max_turnaround_ms": 4186
+  },
+  "cancellation_cases": [
+    {
+      "id": "01M36FQYRNNTVG4HVN4AN3EVSQ",
+      "target": "queued",
+      "final_status": "cancelled"
+    },
+    {
+      "id": "01M36FQZWWBJTWZFR59RP1ZZWT",
+      "target": "queued",
+      "final_status": "cancelled"
+    },
+    {
+      "id": "01M36FR14TZ6458V02165K6N5N",
+      "target": "running",
+      "final_status": "completed"
+    },
+    {
+      "id": "01M36FR2WGTN6M77MB4GEM8MBT",
+      "target": "running",
+      "final_status": "completed"
+    }
+  ],
+  "limitations": [
+    "Fast running cancellation attempts returned revision conflicts and executions completed before cancellation won. Queued cancellation succeeded.",
+    "No external targets: HTTP network timeout and third-party latency unverified.",
+    "No load-aware prediction correction. Published and task estimates remain null by design."
+  ],
+  "execution_status_counts": {
+    "failed": 1,
+    "completed": 67,
+    "cancelled": 2
+  },
+  "execution_count": 70,
+  "active_counters": {
+    "active_execution_count": 0,
+    "active_task_count": 0
+  },
+  "executions": [
+    {
+      "_id": "<id>",
+      "id": "01M36F7JBHP0QE5S041ASMMZC8",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F7KBK02H2EZ97VF8VE2YN",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F7MEC5JXMNN2CZDAKS0CS",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F7NGY0ZP6VR43R9G0Q5MC",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F7PCX197SYBREA6RXBVMK",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F7QE6NYBTB1K913HKYSAE",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F7RWCYNHTWY7GZT90D5Y9",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F7WJ4T9XH2TJR8S6BVRAK",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F7WZE6V60QPD93ZE3J0SQ",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F7X60XSXFDEY5A4DAY626",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F7XEMYD5FMZDYGGXVBQGP",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F7XG9YVWFXCM1GJYRMY86",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F7XJ0KYRWKWYPXE71GADT",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F7XQETGDBD53DRPMVV1BE",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F7XSTZNW6SA7P13PNS05N",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F7Y1MX54VRZBGJNYNK8FB",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F7YFGJS3KYH9QK1T57GC0",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F7YH677XSTWN9KVJJXAPW",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F7YPNHF5PWKYX0ZG7RF4X",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F7Z8R7QJF9RN8VWCD6437",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F7ZJB2AFWJ7JQVHGDSP3B",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F7ZWQ14DTVBJ2X99BN3S5",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F8060VYKB47BHZDB4Y5KN",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F80RFTDFSF35G0VSPM0YB",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F811R5TCSQF83AMQ5NQNF",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F81CK5TT818FV1MFQER2J",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36F81Q6KCA1DCQVAM27DKA8",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FA1NVJQEYJ2V5NKD68R2M",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "published",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FA30TK7YZRHF93A2K7BGX",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "published",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FA3TTNY6DNYH587M7M375",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "published",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FA7KMDMQFG2AR3ZHR8KEK",
+      "task_id": "01M36FA6RMWJT579V5VNBZ4XRB",
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "published",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FBSKYWMCGH30E9QJR94GP",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "published",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FBTCAJT2VBWSKAFYH8141",
+      "task_id": null,
+      "workflow_id": "01M36F66F1XC180HHYK0Z7Z25J",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FE23C5HXEDT8840TTAB8E",
+      "task_id": null,
+      "workflow_id": "01M36FBVD10XA25PWNGD2BGMKV",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FE3KZ1STK9HTFWEZ6GV3A",
+      "task_id": null,
+      "workflow_id": "01M36FBVD10XA25PWNGD2BGMKV",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNCHYB3E9PZERAW2BB99E",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNDJCX6RM7Z874YZMHE1B",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNFJ7W14DT12014N3K859",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNGH5W2VNYA77HHAJTYEH",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNHQB0AVJ23CW2ARFQHBF",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNJT42QGJA2VQRG7ZVAXG",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNMHDPHTVS7YFCF5GK4VB",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNQMEQH8N42W2ADS4KTJM",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNQQVXPK2FZCP22AQ4808",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNR66XB6EECG6YDJTTXJW",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNRESQ8VTDYEAFHKBHKMP",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNRG2ESWVX8FGEH093CXX",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNRN874H3HMJRB06VNHVV",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNS1TAF5ZR7HMN9VW52X4",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNSE7JJTA0P0MK41PX7MJ",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNSK12ASS16QEKEGY4RT7",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNSVB7415TQFP0MQ9AHA8",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNT3KQKR40PDCV4AAVA7D",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNTBWB77HRBHN0T0P59D5",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNTNADZSEAYGMWNB0BVNB",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNTYG46QG2DBNTBCZHC9R",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNV7E4RBQ2YH84767N4KR",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNVFCPHWZWRBHXSFCZSDX",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNWGDPC78STVJF1TARTPE",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNWRM39Y6ME1X79965E3C",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNX232WJKSJNS7VXJ46G1",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FNXKHEC4P7WSDDGB2MBJ7",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FQYRNNTVG4HVN4AN3EVSQ",
+      "task_id": null,
+      "workflow_id": "01M36FBVD10XA25PWNGD2BGMKV",
+      "mode": "draft",
+      "status": "cancelled"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FQZWWBJTWZFR59RP1ZZWT",
+      "task_id": null,
+      "workflow_id": "01M36FBVD10XA25PWNGD2BGMKV",
+      "mode": "draft",
+      "status": "cancelled"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FR14TZ6458V02165K6N5N",
+      "task_id": null,
+      "workflow_id": "01M36FBVD10XA25PWNGD2BGMKV",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FR2WGTN6M77MB4GEM8MBT",
+      "task_id": null,
+      "workflow_id": "01M36FBVD10XA25PWNGD2BGMKV",
+      "mode": "draft",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FTC0B5VHX0DNSM4HM9NEE",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "published",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FTD5ED27FJVBMJCRCCGZX",
+      "task_id": "01M36FTD01JH2TJ04HB9KEFQPC",
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "published",
+      "status": "completed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FTEHP8QYGGYGKH3MGMSHA",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "failed"
+    },
+    {
+      "_id": "<id>",
+      "id": "01M36FTEPY388HGQPWGCBWX4HX",
+      "task_id": null,
+      "workflow_id": "01M36FNC5AAT037X4JZ0YQK093",
+      "mode": "draft",
+      "status": "completed"
+    }
+  ]
+}

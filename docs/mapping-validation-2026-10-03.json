@@ -1,0 +1,119 @@
+{
+  "date": "2026-10-03",
+  "workspace_id": "01M40F5KGJNBXDSWZVNVWJ17V3",
+  "workflow_ids": [
+    "01M40F5KMEHV2DDB4RTG4SEKPH",
+    "01M40F85ZVKMK9AHPM3KHFYKB4",
+    "01M40FD3WAW5R3MTWN1A13Z8DH"
+  ],
+  "checks_passed": 43,
+  "executions": [
+    {
+      "id": "01M40F5YSG7QPYMAHBFZG3HW6A",
+      "workflow_id": "01M40F5KMEHV2DDB4RTG4SEKPH",
+      "mode": "draft",
+      "status": "completed",
+      "error_code": null
+    },
+    {
+      "id": "01M40F5XJGH0ZFXFQQPN37HR5N",
+      "workflow_id": "01M40F5KMEHV2DDB4RTG4SEKPH",
+      "mode": "draft",
+      "status": "failed",
+      "error_code": "SETTING_RESOLUTION_FAILED"
+    },
+    {
+      "id": "01M40F5WGCCSN47BY8M3X433QN",
+      "workflow_id": "01M40F5KMEHV2DDB4RTG4SEKPH",
+      "mode": "draft",
+      "status": "failed",
+      "error_code": "SETTING_RESOLUTION_FAILED"
+    },
+    {
+      "id": "01M40F5VFP784TWBK8MY1WZES9",
+      "workflow_id": "01M40F5KMEHV2DDB4RTG4SEKPH",
+      "mode": "draft",
+      "status": "failed",
+      "error_code": "SETTING_RESOLUTION_FAILED"
+    },
+    {
+      "id": "01M40F5TFZZ2872P729NDF1XFM",
+      "workflow_id": "01M40F5KMEHV2DDB4RTG4SEKPH",
+      "mode": "draft",
+      "status": "failed",
+      "error_code": "SETTING_RESOLUTION_FAILED"
+    },
+    {
+      "id": "01M40F5SECWA74N8RGXJKVK2RJ",
+      "workflow_id": "01M40F5KMEHV2DDB4RTG4SEKPH",
+      "mode": "draft",
+      "status": "failed",
+      "error_code": "SETTING_RESOLUTION_FAILED"
+    },
+    {
+      "id": "01M40F5RKVTNPSY1QA9SFZ44QF",
+      "workflow_id": "01M40F5KMEHV2DDB4RTG4SEKPH",
+      "mode": "draft",
+      "status": "failed",
+      "error_code": "SETTING_RESOLUTION_FAILED"
+    },
+    {
+      "id": "01M40F5QE7VD6QVMX52RS51YGD",
+      "workflow_id": "01M40F5KMEHV2DDB4RTG4SEKPH",
+      "mode": "draft",
+      "status": "completed",
+      "error_code": null
+    },
+    {
+      "id": "01M40F5PEETZ8K148W9DHMFXHR",
+      "workflow_id": "01M40F5KMEHV2DDB4RTG4SEKPH",
+      "mode": "draft",
+      "status": "completed",
+      "error_code": null
+    },
+    {
+      "id": "01M40F5NDP0P572HDMVAP0YF1S",
+      "workflow_id": "01M40F5KMEHV2DDB4RTG4SEKPH",
+      "mode": "draft",
+      "status": "completed",
+      "error_code": null
+    },
+    {
+      "id": "01M40F5M8ZXHENH4N222JHQD3Q",
+      "workflow_id": "01M40F5KMEHV2DDB4RTG4SEKPH",
+      "mode": "draft",
+      "status": "completed",
+      "error_code": null
+    },
+    {
+      "id": "01M40FAQRS12KBRFQM5R8YXQ5C",
+      "workflow_id": "01M40F85ZVKMK9AHPM3KHFYKB4",
+      "mode": "draft",
+      "status": "completed",
+      "error_code": null
+    },
+    {
+      "id": "01M40F86640WT4VKXK9TVW7YZH",
+      "workflow_id": "01M40F85ZVKMK9AHPM3KHFYKB4",
+      "mode": "draft",
+      "status": "failed",
+      "error_code": "HTTP_TRANSPORT_FAILED"
+    },
+    {
+      "id": "01M40FARKAFZR2C1370V4BKV8B",
+      "workflow_id": "01M40F85ZVKMK9AHPM3KHFYKB4",
+      "mode": "published",
+      "status": "completed",
+      "error_code": null
+    },
+    {
+      "id": "01M40FD4AR7TH8W07KDH3GBBZN",
+      "workflow_id": "01M40FD3WAW5R3MTWN1A13Z8DH",
+      "mode": "draft",
+      "status": "completed",
+      "error_code": null
+    }
+  ],
+  "scope": "Node data mapping API and execution integration; not complete application regression",
+  "source_files_added": false
+}

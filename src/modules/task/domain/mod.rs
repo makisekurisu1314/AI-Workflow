@@ -1,0 +1,218 @@
+pub mod attachment;
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+
+use crate::shared::types::id::{
+    AttachmentId, ExecutionId, TaskId, UserId, WorkflowId, WorkspaceId,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskStatus {
+    Pending,
+    InProgress,
+    PendingReview,
+    ChangesRequested,
+    Completed,
+    Cancelled,
+}
+
+impl TaskStatus {
+    pub fn terminal(self) -> bool {
+        matches!(self, Self::Completed | Self::Cancelled)
+    }
+
+    pub fn runnable(self) -> bool {
+        matches!(
+            self,
+            Self::Pending | Self::InProgress | Self::ChangesRequested
+        )
+    }
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct TaskSubmission {
+    pub attachment_ids: Vec<AttachmentId>,
+    pub execution_id: ExecutionId,
+    pub submitted_by: UserId,
+    pub result: String,
+    pub submitted_at: DateTime<Utc>,
+    pub reviewed_by: Option<UserId>,
+    pub approved: Option<bool>,
+    pub feedback: Option<String>,
+    pub reviewed_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Task {
+    pub priority: TaskPriority,
+    pub due_at: Option<DateTime<Utc>>,
+    pub id: TaskId,
+    pub workspace_id: WorkspaceId,
+    pub workflow_id: WorkflowId,
+    pub workflow_version: u32,
+    pub title: String,
+    pub description: String,
+    pub assigned_to: UserId,
+    pub reviewer_id: UserId,
+    pub created_by: UserId,
+    pub status: TaskStatus,
+    pub revision: i64,
+    pub active_execution_count: i64,
+    pub current_execution_id: Option<ExecutionId>,
+    pub submissions: Vec<TaskSubmission>,
+    pub attachments: Vec<attachment::TaskAttachment>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub finished_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewTask {
+    #[serde(default)]
+    pub priority: TaskPriority,
+    pub due_at: Option<DateTime<Utc>>,
+    pub workflow_id: WorkflowId,
+    pub workflow_version: u32,
+    pub title: String,
+    pub description: String,
+    pub assigned_to: UserId,
+    pub reviewer_id: UserId,
+}
+
+pub enum TaskChange {
+    Attach {
+        filename: String,
+        bytes: Vec<u8>,
+    },
+    DeleteAttachment {
+        attachment_id: AttachmentId,
+    },
+    Details {
+        title: String,
+        description: String,
+        priority: TaskPriority,
+        due_at: Option<DateTime<Utc>>,
+    },
+    Assign {
+        assigned_to: UserId,
+        reviewer_id: UserId,
+    },
+    Submit {
+        execution_id: ExecutionId,
+        result: String,
+        attachment_ids: Vec<AttachmentId>,
+    },
+    Review {
+        approved: bool,
+        feedback: String,
+    },
+    Cancel,
+}
+
+impl Task {
+    pub fn visible(
+        &self,
+        workspace: &crate::modules::workspace::domain::Workspace,
+        actor: UserId,
+    ) -> bool {
+        use crate::modules::workspace::domain::WorkspacePermission as Permission;
+        workspace.can(actor, Permission::ReadWorkflows)
+            && (workspace.can(actor, Permission::ManageTasks)
+                || (self.assigned_to == actor && workspace.can(actor, Permission::WorkTasks))
+                || (self.reviewer_id == actor && workspace.can(actor, Permission::ReviewTasks)))
+    }
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct TaskSummary {
+    pub priority: TaskPriority,
+    pub due_at: Option<DateTime<Utc>>,
+    pub id: TaskId,
+    pub workspace_id: WorkspaceId,
+    pub workflow_id: WorkflowId,
+    pub workflow_version: u32,
+    pub title: String,
+    pub assigned_to: UserId,
+    pub reviewer_id: UserId,
+    pub created_by: UserId,
+    pub status: TaskStatus,
+    pub revision: i64,
+    pub active_execution_count: i64,
+    pub current_execution_id: Option<ExecutionId>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub finished_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskRole {
+    Assigned,
+    Reviewer,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TaskListQuery {
+    pub needs_handoff: Option<bool>,
+    pub priority: Option<TaskPriority>,
+    pub overdue: Option<bool>,
+    pub due_before: Option<DateTime<Utc>>,
+    pub due_after: Option<DateTime<Utc>>,
+    pub workspace_id: Option<WorkspaceId>,
+    pub workflow_id: Option<WorkflowId>,
+    pub status: Option<TaskStatus>,
+    pub assigned_to: Option<UserId>,
+    pub reviewer_id: Option<UserId>,
+    pub role: Option<TaskRole>,
+    pub q: Option<String>,
+    pub before: Option<TaskId>,
+    pub limit: Option<u32>,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskPriority {
+    Low,
+    #[default]
+    Medium,
+    High,
+    Urgent,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewTaskBatch {
+    pub request_key: String,
+    pub workflow_id: WorkflowId,
+    pub workflow_version: u32,
+    pub title: String,
+    pub description: String,
+    #[serde(default)]
+    pub priority: TaskPriority,
+    pub due_at: Option<DateTime<Utc>>,
+    pub assignee_ids: Vec<UserId>,
+    pub reviewer_id: UserId,
+}
+
+impl NewTaskBatch {
+    pub fn for_assignee(&self, assigned_to: UserId) -> NewTask {
+        NewTask {
+            workflow_id: self.workflow_id,
+            workflow_version: self.workflow_version,
+            title: self.title.clone(),
+            description: self.description.clone(),
+            priority: self.priority,
+            due_at: self.due_at,
+            assigned_to,
+            reviewer_id: self.reviewer_id,
+        }
+    }
+}
+
+pub fn overdue(status: TaskStatus, due_at: Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {
+    !status.terminal() && due_at.is_some_and(|due| due < now)
+}

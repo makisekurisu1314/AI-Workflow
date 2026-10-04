@@ -1,0 +1,33 @@
+use crate::{
+    modules::workspace::domain::{Workspace, WorkspacePermission},
+    shared::types::id::{UserId, WorkspaceId},
+};
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+
+#[derive(Serialize)]
+pub struct WorkspaceResponse {
+    id: WorkspaceId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    workspace_code: Option<String>,
+    join_code_enabled: bool,
+    name: String,
+    description: String,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+impl WorkspaceResponse {
+    pub fn new(w: Workspace, user: UserId) -> Self {
+        let can_view_code = w.can(user, WorkspacePermission::ManageJoinCode);
+        Self {
+            id: w.id,
+            workspace_code: can_view_code.then_some(w.workspace_code),
+            join_code_enabled: w.join_code_enabled,
+            name: w.name,
+            description: w.description,
+            created_at: w.created_at,
+            updated_at: w.updated_at,
+        }
+    }
+}

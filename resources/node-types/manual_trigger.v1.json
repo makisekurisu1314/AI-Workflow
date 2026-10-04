@@ -1,0 +1,29 @@
+{
+  "node_type": "manual_trigger",
+  "version": 1,
+  "definition": {
+    "name": "Run manually",
+    "description": "Start this path when you choose Run.",
+    "category": "triggers",
+    "placement": "start_only",
+    "fields": [],
+    "data_outputs": [],
+    "inputs": [],
+    "outputs": [
+      {
+        "id": "next",
+        "label": "Continue",
+        "max_connections": null
+      }
+    ],
+    "execution": {
+      "kind": "trigger",
+      "trigger": "manual"
+    },
+    "duration_hint": {
+      "min_ms": 0,
+      "default_ms": 1,
+      "max_ms": 10
+    }
+  }
+}
