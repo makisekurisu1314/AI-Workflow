@@ -214,7 +214,7 @@ impl TaskConfig {
 
 impl AppConfig {
     pub fn from_env() -> Self {
-        dotenvy::dotenv().ok();
+        dotenvy::dotenv().expect("Failed to load .env");
 
         let (smtp_security, smtp_port) = smtp_connection(
             &std::env::var("SMTP_SECURITY").unwrap_or_else(|_| "tls".to_owned()),

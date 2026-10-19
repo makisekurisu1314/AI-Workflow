@@ -18,6 +18,10 @@
 
 全部要求有效 access token 和已验证邮箱，返回 success/data 或标准 error，并设置 Cache-Control: no-store。非成员无法读取 Workspace，返回 404。
 
+## Workspace activity API
+
+`GET /api/workspaces/{workspace_id}/activity?limit=100` returns the latest activity summaries for active workspace members. The limit defaults to 100 and is capped at 100. Actor display names are resolved by the server; internal audit context such as IP addresses, session IDs, and user agents is omitted.
+
 ## 系统角色与自定义角色
 
 owner 是受保护的当前所有者身份，初始为创建者。预设 owner、admin、member、viewer 四个不可编辑、不可删除的系统角色。owner 可以创建最多 96 个自定义角色，Workspace 内角色总数最多 100。自定义角色 ID 是服务器生成的 ULID，名称 trim 后为 1–100 字符，大小写不敏感且不可重名。

@@ -1,0 +1,906 @@
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { api } from '../api'
+import { Icon } from '../components/Icon'
+import { WorkflowNodeInspector } from '../components/WorkflowNodeInspector'
+import { WorkflowNodeLibrary } from '../components/WorkflowNodeLibrary'
+import { WorkflowNodeDeleteDialog } from '../components/WorkspaceActionDialogs'
+
+const NODE_TYPE_DRAG = 'application/x-flowpilot-node-type'
+const EXISTING_NODE_DRAG = 'application/x-flowpilot-existing-node'
+const EDGE_SOURCE_DRAG = 'application/x-flowpilot-edge-source'
+const CANVAS_COORDINATE_OFFSET = 500000
+const CANVAS_COORDINATE_SCALE = 1000
+const MAX_CANVAS_COORDINATE = 1000000000
+
+function clamp(value, minimum, maximum) {
+  return Math.min(maximum, Math.max(minimum, value))
+}
+
+function roundCoordinateUp(value) {
+  return Math.ceil(value * 100 - 1e-10) / 100
+}
+
+function nodeCanvasPosition(node) {
+  const x = Number(node.position?.x) || 0
+  const y = Number(node.position?.y) || 0
+  if (Math.abs(x) <= 100 && Math.abs(y) <= 100) {
+    return { x: x * 12, y: y * 7 }
+  }
+  return {
+    x: (x - CANVAS_COORDINATE_OFFSET) * CANVAS_COORDINATE_SCALE,
+    y: (y - CANVAS_COORDINATE_OFFSET) * CANVAS_COORDINATE_SCALE,
+  }
+}
+
+function positionFromPointer(event, canvasElement, zoom, offset) {
+  const bounds = canvasElement.getBoundingClientRect()
+  const x = (event.clientX - bounds.left - offset.x) / zoom
+  const y = (event.clientY - bounds.top - offset.y) / zoom
+  return {
+    x: roundCoordinateUp(clamp(x, -MAX_CANVAS_COORDINATE, MAX_CANVAS_COORDINATE)),
+    y: roundCoordinateUp(clamp(y, -MAX_CANVAS_COORDINATE, MAX_CANVAS_COORDINATE)),
+  }
+}
+
+function edgeIdentity(edge) {
+  return [edge.source_node_id, edge.target_node_id, edge.source_port, edge.target_port].join('|')
+}
+
+function sameNodeContent(left, right) {
+  return left.name === right.name &&
+    left.node_type === right.node_type &&
+    left.node_type_version === right.node_type_version &&
+    JSON.stringify(left.position) === JSON.stringify(right.position) &&
+    JSON.stringify(left.setting || {}) === JSON.stringify(right.setting || {}) &&
+    JSON.stringify(left.bindings || {}) === JSON.stringify(right.bindings || {})
+}
+
+const WorkflowBuilder = forwardRef(function WorkflowBuilder({ workflowId, canvas, onCanvasChange, onDirtyChange, onSaved, readOnly = false }, ref) {
+  const canvasRef = useRef(null)
+  const panStartRef = useRef(null)
+  const movedCanvasRef = useRef(false)
+  const baselineCanvasRef = useRef(canvas)
+  const [currentCanvas, setCurrentCanvas] = useState(canvas)
+  const [definitions, setDefinitions] = useState([])
+  const [selectedNodeId, setSelectedNodeId] = useState('')
+  const [nodeToDelete, setNodeToDelete] = useState(null)
+  const [nodeDeleteError, setNodeDeleteError] = useState('')
+  const [contextMenu, setContextMenu] = useState(null)
+  const [pendingConnection, setPendingConnection] = useState(null)
+  const [libraryCollapsed, setLibraryCollapsed] = useState(false)
+  const [inspectorCollapsed, setInspectorCollapsed] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
+  const [error, setError] = useState('')
+  const [zoom, setZoom] = useState(1)
+  const [pan, setPan] = useState({ x: 0, y: 0 })
+
+  useEffect(() => {
+    baselineCanvasRef.current = canvas
+    setCurrentCanvas(canvas)
+    setHasUnsavedChanges(false)
+  }, [canvas])
+
+  useEffect(() => {
+    if (!readOnly) return
+    baselineCanvasRef.current = canvas
+    setCurrentCanvas(canvas)
+    setHasUnsavedChanges(false)
+    setNodeToDelete(null)
+    setContextMenu(null)
+    setPendingConnection(null)
+  }, [readOnly, canvas])
+
+  useEffect(() => {
+    onDirtyChange?.(hasUnsavedChanges)
+  }, [hasUnsavedChanges, onDirtyChange])
+
+  useEffect(() => {
+    if (!workflowId) return
+    try {
+      const savedView = JSON.parse(
+        localStorage.getItem(`workflow-canvas-view:${workflowId}`) || 'null',
+      )
+      setPan(savedView?.pan || { x: 0, y: 0 })
+      setZoom(clamp(Number(savedView?.zoom) || 1, 0.5, 2))
+    } catch {
+      setPan({ x: 0, y: 0 })
+      setZoom(1)
+    }
+  }, [workflowId])
+
+  useEffect(() => {
+    if (!workflowId) return
+    try {
+      localStorage.setItem(
+        `workflow-canvas-view:${workflowId}`,
+        JSON.stringify({ pan, zoom }),
+      )
+    } catch {
+      // The canvas remains usable when browser storage is unavailable.
+    }
+  }, [workflowId, pan, zoom])
+
+  useEffect(() => {
+    let active = true
+    setDefinitions([])
+    if (!workflowId) return undefined
+    api(`/api/workflows/${encodeURIComponent(workflowId)}/node-types`)
+      .then((items) => {
+        if (active) setDefinitions(items || [])
+      })
+      .catch((err) => {
+        if (active) setError(err.message)
+      })
+    return () => {
+      active = false
+    }
+  }, [workflowId])
+
+  const nodes = currentCanvas?.nodes || []
+  const edges = currentCanvas?.edges || []
+  const revision = currentCanvas?.workflow?.revision || 1
+  const selectedNode = nodes.find((node) => node.id === selectedNodeId)
+  const inspectorNode = selectedNode
+    ? { ...selectedNode, position: nodeCanvasPosition(selectedNode) }
+    : null
+  const selectedDefinition = selectedNode
+    ? definitions.find(
+        (item) =>
+          item.node_type === selectedNode.node_type &&
+          item.version === selectedNode.node_type_version,
+      )
+    : null
+  const definitionsByIdentity = useMemo(
+    () =>
+      new Map(
+        definitions.map((item) => [
+          `${item.node_type}:${item.version}`,
+          item,
+        ]),
+      ),
+    [definitions],
+  )
+
+  function addNode(definition, position) {
+    if (readOnly || !definition || saving) return
+    const x = roundCoordinateUp(position.x)
+    const y = roundCoordinateUp(position.y)
+    const node = {
+      id: `local-${crypto.randomUUID()}`,
+      node_type: definition.node_type,
+      node_type_version: definition.version,
+      name: definition.name,
+      position: {
+        x: CANVAS_COORDINATE_OFFSET + x / CANVAS_COORDINATE_SCALE,
+        y: CANVAS_COORDINATE_OFFSET + y / CANVAS_COORDINATE_SCALE,
+      },
+      setting: definition.default_setting || {},
+      bindings: {},
+    }
+    setCurrentCanvas((current) => ({ ...current, nodes: [...(current?.nodes || []), node] }))
+    setHasUnsavedChanges(true)
+    setSelectedNodeId(node.id)
+    setInspectorCollapsed(false)
+  }
+
+  function updateNode(node, changes) {
+    if (readOnly) return
+    const updatedPosition = changes.position
+      ? {
+          x: CANVAS_COORDINATE_OFFSET + roundCoordinateUp(changes.position.x) / CANVAS_COORDINATE_SCALE,
+          y: CANVAS_COORDINATE_OFFSET + roundCoordinateUp(changes.position.y) / CANVAS_COORDINATE_SCALE,
+        }
+      : node.position
+    setCurrentCanvas((current) => ({
+      ...current,
+      nodes: current.nodes.map((item) => item.id === node.id ? {
+        ...item,
+        name: changes.name ?? item.name,
+        position: updatedPosition,
+        setting: changes.setting ?? item.setting,
+        bindings: item.bindings || {},
+      } : item),
+    }))
+    setHasUnsavedChanges(true)
+    setSelectedNodeId(node.id)
+  }
+
+  async function moveNode(nodeId, position) {
+    if (readOnly) return
+    const node = nodes.find((item) => item.id === nodeId)
+    if (!node) return
+    await updateNode(node, {
+      name: node.name,
+      position,
+      setting: node.setting,
+    })
+  }
+
+  function deleteNode(node) {
+    if (readOnly || saving) return false
+    setNodeDeleteError('')
+    if (!node?.id || !nodes.some((item) => item.id === node.id)) {
+      setNodeDeleteError('This node is no longer on the canvas. Close this dialog and try again.')
+      return false
+    }
+    if (!currentCanvas?.workflow) {
+      setNodeDeleteError('The workflow canvas is still loading. Try again in a moment.')
+      return false
+    }
+    if (currentCanvas.workflow.status !== 'draft') {
+      setNodeDeleteError(
+        'This workflow is published. Only draft workflows can be modified, so this node cannot be deleted here.',
+      )
+      return false
+    }
+
+    const nextCanvas = {
+      ...currentCanvas,
+      nodes: currentCanvas.nodes.filter((item) => item.id !== node.id),
+      edges: currentCanvas.edges.filter(
+        (edge) => edge.source_node_id !== node.id && edge.target_node_id !== node.id,
+      ),
+    }
+    setCurrentCanvas(nextCanvas)
+    setHasUnsavedChanges(true)
+    setSelectedNodeId('')
+    setPendingConnection(null)
+    setContextMenu(null)
+    setNodeToDelete(null)
+    return true
+  }
+
+  function requestDeleteNode(node) {
+    if (readOnly) return
+    setNodeDeleteError('')
+    setNodeToDelete(node)
+    setContextMenu(null)
+  }
+
+  async function connectNodes(targetNode, targetPort, connection = pendingConnection) {
+    if (readOnly || !connection || saving) return
+    if (connection.nodeId === targetNode.id) {
+      setPendingConnection(null)
+      return
+    }
+    const edge = {
+      id: `local-${crypto.randomUUID()}`,
+      source_node_id: connection.nodeId,
+      target_node_id: targetNode.id,
+      source_port: connection.port,
+      target_port: targetPort,
+    }
+    setCurrentCanvas((current) => ({ ...current, edges: [...(current?.edges || []), edge] }))
+    setHasUnsavedChanges(true)
+    setPendingConnection(null)
+    setSelectedNodeId(targetNode.id)
+  }
+
+  async function saveChanges() {
+    if (readOnly) return false
+    if (!hasUnsavedChanges) return true
+    if (saving || !workflowId) return false
+    let serverCanvas = baselineCanvasRef.current
+    let desiredCanvas = currentCanvas
+    if (!serverCanvas?.workflow || !desiredCanvas?.workflow) {
+      setError('The workflow canvas is still loading. Try again in a moment.')
+      return false
+    }
+
+    setSaving(true)
+    setError('')
+
+    async function persist(path, method, body) {
+      const updated = await api(path, {
+        method,
+        body: JSON.stringify({ ...body, revision: serverCanvas.workflow.revision }),
+      })
+      serverCanvas = updated
+      baselineCanvasRef.current = updated
+      return updated
+    }
+
+    const desiredNodeIds = new Set(desiredCanvas.nodes.map((node) => node.id))
+    const desiredEdges = new Set(desiredCanvas.edges.map(edgeIdentity))
+    const targetWorkflow = encodeURIComponent(workflowId)
+
+    try {
+      for (const edge of serverCanvas.edges) {
+        if (!desiredEdges.has(edgeIdentity(edge))) {
+          await persist(`/api/workflows/${targetWorkflow}/edges/${encodeURIComponent(edge.id)}`, 'DELETE', {})
+        }
+      }
+
+      for (const node of serverCanvas.nodes) {
+        if (!desiredNodeIds.has(node.id)) {
+          await persist(`/api/workflows/${targetWorkflow}/nodes/${encodeURIComponent(node.id)}`, 'DELETE', {})
+        }
+      }
+
+      for (const node of desiredCanvas.nodes) {
+        if (node.id.startsWith('local-')) continue
+        const original = serverCanvas.nodes.find((item) => item.id === node.id) ||
+          baselineCanvasRef.current.nodes.find((item) => item.id === node.id)
+        if (!original || sameNodeContent(original, node)) continue
+        await persist(`/api/workflows/${targetWorkflow}/nodes/${encodeURIComponent(node.id)}`, 'PUT', {
+          node_type: node.node_type,
+          node_type_version: node.node_type_version,
+          name: node.name,
+          position: node.position,
+          setting: node.setting || {},
+          bindings: node.bindings || {},
+        })
+      }
+
+      const remappedNodeIds = new Map()
+      for (const node of desiredCanvas.nodes) {
+        if (!node.id.startsWith('local-')) continue
+        const previousIds = new Set(serverCanvas.nodes.map((item) => item.id))
+        await persist(`/api/workflows/${targetWorkflow}/nodes`, 'POST', {
+          node_type: node.node_type,
+          node_type_version: node.node_type_version,
+          name: node.name,
+          position: node.position,
+          setting: node.setting || {},
+          bindings: node.bindings || {},
+        })
+        const created = serverCanvas.nodes.find((item) => !previousIds.has(item.id))
+        if (!created) throw new Error('The new node was saved, but its ID could not be read. Refresh the workflow before continuing.')
+        remappedNodeIds.set(node.id, created.id)
+      }
+
+      if (remappedNodeIds.size) {
+        const replaceId = (id) => remappedNodeIds.get(id) || id
+        desiredCanvas = {
+          ...desiredCanvas,
+          nodes: desiredCanvas.nodes.map((node) => ({ ...node, id: replaceId(node.id) })),
+          edges: desiredCanvas.edges.map((edge) => ({
+            ...edge,
+            source_node_id: replaceId(edge.source_node_id),
+            target_node_id: replaceId(edge.target_node_id),
+          })),
+        }
+        setCurrentCanvas(desiredCanvas)
+      }
+
+      const currentEdgeIdentities = new Set(serverCanvas.edges.map(edgeIdentity))
+      for (const edge of desiredCanvas.edges) {
+        if (currentEdgeIdentities.has(edgeIdentity(edge))) continue
+        await persist(`/api/workflows/${targetWorkflow}/edges`, 'POST', {
+          source_node_id: edge.source_node_id,
+          target_node_id: edge.target_node_id,
+          source_port: edge.source_port,
+          target_port: edge.target_port,
+        })
+        currentEdgeIdentities.add(edgeIdentity(edge))
+      }
+
+      setCurrentCanvas(serverCanvas)
+      baselineCanvasRef.current = serverCanvas
+      onCanvasChange(serverCanvas)
+      setHasUnsavedChanges(false)
+      onSaved?.(serverCanvas)
+      return true
+    } catch (err) {
+      setCurrentCanvas(desiredCanvas)
+      setHasUnsavedChanges(true)
+      setError(err.message || 'Could not save workflow changes.')
+      return false
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function discardChanges() {
+    setCurrentCanvas(baselineCanvasRef.current)
+    setHasUnsavedChanges(false)
+    setSelectedNodeId('')
+    setPendingConnection(null)
+    setError('')
+    return true
+  }
+
+  useImperativeHandle(ref, () => ({ saveChanges, discardChanges }), [saveChanges])
+
+  function handlePaletteDragStart(event, definition) {
+    if (readOnly) {
+      event.preventDefault()
+      return
+    }
+    event.dataTransfer.effectAllowed = 'copy'
+    event.dataTransfer.setData(
+      NODE_TYPE_DRAG,
+      JSON.stringify({
+        node_type: definition.node_type,
+        version: definition.version,
+      }),
+    )
+  }
+
+  function handleNodeDragStart(event, node) {
+    if (readOnly) {
+      event.preventDefault()
+      return
+    }
+    event.dataTransfer.effectAllowed = 'move'
+    const bounds = event.currentTarget.getBoundingClientRect()
+    const grabOffset = {
+      x: (event.clientX - bounds.left) / zoom,
+      y: (event.clientY - bounds.top) / zoom,
+    }
+    event.dataTransfer.setData(
+      EXISTING_NODE_DRAG,
+      JSON.stringify({ nodeId: node.id, grabOffset }),
+    )
+    event.dataTransfer.setData('text/plain', node.id)
+  }
+
+  function handleCanvasDrop(event) {
+    event.preventDefault()
+    if (readOnly) return
+    const edgeData = event.dataTransfer.getData(EDGE_SOURCE_DRAG)
+    if (edgeData) {
+      const targetElement = event.target.closest('.workflow-canvas-node')
+      const targetNode = nodes.find((node) => node.id === targetElement?.dataset.nodeId)
+      if (!targetNode) return
+      try {
+        const source = JSON.parse(edgeData)
+        connectNodes(
+          targetNode,
+          definitionsByIdentity.get(`${targetNode.node_type}:${targetNode.node_type_version}`)?.inputs?.[0]?.id || 'in',
+          source,
+        )
+      } catch {
+        setError('Could not read the selected connection point.')
+      }
+      return
+    }
+    const pointerPosition = positionFromPointer(event, canvasRef.current, zoom, pan)
+    const movingNodeData = event.dataTransfer.getData(EXISTING_NODE_DRAG)
+    if (movingNodeData) {
+      try {
+        const { nodeId, grabOffset } = JSON.parse(movingNodeData)
+        moveNode(nodeId, {
+          x: pointerPosition.x - (grabOffset?.x || 0),
+          y: pointerPosition.y - (grabOffset?.y || 0),
+        })
+      } catch {
+        moveNode(movingNodeData, pointerPosition)
+      }
+      return
+    }
+    const typeData = event.dataTransfer.getData(NODE_TYPE_DRAG)
+    if (!typeData) return
+    try {
+      const identity = JSON.parse(typeData)
+      const definition = definitionsByIdentity.get(
+        `${identity.node_type}:${identity.version}`,
+      )
+      addNode(definition, pointerPosition)
+    } catch {
+      setError('Could not read the selected node type.')
+    }
+  }
+
+  function defaultNodePosition() {
+    const bounds = canvasRef.current?.getBoundingClientRect()
+    if (!bounds) return { x: 120, y: 120 }
+    return {
+      x: Math.round(
+        (bounds.width / 2 - pan.x) / zoom - 95 + (nodes.length % 4) * 38,
+      ),
+      y: Math.round(
+        (bounds.height / 2 - pan.y) / zoom - 66 +
+          (Math.floor(nodes.length / 4) % 4) * 38,
+      ),
+    }
+  }
+
+  function handleCanvasClick(event) {
+    if (contextMenu) setContextMenu(null)
+    if (movedCanvasRef.current) {
+      movedCanvasRef.current = false
+      return
+    }
+    if (
+      event.target.closest(
+        '.workflow-canvas-node, .workflow-float-panel, .workflow-editor-error, .workflow-connect-hint, .workflow-zoom-controls',
+      )
+    ) {
+      return
+    }
+    setSelectedNodeId('')
+    setPendingConnection(null)
+  }
+
+  function handleNodeContextMenu(event, node) {
+    event.preventDefault()
+    event.stopPropagation()
+    if (readOnly) return
+    const bounds = canvasRef.current.getBoundingClientRect()
+    setContextMenu({
+      node,
+      x: clamp(event.clientX - bounds.left, 8, bounds.width - 150),
+      y: clamp(event.clientY - bounds.top, 8, bounds.height - 54),
+    })
+  }
+
+  function handleEdgePointDragStart(event, node, port) {
+    event.stopPropagation()
+    if (readOnly) {
+      event.preventDefault()
+      return
+    }
+    event.dataTransfer.effectAllowed = 'link'
+    event.dataTransfer.setData(
+      EDGE_SOURCE_DRAG,
+      JSON.stringify({ nodeId: node.id, port: port.id }),
+    )
+  }
+
+  function setCanvasZoom(nextZoom) {
+    const boundedZoom = clamp(nextZoom, 0.5, 2)
+    const bounds = canvasRef.current?.getBoundingClientRect()
+    if (bounds) {
+      const centerX = bounds.width / 2
+      const centerY = bounds.height / 2
+      setPan((current) => ({
+        x: centerX - ((centerX - current.x) * boundedZoom) / zoom,
+        y: centerY - ((centerY - current.y) * boundedZoom) / zoom,
+      }))
+    }
+    setZoom(boundedZoom)
+  }
+
+  function handleCanvasPointerDown(event) {
+    if (
+      event.button !== 0 ||
+      event.target.closest('.workflow-canvas-node, .workflow-node-context-menu, .workflow-float-panel, .workflow-zoom-controls, .workflow-canvas-empty-state')
+    ) return
+    panStartRef.current = { x: event.clientX, y: event.clientY, panX: pan.x, panY: pan.y }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  function handleCanvasPointerMove(event) {
+    if (!panStartRef.current) return
+    const dx = event.clientX - panStartRef.current.x
+    const dy = event.clientY - panStartRef.current.y
+    if (Math.abs(dx) + Math.abs(dy) > 3) movedCanvasRef.current = true
+    setPan({ x: panStartRef.current.panX + dx, y: panStartRef.current.panY + dy })
+  }
+
+  function handleCanvasPointerUp() {
+    panStartRef.current = null
+  }
+
+  const handleCanvasWheel = useCallback((event) => {
+    if (event.target.closest('.workflow-float-panel')) return
+    event.preventDefault()
+    const bounds = canvasRef.current?.getBoundingClientRect()
+    if (!bounds) return
+
+    const nextZoom = clamp(zoom * (event.deltaY < 0 ? 1.1 : 1 / 1.1), 0.5, 2)
+    const cursorX = event.clientX - bounds.left
+    const cursorY = event.clientY - bounds.top
+    const worldX = (cursorX - pan.x) / zoom
+    const worldY = (cursorY - pan.y) / zoom
+
+    setPan({
+      x: cursorX - worldX * nextZoom,
+      y: cursorY - worldY * nextZoom,
+    })
+    setZoom(nextZoom)
+  }, [pan, zoom])
+
+  useEffect(() => {
+    const stage = canvasRef.current
+    if (!stage) return undefined
+
+    stage.addEventListener('wheel', handleCanvasWheel, { passive: false })
+    return () => stage.removeEventListener('wheel', handleCanvasWheel)
+  }, [handleCanvasWheel])
+
+  function cancelConnection(event) {
+    event?.stopPropagation()
+    setPendingConnection(null)
+  }
+
+  function handleOutputClick(node, port) {
+    if (readOnly) return
+    if (
+      pendingConnection?.nodeId === node.id &&
+      pendingConnection?.port === port.id
+    ) {
+      setPendingConnection(null)
+      return
+    }
+    setSelectedNodeId(node.id)
+    setInspectorCollapsed(false)
+    setPendingConnection({ nodeId: node.id, port: port.id })
+    setError('')
+  }
+
+  function handleInputClick(node, port) {
+    if (readOnly) return
+    if (pendingConnection) {
+      connectNodes(node, port.id)
+      return
+    }
+    setSelectedNodeId(node.id)
+    setInspectorCollapsed(false)
+  }
+
+  return (
+    <div className="workflow-builder">
+      <div
+        className="workflow-canvas-stage"
+        ref={canvasRef}
+        onDragOver={(event) => !readOnly && event.preventDefault()}
+        onDrop={handleCanvasDrop}
+        onClick={handleCanvasClick}
+        onPointerDown={handleCanvasPointerDown}
+        onPointerMove={handleCanvasPointerMove}
+        onPointerUp={handleCanvasPointerUp}
+        onPointerCancel={handleCanvasPointerUp}
+        onDoubleClick={cancelConnection}
+      >
+        <div
+          className="workflow-canvas-grid"
+          style={{
+            backgroundPosition: `${pan.x}px ${pan.y}px`,
+            backgroundSize: `${20 * zoom}px ${20 * zoom}px`,
+          }}
+        />
+        <div
+          className="workflow-canvas-world"
+          style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
+        >
+        {nodes.map((node) => {
+          const definition = definitionsByIdentity.get(
+            `${node.node_type}:${node.node_type_version}`,
+          )
+          const position = nodeCanvasPosition(node)
+          return (
+            <article
+              className={`workflow-canvas-node category-${definition?.category || 'other'} ${selectedNodeId === node.id ? 'is-selected' : ''}`}
+              key={node.id}
+              style={{
+                left: `${position.x}px`,
+                top: `${position.y}px`,
+              }}
+              draggable={!readOnly && !saving}
+              onDragStart={(event) => handleNodeDragStart(event, node)}
+              onContextMenu={(event) => handleNodeContextMenu(event, node)}
+              onDoubleClick={cancelConnection}
+              data-node-id={node.id}
+              onClick={(event) => {
+                event.stopPropagation()
+                setSelectedNodeId(node.id)
+                setInspectorCollapsed(false)
+              }}
+            >
+              <button
+                className="workflow-node-input-port"
+                type="button"
+                aria-label={`Connect to ${node.name}`}
+                title={
+                  pendingConnection
+                    ? 'Click to connect from the selected output'
+                    : 'Select node input'
+                }
+                onClick={(event) => {
+                  event.stopPropagation()
+                  handleInputClick(node, definition?.inputs?.[0] || { id: 'in' })
+                }}
+                disabled={readOnly}
+              >
+                <i />
+              </button>
+              <span className="workflow-node-card-icon">
+                <Icon
+                  name={definition?.category === 'triggers' ? 'clock' : 'spark'}
+                  size={21}
+                />
+              </span>
+              <strong>{node.name || definition?.name || node.node_type}</strong>
+              <small>{definition?.description || node.node_type}</small>
+              <div className="workflow-node-outputs">
+                {(definition?.outputs || []).map((port) => (
+                  <button
+                    type="button"
+                    key={port.id}
+                    draggable={!readOnly && !saving}
+                    disabled={readOnly}
+                    onDragStart={(event) => handleEdgePointDragStart(event, node, port)}
+                    className={
+                      pendingConnection?.nodeId === node.id &&
+                      pendingConnection?.port === port.id
+                        ? 'is-connecting'
+                        : ''
+                    }
+                    title={
+                      pendingConnection?.nodeId === node.id &&
+                      pendingConnection?.port === port.id
+                        ? 'Click again or double-click to cancel connection'
+                        : `Connect ${port.label}`
+                    }
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      handleOutputClick(node, port)
+                    }}
+                  >
+                    <span>{port.label}</span>
+                    <i />
+                  </button>
+                ))}
+              </div>
+            </article>
+          )
+        })}
+        </div>
+        <svg
+          className="workflow-edge-layer"
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <defs>
+            <marker
+              id="workflow-edge-arrow"
+              markerWidth="5"
+              markerHeight="5"
+              refX="4"
+              refY="2.5"
+              orient="auto"
+            >
+              <path d="M0,0 L5,2.5 L0,5 Z" fill="#8494a3" />
+            </marker>
+          </defs>
+          {edges.map((edge) => {
+            const source = nodes.find((node) => node.id === edge.source_node_id)
+            const target = nodes.find((node) => node.id === edge.target_node_id)
+            const bounds = canvasRef.current?.getBoundingClientRect()
+            if (!source || !target || !bounds?.width || !bounds?.height) return null
+            const sourcePosition = nodeCanvasPosition(source)
+            const targetPosition = nodeCanvasPosition(target)
+            const cardWidth = window.innerWidth <= 520 ? 160 : 190
+            const sourceDefinition = definitionsByIdentity.get(
+              `${source.node_type}:${source.node_type_version}`,
+            )
+            const sourcePorts = sourceDefinition?.outputs || []
+            const sourcePortIndex = Math.max(
+              0,
+              sourcePorts.findIndex((port) => port.id === edge.source_port),
+            )
+            const sourceX =
+              sourcePosition.x +
+              (cardWidth * (sourcePortIndex + 0.5)) /
+                Math.max(sourcePorts.length, 1)
+            const sx = ((sourceX * zoom + pan.x) / bounds.width) * 100
+            const sy = (((sourcePosition.y + 130) * zoom + pan.y) / bounds.height) * 100
+            const tx = ((targetPosition.x * zoom + pan.x) / bounds.width) * 100
+            const ty = (((targetPosition.y + 58) * zoom + pan.y) / bounds.height) * 100
+            const curve = Math.max(3, Math.abs(tx - sx) / 2)
+            return (
+              <path
+                key={edge.id}
+                d={`M ${sx} ${sy} C ${sx + curve} ${sy}, ${tx - curve} ${ty}, ${tx} ${ty}`}
+                markerEnd="url(#workflow-edge-arrow)"
+              />
+            )
+          })}
+        </svg>
+        {!nodes.length && (
+          <div className="workflow-canvas-empty-state" onClick={(event) => event.stopPropagation()}>
+            <span className="canvas-empty-icon">
+              <Icon name="spark" size={26} />
+            </span>
+            <strong>{readOnly ? 'Workflow preview' : 'Start building your workflow'}</strong>
+            <p>
+              {readOnly
+                ? 'You have view-only access to this workflow.'
+                : 'Click a node in the library or drag one onto the canvas.'}
+            </p>
+          </div>
+        )}
+        {saving && <span className="workflow-saving-indicator">Saving…</span>}
+        {error && (
+          <div className="workflow-editor-error" role="alert">
+            <span>{error}</span>
+            <button type="button" onClick={() => setError('')} aria-label="Dismiss error">
+              <Icon name="close" size={14} />
+            </button>
+          </div>
+        )}
+        {pendingConnection && (
+          <div className="workflow-connect-hint">
+            Select an input port on another node to connect it.
+            <button
+              type="button"
+              onClick={() => setPendingConnection(null)}
+              aria-label="Cancel connection"
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+        <div className="workflow-zoom-controls" aria-label="Canvas zoom controls">
+          <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => setCanvasZoom(zoom - 0.1)}>−</button>
+          <button type="button" className="workflow-zoom-level" title="Reset zoom" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }) }}>{Math.round(zoom * 100)}%</button>
+          <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => setCanvasZoom(zoom + 0.1)}>+</button>
+        </div>
+        {readOnly && (
+          <div className="workflow-read-only-notice" role="status">
+            You have view-only access to this workflow.
+          </div>
+        )}
+        {contextMenu && (
+          <div
+            className="workflow-node-context-menu"
+            style={{ left: contextMenu.x, top: contextMenu.y }}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                requestDeleteNode(contextMenu.node)
+                setSelectedNodeId(contextMenu.node.id)
+              }}
+            >
+              <Icon name="trash" size={15} /> Delete node
+            </button>
+          </div>
+        )}
+        <WorkflowNodeLibrary
+          definitions={definitions}
+          readOnly={readOnly}
+          collapsed={libraryCollapsed}
+          onToggle={() => setLibraryCollapsed((value) => !value)}
+          onAdd={(definition) =>
+            addNode(definition, defaultNodePosition())
+          }
+          onDragStart={handlePaletteDragStart}
+        />
+        {selectedNode && !inspectorCollapsed && (
+          <WorkflowNodeInspector
+            node={inspectorNode}
+            definition={selectedDefinition}
+            saving={saving}
+            readOnly={readOnly}
+            onToggle={() => setInspectorCollapsed(true)}
+            onClose={() => setSelectedNodeId('')}
+            onSave={updateNode}
+            onDelete={requestDeleteNode}
+          />
+        )}
+        {selectedNode && inspectorCollapsed && (
+          <button
+            className="workflow-inspector-reopen"
+            type="button"
+            onClick={() => setInspectorCollapsed(false)}
+          >
+            <Icon name="settings" size={15} /> Open node settings
+          </button>
+        )}
+        {nodeToDelete && !readOnly && (
+          <WorkflowNodeDeleteDialog
+            node={nodeToDelete}
+            busy={saving}
+            error={nodeDeleteError}
+            onClose={() => setNodeToDelete(null)}
+            onConfirm={deleteNode}
+          />
+        )}
+      </div>
+      <div className="workflow-canvas-help">
+        {readOnly
+          ? 'You can view this workflow, but your role does not allow changes.'
+          : 'Drag nodes to reposition them. Click an output, then another node’s input, to connect steps.'}
+      </div>
+    </div>
+  )
+})
+
+export default WorkflowBuilder

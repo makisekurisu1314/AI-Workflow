@@ -1,0 +1,483 @@
+import React, { useEffect, useState } from 'react'
+import { api } from '../api'
+import { Icon } from '../components/Icon'
+import { Pagination } from '../components/Pagination'
+import { formatDate, formatTime, humanizeKind } from '../utils/format'
+
+export function WorkspaceDashboard({
+  workspace,
+  workflows,
+  trend,
+  counts,
+  notifications,
+  members,
+  onNavigate,
+  onCreate,
+}) {
+  const publishedCount = workflows.filter(
+    (item) => item.status === 'published',
+  ).length
+  const draftCount = workflows.length - publishedCount
+  const recentWorkflows = [...workflows]
+    .sort(
+      (left, right) => new Date(right.updated_at) - new Date(left.updated_at),
+    )
+    .slice(0, 5)
+  return (
+    <section className="reference-section dashboard-view">
+      <div className="dashboard-stats">
+        <article className="reference-card">
+          <span className="stat-icon lavender">
+            <Icon name="layers" />
+          </span>
+          <div>
+            <small>Total workflows</small>
+            <strong>{workflows.length}</strong>
+          </div>
+        </article>
+        <article className="reference-card">
+          <span className="stat-icon mint">
+            <Icon name="spark" />
+          </span>
+          <div>
+            <small>Active workflows</small>
+            <strong>{publishedCount}</strong>
+          </div>
+        </article>
+        <article className="reference-card">
+          <span className="stat-icon orange">
+            <Icon name="clock" />
+          </span>
+          <div>
+            <small>Executions (30d)</small>
+            <strong>{counts.total}</strong>
+          </div>
+        </article>
+        <article className="reference-card">
+          <span className="stat-icon blue">
+            <Icon name="arrow" />
+          </span>
+          <div>
+            <small>Success rate</small>
+            <strong>
+              {counts.total
+                ? `${Math.round((counts.completed / counts.total) * 100)}%`
+                : '—'}
+            </strong>
+          </div>
+        </article>
+        <article className="reference-card">
+          <span className="stat-icon red">
+            <Icon name="clock" />
+          </span>
+          <div>
+            <small>Failed executions</small>
+            <strong>{counts.failed}</strong>
+          </div>
+        </article>
+      </div>
+      <div className="dashboard-grid">
+        <article className="reference-card chart-card">
+          <div className="section-heading">
+            <h2>Workflow Executions</h2>
+            <span className="muted">Last 30 days</span>
+          </div>
+          {trend?.points?.length ? (
+            <ExecutionTrendChart points={trend.points} />
+          ) : (
+            <div className="chart-empty">
+              Execution analytics will appear here when workflows run.
+            </div>
+          )}
+        </article>
+        <article className="reference-card">
+          <div className="section-heading">
+            <h2>Workflow status</h2>
+            <button
+              className="text-button"
+              onClick={() => onNavigate('workflows')}
+            >
+              View all
+            </button>
+          </div>
+          <div className="status-overview">
+            <strong>{workflows.length}</strong>
+          </div>
+          {[
+            { label: 'Active', count: publishedCount, tone: 'active' },
+            { label: 'Draft', count: draftCount, tone: 'draft' },
+          ].map(({ label, count, tone }) => (
+            <div className={`progress-row ${tone}`} key={label}>
+              <span>{label}</span>
+              <div>
+                <i
+                  style={{
+                    width: `${workflows.length ? (count / workflows.length) * 100 : 0}%`,
+                  }}
+                />
+              </div>
+              <small>{count}</small>
+            </div>
+          ))}
+        </article>
+        <article className="reference-card recent-activity-card">
+          <div className="section-heading">
+            <h2>Recent activity</h2>
+            <button
+              className="text-button"
+              onClick={() => onNavigate('activity')}
+            >
+              View all
+            </button>
+          </div>
+          {notifications.slice(0, 4).map((item) => (
+            <div className="activity-item" key={item.id}>
+              <span className="activity-icon">
+                <Icon
+                  name={item.kind.includes('Execution') ? 'clock' : 'spark'}
+                />
+              </span>
+              <div>
+                <strong>{humanizeKind(item.kind)}</strong>
+                <small>
+                  {item.resource_type.replaceAll('_', ' ')} ·{' '}
+                  {formatDate(item.created_at)}
+                </small>
+              </div>
+            </div>
+          ))}
+          {!notifications.length && (
+            <p className="muted">Workspace activity will appear here.</p>
+          )}
+        </article>
+        <article className="reference-card top-workflows-card">
+          <div className="section-heading">
+            <h2>Recently updated workflows</h2>
+            <button
+              className="text-button"
+              onClick={() => onNavigate('workflows')}
+            >
+              View all
+            </button>
+          </div>
+          {recentWorkflows.map((item, index) => (
+            <div className="ranked-workflow" key={item.id}>
+              <span>{index + 1}</span>
+              <strong>{item.name}</strong>
+              <i
+                className={`status-badge ${item.status === 'published' ? 'status-live' : 'status-draft'}`}
+              >
+                {item.status === 'published' ? 'Active' : 'Draft'}
+              </i>
+            </div>
+          ))}
+          {!recentWorkflows.length && (
+            <p className="muted">Create your first workflow.</p>
+          )}
+          {onCreate && (
+            <button className="button button-outline" onClick={onCreate}>
+              <Icon name="plus" /> New Workflow
+            </button>
+          )}
+        </article>
+        <article className="reference-card team-members-card">
+          <div className="section-heading">
+            <h2>Team members</h2>
+            <button
+              className="text-button"
+              onClick={() => onNavigate('members')}
+            >
+              View all
+            </button>
+          </div>
+          {members.slice(0, 4).map((member) => (
+            <div className="team-member-item" key={member.user_id}>
+              <span className="member-avatar">
+                {member.name?.slice(0, 1)?.toUpperCase() || 'U'}
+              </span>
+              <div>
+                <strong>{member.name || 'Workspace member'}</strong>
+                <small>{member.email}</small>
+              </div>
+              <span
+                className={`role-badge ${member.role?.toLowerCase() === 'owner' ? 'owner-badge' : ''}`}
+              >
+                {member.role}
+              </span>
+            </div>
+          ))}
+          {!members.length && <p className="muted">No team members to show.</p>}
+        </article>
+        <article className="reference-card workspace-summary-card">
+          <span className="eyebrow">WORKSPACE</span>
+          <h2>{workspace.name}</h2>
+          <p>
+            {workspace.description || 'A shared place for your team workflows.'}
+          </p>
+          <button
+            className="text-button"
+            onClick={() => onNavigate('settings')}
+          >
+            Workspace settings <Icon name="chevron" />
+          </button>
+        </article>
+      </div>
+    </section>
+  )
+}
+
+function ExecutionTrendChart({ points }) {
+  const width = 600
+  const height = 190
+  const left = 28
+  const right = 590
+  const top = 14
+  const baseline = 148
+  const max = Math.max(1, ...points.map((point) => point.total_executions || 0))
+  const xAt = (index) =>
+    left +
+    (points.length < 2 ? 0 : (index / (points.length - 1)) * (right - left))
+  const yAt = (value) => baseline - ((value || 0) / max) * (baseline - top)
+  const completedPoints = points.map(
+    (point, index) => `${xAt(index)},${yAt(point.completed_executions)}`,
+  )
+  const failedPoints = points.map(
+    (point, index) => `${xAt(index)},${yAt(point.failed_executions)}`,
+  )
+  const area = `M ${left},${baseline} L ${completedPoints.join(' L ')} L ${right},${baseline} Z`
+
+  return (
+    <div className="execution-chart">
+      <div className="execution-chart-legend">
+        <span>
+          <i className="legend-failed" /> Failed
+        </span>
+        <span>
+          <i className="legend-success" /> Success
+        </span>
+      </div>
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        role="img"
+        aria-label="Daily successful and failed workflow executions"
+      >
+        {[0, 1, 2, 3].map((line) => {
+          const y = top + ((baseline - top) / 3) * line
+          return (
+            <line
+              key={line}
+              x1={left}
+              x2={right}
+              y1={y}
+              y2={y}
+              className="chart-grid-line"
+            />
+          )
+        })}
+        <path d={area} className="chart-success-area" />
+        <polyline
+          points={completedPoints.join(' ')}
+          className="chart-success-line"
+        />
+        <polyline
+          points={failedPoints.join(' ')}
+          className="chart-failed-line"
+        />
+        {points.map(
+          (point, index) =>
+            index % Math.max(1, Math.ceil(points.length / 7)) === 0 && (
+              <text
+                key={point.bucket_start}
+                x={xAt(index)}
+                y={height - 10}
+                className="chart-date-label"
+                textAnchor="middle"
+              >
+                {new Date(point.bucket_start).toLocaleDateString(undefined, {
+                  month: 'short',
+                  day: 'numeric',
+                })}
+              </text>
+            ),
+        )}
+      </svg>
+    </div>
+  )
+}
+
+export function NotificationsPage({ notifications, reload, onReadAll }) {
+  const [filter, setFilter] = useState('all')
+  const items = notifications.filter(
+    (item) =>
+      filter === 'all' ||
+      (filter === 'unread'
+        ? !item.read_at
+        : item.kind.toLowerCase().includes(filter)),
+  )
+  async function markRead(id) {
+    await api(`/api/notifications/${encodeURIComponent(id)}/read`, {
+      method: 'PUT',
+    })
+    await reload()
+  }
+  return (
+    <section className="reference-section">
+      <div className="notifications-toolbar">
+        <div className="filter-tabs">
+          {['all', 'unread', 'task', 'execution'].map((item) => (
+            <button
+              key={item}
+              className={filter === item ? 'selected' : ''}
+              onClick={() => setFilter(item)}
+            >
+              {item[0].toUpperCase() + item.slice(1)}
+            </button>
+          ))}
+        </div>
+        <button className="text-button" onClick={onReadAll}>
+          Mark all as read
+        </button>
+      </div>
+      <div className="notification-list">
+        {items.map((item) => (
+          <article
+            className={`notification-row ${item.read_at ? '' : 'unread'}`}
+            key={item.id}
+            onClick={() => !item.read_at && markRead(item.id)}
+          >
+            <span className="notification-mark">
+              <Icon
+                name={
+                  item.kind.includes('Execution')
+                    ? 'clock'
+                    : item.kind.includes('Task')
+                      ? 'grid'
+                      : 'spark'
+                }
+              />
+            </span>
+            <div>
+              <strong>{humanizeKind(item.kind)}</strong>
+              <p>
+                {item.resource_type.replaceAll('_', ' ')} · {item.resource_id}
+              </p>
+              <small>{formatDate(item.created_at)}</small>
+            </div>
+            {!item.read_at && <span className="unread-dot" />}
+          </article>
+        ))}
+        {!items.length && (
+          <div className="reference-empty">
+            You're all caught up. New notifications will appear here.
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}
+
+export function ActivityPage({
+  notifications,
+  activity = [],
+  workflows = [],
+  workspace,
+  members = [],
+  currentUser = {},
+}) {
+  const [page, setPage] = useState(1)
+  const pageSize = 10
+  const entries = [
+    ...notifications.map((item) => ({
+      ...item,
+      title: humanizeKind(item.kind.replaceAll('.', '_')),
+      detail:
+        item.resource_type === 'workflow'
+          ? workflows.find((workflow) => workflow.id === item.resource_id)
+              ?.name || item.resource_id
+          : `${item.resource_type.replaceAll('_', ' ')} · ${item.resource_id}`,
+    })),
+    ...activity.map((item) => ({
+      ...item,
+      title: humanizeKind(item.kind.replaceAll('.', '_')),
+      detail:
+        item.details ||
+        (item.resource_type === 'workflow'
+          ? workflows.find((workflow) => workflow.id === item.resource_id)?.name ||
+            item.resource_id ||
+            item.operation ||
+            'Workflow'
+          : item.operation ||
+            (item.resource_type
+              ? `${item.resource_type.replaceAll('_', ' ')} · ${item.resource_id || ''}`
+              : 'Workspace activity')),
+    })),
+  ].sort(
+    (left, right) => new Date(right.created_at) - new Date(left.created_at),
+  )
+  const pageCount = Math.max(1, Math.ceil(entries.length / pageSize))
+  const visibleEntries = entries.slice((page - 1) * pageSize, page * pageSize)
+
+  useEffect(() => {
+    setPage((current) => Math.min(current, pageCount))
+  }, [pageCount])
+
+  function getMemberName(item) {
+    if (item.actor_name) return item.actor_name
+    if (item.actor_id) {
+      const member = members.find(
+        (candidate) =>
+          candidate.user_id === item.actor_id || candidate.id === item.actor_id,
+      )
+      if (member) return member.name || member.email || 'Member'
+      if (currentUser.id === item.actor_id) {
+        return currentUser.name || currentUser.email || 'You'
+      }
+      return 'Member'
+    }
+    return 'Unknown'
+  }
+
+  return (
+    <section className="reference-section activity-page">
+      <div className="reference-card activity-table">
+        <div className="activity-table-head">
+          <span>Activity</span>
+          <span>Member</span>
+          <span>Details</span>
+          <span>Time / Date</span>
+        </div>
+        {visibleEntries.map((item) => (
+          <div className="activity-table-row" key={item.id}>
+            <strong>{item.title}</strong>
+            <span className="activity-member-cell">
+              <span className="activity-member-avatar">
+                {getMemberName(item).slice(0, 1).toUpperCase()}
+              </span>
+              {getMemberName(item)}
+            </span>
+            <span>{item.detail}</span>
+            <div className="activity-time-cell">
+              <strong>{formatTime(item.created_at)}</strong>
+              <small>{formatDate(item.created_at)}</small>
+            </div>
+          </div>
+        ))}
+        {!entries.length && (
+          <div className="reference-empty">
+            Workspace activity will appear here.
+          </div>
+        )}
+      </div>
+      {entries.length > 0 && (
+        <Pagination
+          page={page}
+          pageCount={pageCount}
+          onPageChange={setPage}
+          ariaLabel="Activity pages"
+          className="activity-pagination"
+          caption={`Showing ${(page - 1) * pageSize + 1} to ${Math.min(page * pageSize, entries.length)} of ${entries.length} activities`}
+        />
+      )}
+    </section>
+  )
+}

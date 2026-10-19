@@ -8,6 +8,7 @@ use std::{
 };
 
 use async_trait::async_trait;
+use futures_util::TryStreamExt;
 use mongodb::{
     Collection, Database, IndexModel,
     bson::{self, Bson, DateTime, Document, doc},
@@ -515,6 +516,43 @@ fn integer(document: &Document, key: &str) -> u64 {
 
 #[async_trait]
 impl AuditLog for MongoAuditLog {
+    async fn list_workspace(
+        &self,
+        workspace_id: &str,
+        limit: u32,
+    ) -> Result<Vec<AuditEvent>, String> {
+        let filter = doc! {
+            "workspace_id": workspace_id,
+            "action": { "$nin": [
+                "workspace.access",
+                "workflow.access",
+                "execution.access",
+                "task.access",
+                "credential.access",
+                "analytics.access",
+                "api.request"
+            ] }
+        };
+        let mut cursor = self
+            .collection
+            .find(filter)
+            .sort(doc! { "occurred_at": -1, "id": -1 })
+            .limit(i64::from(limit.clamp(1, 100)))
+            .await
+            .map_err(|_| "AUDIT_STORAGE_UNAVAILABLE".to_owned())?;
+        let mut events = Vec::new();
+        while let Some(document) = cursor
+            .try_next()
+            .await
+            .map_err(|_| "AUDIT_STORAGE_UNAVAILABLE".to_owned())?
+        {
+            let event: AuditEventDocument = bson::deserialize_from_document(document)
+                .map_err(|_| "AUDIT_STORAGE_UNAVAILABLE".to_owned())?;
+            events.push(event.into());
+        }
+        Ok(events)
+    }
+
     async fn record(&self, event: &AuditEvent) -> Result<(), String> {
         let dir = self.config.spool_dir.clone();
         let event = event.clone();

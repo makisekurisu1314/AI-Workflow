@@ -10,6 +10,11 @@ use crate::{
 #[async_trait]
 pub trait AuditLog: Send + Sync {
     async fn record(&self, event: &AuditEvent) -> Result<(), String>;
+    async fn list_workspace(
+        &self,
+        workspace_id: &str,
+        limit: u32,
+    ) -> Result<Vec<AuditEvent>, String>;
 }
 
 #[derive(Clone)]

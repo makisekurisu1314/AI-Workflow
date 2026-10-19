@@ -354,14 +354,22 @@ async fn process_email_job(
         return Ok(());
     }
 
-    let delivered = matches!(
-        tokio::time::timeout(
-            std::time::Duration::from_secs(30),
-            mailer.send_token(&email, purpose, &token),
-        )
-        .await,
-        Ok(Ok(()))
-    );
+    let delivered = match tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        mailer.send_token(&email, purpose, &token),
+    )
+    .await
+    {
+        Ok(Ok(())) => true,
+        Ok(Err(error)) => {
+            eprintln!("verification email SMTP error: {error}");
+            false
+        }
+        Err(_) => {
+            eprintln!("verification email SMTP send timed out after 30 seconds");
+            false
+        }
+    };
 
     record_delivery(audit, event, delivered).await
 }

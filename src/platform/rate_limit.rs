@@ -5,7 +5,7 @@ use std::{
 };
 
 const WINDOW: Duration = Duration::from_secs(15 * 60);
-const MAX_ATTEMPTS: u32 = 5;
+const MAX_ATTEMPTS: u32 = 20; // remember to update 
 const MAX_ENTRIES: usize = 10_000;
 const CLEANUP_INTERVAL: Duration = Duration::from_secs(60);
 

@@ -1,0 +1,145 @@
+.workspace-settings-layout {
+  display: grid;
+  gap: 16px;
+  max-width: 720px;
+}
+
+.workspace-settings-layout > .settings-form {
+  display: grid;
+  gap: 13px;
+  max-width: none;
+  padding: 20px;
+}
+
+.workspace-settings-layout > .settings-form h3 {
+  margin: 0;
+  color: #2e394d;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.invitation-code-card {
+  display: grid;
+  gap: 11px;
+  padding: 20px;
+}
+
+.invitation-code-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.invitation-code-heading h2 {
+  margin: 0;
+  color: #2e394d;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.invitation-code-heading p,
+.invitation-code-hint,
+.invitation-code-muted {
+  margin: 5px 0 0;
+  color: #8a95a3;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.invitation-code-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid #dbe3ea;
+  border-radius: 999px;
+  color: #788596;
+  font-size: 11px;
+}
+
+.invitation-code-status i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.invitation-code-status.is-enabled {
+  border-color: #b9e8d2;
+  color: #15945f;
+  background: #f2fcf7;
+}
+
+.invitation-code-status.is-disabled {
+  color: #8994a2;
+  background: #f7f8fa;
+}
+
+.invitation-code-label {
+  color: #475569;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.invitation-code-value-row {
+  display: flex;
+  gap: 9px;
+}
+
+.invitation-code-value {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid #c9d9e5;
+  border-radius: 7px;
+  outline: 0;
+  color: #258bca;
+  background: #f8fcff;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+}
+
+.invitation-code-value-row .button {
+  flex: none;
+  min-width: 98px;
+}
+
+.invitation-code-hint {
+  margin-top: -5px;
+}
+
+.invitation-code-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 3px;
+}
+
+.invitation-code-feedback {
+  margin: 0;
+  color: #168253;
+  font-size: 11px;
+}
+
+.invitation-code-feedback.is-error {
+  color: #c43d3d;
+}
+
+@media (max-width: 520px) {
+  .invitation-code-heading {
+    flex-direction: column;
+  }
+
+  .invitation-code-value-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .invitation-code-value-row .button {
+    width: 100%;
+  }
+}
