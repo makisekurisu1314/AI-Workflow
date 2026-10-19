@@ -179,3 +179,121 @@ Each request reserves up to 1024 output tokens (capped by the configured maximum
 `request_key` is 16–48 ASCII letters, digits, hyphens or underscores. Reusing a key already reserved within the same Workspace returns `409 AI_ALREADY_REQUESTED` without another provider call; this is a duplicate-call guard rather than cached-response replay. Use the usage endpoint to inspect an uncertain outcome. A failure before reservation does not consume the key. Use a new key for an intentional new check.
 
 Validation records use `purpose:"validation"`, null execution/node IDs and `structured_output`; ordinary calls use `purpose:"execution"`. No new collection is needed. Older entries may omit purpose/structured_output. Both success and failure use the audit outbox. A successful probe verifies the selected path at that moment, not all possible schemas, future availability or every Workflow input.
+
+## Transaction contention
+
+AI list/default/usage reads check permission in a snapshot without incrementing the Workspace write counter. Connection changes, default changes and usage reservations still fence Workspace permissions and credential mutations. Reservation transactions retry `AI_CONFLICT` at most four attempts with bounded backoff, before contacting the provider. This does not retry provider requests. If a reservation commit is uncertain but succeeded, the stable usage ID prevents another reservation and outbound call. Management APIs may still return optimistic-concurrency conflicts; refresh state before retrying.
+
+The actual API/Worker/DB integration verification is documented in [AI integration validation](ai-integration-validation-2026-10-04.md).
+
+## Natural-language workflow draft generation
+
+`POST /api/workspaces/{workspace_id}/ai/workflow-drafts` generates an editable proposal without storing a workflow. Select 1–8 exact published node type/version pairs from the existing catalog and provide a prompt (maximum 4000 UTF-8 bytes). Requires `workflows.read`, `workflows.create`, and `credentials.use`; the selected/default model must support strict structured output. Uses existing workspace AI quotas, concurrency limits and usage/audit records (`purpose: workflow_draft`), plus 10 attempts per actor per process per 15-minute window. The same reserved request key cannot call the provider again. Transport failures are not retried. Optional bounded validation repair is described below.
+
+The prompt and selected definitions' display metadata, setting schemas and ports are sent to the configured AI provider. Credential secrets, stored workflows and execution histories are not loaded into this request. Do not put secrets in your prompt or registered field defaults/descriptions. Total provider instruction/input is limited to 32768 bytes. The existing configured output-token limit, 6000-byte text response and 8192-byte decoded output budget still apply; large requests may need fewer nodes. Raw prompts and proposals are not added to the usage ledger.
+
+Draft generation supports 1–6 nodes, at most 12 edges, acyclic graphs, static settings and automatic data bindings. The catalog context includes declared data outputs. Generated bindings support workflow input, upstream node outputs, JSON Pointer selection and scalar string templates. Temporary model node keys are remapped to real node IDs, including template references. The backend rejects unknown references/outputs, static-setting conflicts, incompatible types, prohibited targets and sources without an upstream path, both during generation and confirmation. Existing canvas APIs remain available for editing. Unknown required values should be omitted, and generated credential/AI connection references are stripped. Backend validation rejects unknown types, invalid versions/ports/settings, duplicate nodes/edges and cycles. Full-validation issues such as missing required fields are returned in `issues`; unfinished drafts may still be saved. `valid` and `validation_scope: graph_and_node_settings` describe configuration checks only, not business correctness, publication authorization or external availability. Always review model-generated content and destinations.
+
+`POST /api/workspaces/{workspace_id}/ai/workflow-drafts/confirm` accepts the editable `proposal` object. It checks current workspace permissions and node definitions again, then creates the entire canvas and its audit event in one transaction. Requires `workflows.create` and `workflows.read`, plus `credentials.use` for credential references. Keep `draft_id` unchanged across retries: duplicate confirmation returns 409, never another workflow or an overwrite. If the response was lost, GET `/api/workflows/{draft_id}/canvas` to check the saved result. No AI call is needed for confirmation. Nothing is published or executed automatically. Request bodies are limited to 16 KiB. Editing names, positions, settings, nodes, edges and bindings is supported within these limits. The endpoint validates client-supplied proposals; it does not require a signed or persisted AI preview.
+
+```powershell
+$draftBody = @{
+    request_key = [guid]::NewGuid().ToString('N')
+    prompt = 'Create a manual workflow that asks AI to write a short welcome message.'
+    connection_id = $null
+    node_types = @(
+        @{ node_type = 'manual_trigger'; version = 1 }
+        @{ node_type = 'ai_generate_text'; version = 1 }
+    )
+} | ConvertTo-Json -Depth 20
+$preview = (Invoke-RestMethod "$base/api/workspaces/$workspaceId/ai/workflow-drafts" -Method Post -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($draftBody))).data
+$preview | ConvertTo-Json -Depth 30
+
+$proposal = $preview.proposal
+$proposal.name = 'Welcome message draft'
+$confirmBody = $proposal | ConvertTo-Json -Depth 30
+$saved = (Invoke-RestMethod "$base/api/workspaces/$workspaceId/ai/workflow-drafts/confirm" -Method Post -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($confirmBody))).data
+$workflowId = $saved.workflow.id
+Invoke-RestMethod "$base/api/workflows/$workflowId/canvas" -Headers $headers
+```
+
+Use existing publish and test-run APIs after completing settings/bindings. A successful AI usage record means the structured provider response passed AI validation; workflow-specific validation can still reject that response, with no workflow saved. Chat history remains outside this batch. Workflow inputs have no declared schema here; input existence/types, values selected by JSON Pointer and availability on conditional branches remain runtime checks. Generated bindings do not guarantee successful execution.
+
+
+To request automatic bindings, use the same generation endpoint and name the input/output relationship explicitly:
+
+```powershell
+$draftBody = @{
+    request_key = [guid]::NewGuid().ToString('N')
+    prompt = 'Start manually. Summarize workflow input source_text using AI, then send the AI text to Discord. Leave the Discord credential and channel for me to fill in.'
+    node_types = @(
+        @{ node_type = 'manual_trigger'; version = 1 }
+        @{ node_type = 'ai_generate_text'; version = 1 }
+        @{ node_type = 'discord_send_message'; version = 1 }
+    )
+} | ConvertTo-Json -Depth 20
+$preview = (Invoke-RestMethod "$base/api/workspaces/$workspaceId/ai/workflow-drafts" -Method Post -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($draftBody))).data
+$preview.proposal.nodes | Select-Object name, setting, bindings | ConvertTo-Json -Depth 30
+$preview.issues | ConvertTo-Json -Depth 10
+```
+
+The AI node should bind `input` to `{source:"input",field:"source_text",pointer:""}`. The Discord message field should reference the AI node's real ID and declared `text` output. Review these bindings, fill in required settings, then confirm the proposal using the earlier example. Send `source_text` in the execution input when running it. Generation itself does not send a Discord message.
+
+## Natural-language editing of existing drafts
+
+POST `/api/workflows/{workflow_id}/ai/edits` previews an edited canvas; POST `/api/workflows/{workflow_id}/ai/edits/confirm` applies the reviewed proposal.
+
+Editing requires `workflows.read` and `workflows.update`, not `workflows.create`. Generation also requires `credentials.use`; confirmation applies existing credential-use checks. Only draft workflows are supported. Existing published snapshots, variables and execution history remain unchanged. Both endpoints check the requested revision; generation also rechecks after the model responds. Concurrent edits/publication and repeated confirmation return 409. Fetch the latest canvas and generate a fresh proposal; do not blindly change the revision on an old proposal.
+
+Supply revision, request_key, prompt and optional connection_id. Optional `node_types` adds available definitions; existing node versions are included automatically. Combined catalog maximum: 8 types. Initial and proposed graphs: at most 6 nodes and 12 edges. The existing input/output limits and shared AI quotas apply. Usage purpose is `workflow_edit`, with ID `workflow_edit:{workflow_id}:{request_key}`. Generation shares the draft-generation rate limit and duplicate-call protection.
+
+The provider receives current editable settings, bindings and graph metadata. Declared HTTP credential references and AI connection settings are omitted and restored for retained nodes of the same type/version. Credential secrets are not included in that context. Other literal settings are sent; do not store plaintext secrets in them. Positions and IDs are preserved for retained nodes; unchanged connections retain edge IDs. Review the full proposal because models can make unintended changes.
+
+The response includes `base_revision`, `changes` (added/removed/updated node IDs and edge/metadata change flags), `proposal` and validation issues. Confirmation accepts the reviewed full proposal, revalidates it, and atomically saves metadata, canvas, revision and audit outbox. Missing required values may remain in drafts; invalid graphs or bindings are rejected. No automatic publication or execution occurs.
+
+```powershell
+$canvas = (Invoke-RestMethod "$base/api/workflows/$workflowId/canvas" -Headers $headers).data
+$body = @{
+    revision = $canvas.workflow.revision
+    request_key = [guid]::NewGuid().ToString('N')
+    prompt = 'After the AI summary, add a Discord message containing that summary. Keep other nodes unchanged. Leave missing credential and channel settings for me to fill in.'
+    node_types = @(@{ node_type = 'discord_send_message'; version = 1 })
+} | ConvertTo-Json -Depth 30
+$edit = (Invoke-RestMethod "$base/api/workflows/$workflowId/ai/edits" -Method Post -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body))).data
+$edit.changes | ConvertTo-Json -Depth 10
+$edit.proposal | ConvertTo-Json -Depth 30
+$edit.issues | ConvertTo-Json -Depth 10
+
+$body = @{ revision = $edit.base_revision; proposal = $edit.proposal } | ConvertTo-Json -Depth 30
+$saved = (Invoke-RestMethod "$base/api/workflows/$workflowId/ai/edits/confirm" -Method Post -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body))).data
+$saved.workflow
+```
+
+## Bounded validation repair
+
+Both draft generation and existing-workflow edit generation accept `max_repairs` (0–2, default 0). Set it to 1 to allow one additional model call after a repairable validation failure. Each call reserves its own request/output allowance and concurrency slot and records usage/audit events. This is validation repair, not a retry of an uncertain transport request; it may consume up to three calls when set to 2.
+
+Repairable failures include invalid JSON/schema, malformed draft output, invalid graph structure, settings or bindings. The model receives the original request/catalog/current draft, the previous structured response when available, and up to 32 validation issues. It must return a full corrected proposal. Issue node references are converted back to model keys. Every response goes through the same validators, ID conversion and protected-setting restoration. Prompts, prior responses and generated canvases are not stored in the usage ledger or audit events.
+
+Missing required values that are allowed in unfinished drafts remain preview issues and do not trigger additional paid calls. Unsupported requests, unavailable registered definitions/credentials, revoked permissions, stale revisions, limits, provider auth/rate failures, refusals, truncation, oversized responses and timeouts stop the operation. A rejected JSON/schema response may have no available raw response or reported token usage for the repair context.
+
+Successful previews include `attempts`, with each call's usage ID, reported usage and validation error. The existing top-level `usage` and `usage_id` describe the final successful call, not a sum. Null usage means unknown. Repair IDs append `:repair:1` or `:repair:2` to the original usage ID. The original request key remains reserved; resending it never resumes a partially completed sequence or makes another provider call. Use a new key for a deliberate new generation.
+
+If repairable errors remain after the configured limit, the API returns HTTP 422 `AI_REPAIR_FAILED`, with `error.details.attempts` and `last_error`. The same error is used when adding feedback would exceed the 32768-byte input budget, with last_error code `AI_REPAIR_CONTEXT_TOO_LARGE`; no oversized repair is dispatched. With max_repairs 0 the original validation error remains unchanged. Non-repairable errors keep their ordinary API status/code; use the usage endpoint to inspect already reserved attempts. No proposal is automatically saved, published or executed. Editing checks the original revision before each reservation and after generation.
+
+```powershell
+$body = @{
+    request_key = [guid]::NewGuid().ToString('N')
+    prompt = 'Run manually, summarize workflow input source_text with AI, then rewrite that summary more briefly in another AI node.'
+    max_repairs = 1
+    node_types = @(
+        @{ node_type = 'manual_trigger'; version = 1 }
+        @{ node_type = 'ai_generate_text'; version = 1 }
+    )
+} | ConvertTo-Json -Depth 20
+$preview = (Invoke-RestMethod "$base/api/workspaces/$workspaceId/ai/workflow-drafts" -Method Post -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body))).data
+$preview.attempts | ConvertTo-Json -Depth 20
+$preview.proposal | ConvertTo-Json -Depth 30
+```
+
+For existing-workflow edits, add the same `max_repairs` field to the edit generation request. Confirmation remains a separate model-free API call. Allow client timeouts for up to three sequential model deadlines when opting into two repairs.

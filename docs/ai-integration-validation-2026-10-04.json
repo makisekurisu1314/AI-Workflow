@@ -1,0 +1,187 @@
+{
+  "database": "ai_e2e_20261004_231558",
+  "checks": [
+    "Authenticated capability metadata hides URLs and secrets; omitted capabilities default false",
+    "Outsider, ordinary member, manage-only and use-only validation rejected without reservations",
+    "Validation API strict success, duplicate key guard and usage persistence",
+    "Unsupported structured capability rejected before provider request",
+    "Disabled explicit connection and disabled platform default fail without fallback",
+    "Cross-workspace connection ID rejected",
+    "Daily request allowance enforced without another outbound call",
+    "Wrong schema, invalid JSON and truncated response produce failed audited usage",
+    "Provider authentication rejection and refusal mapped to safe API errors",
+    "Concurrent duplicate request and in-flight limit prevent extra provider calls",
+    "Draft workflow: input binding -> text AI -> downstream condition succeeds",
+    "Missing bound input fails execution before AI dispatch",
+    "Execution actor without credentials.use fails before provider dispatch",
+    "Reserved output-token allowance enforced before daily request count is exhausted",
+    "Live Groq structured connection validation through HTTP API",
+    "Canvas rejects unsupported schema keyword and dynamic schema binding",
+    "Live draft workflow: input -> Groq strict extraction -> JSON pointer -> condition",
+    "Live published workflow executes pinned snapshot and persists usage",
+    "Audit delivery and metadata-only AI usage verified"
+  ],
+  "workspaces": [
+    "01M43QS5XPH6GD107SS42AZ5MH",
+    "01M43QS6VRX0ZDWWK31D3JVK19",
+    "01M43QS6XHYFY3ETYD8HTWNGR0",
+    "01M43QS75GVEN77AWXSD050KXY",
+    "01M43QS7D3A3S5XE89H11A2XZ3",
+    "01M43QS7J452S9GAJ8N2XCGPPM",
+    "01M43QS9N7JZV2YFASA16MS8F3",
+    "01M43QSB6NRTJNG1WKEZJGM1FW",
+    "01M43QSCGZERZTN0RN2WD6PPQC"
+  ],
+  "executions": [
+    "01M43QS9YCSZVQBGS7KKEA5EMS",
+    "01M43QSABBXQPC7RCWAND2NTYR",
+    "01M43QSATMX7MSFMEP4K3SA4TR",
+    "01M43QSBC185SDXE6MRVJZ9SJW",
+    "01M43QSBQK2XZP0JCA2ZF2MR88",
+    "01M43QSC46R64QKAMEFQW99B1D",
+    "01M43QSDR0SQC1HH45WZKMZSW0",
+    "01M43QSES5KAK83PRE15W0MWY8"
+  ],
+  "usage_records": 16,
+  "audit_events": 16,
+  "audit_failures": 5,
+  "mock_requests": {
+    "ok": 7,
+    "wrong_schema": 1,
+    "badjson": 1,
+    "truncated": 1,
+    "auth_error": 1,
+    "refusal": 1,
+    "slow": 1
+  },
+  "live_total_tokens": 843,
+  "status": "passed",
+  "prior_attempts": [
+    {
+      "database": "ai_e2e_20261004_230906",
+      "checks": [],
+      "workspaces": [],
+      "executions": [],
+      "status": "failed",
+      "failure": "POST /api/auth/login: HTTP 401, code=INVALID_CREDENTIALS, expected=(200,)"
+    },
+    {
+      "database": "ai_e2e_20261004_230951",
+      "checks": [
+        "Authenticated capability metadata hides URLs and secrets; omitted capabilities default false",
+        "Outsider, ordinary member, manage-only and use-only validation rejected without reservations",
+        "Validation API strict success, duplicate key guard and usage persistence",
+        "Unsupported structured capability rejected before provider request",
+        "Disabled explicit connection and disabled platform default fail without fallback",
+        "Cross-workspace connection ID rejected",
+        "Daily request allowance enforced without another outbound call",
+        "Wrong schema, invalid JSON and truncated response produce failed audited usage",
+        "Provider authentication rejection and refusal mapped to safe API errors",
+        "Concurrent duplicate request and in-flight limit prevent extra provider calls"
+      ],
+      "workspaces": [
+        "01M43QE0937WQ5VMYV6B5TM4X2",
+        "01M43QE11VH786Q04D95QD1PEK",
+        "01M43QE14HQ5JDGBSWJ5VWGYS7",
+        "01M43QE1AFXC22BF33TDPNH5GM",
+        "01M43QE1J1JTE85Q22YW0478F4",
+        "01M43QE1R80PWCCDN2M0TZJMEH",
+        "01M43QE3V4ANJHRAMFM0JJNG9H"
+      ],
+      "executions": [],
+      "status": "failed",
+      "failure": "POST /api/workflows/01M43QE3WZ11S502GT9G5YAJEP/nodes: HTTP 409, code=WORKFLOW_CONFLICT, expected=(201,)"
+    },
+    {
+      "database": "ai_e2e_20261004_231039",
+      "checks": [
+        "Authenticated capability metadata hides URLs and secrets; omitted capabilities default false",
+        "Outsider, ordinary member, manage-only and use-only validation rejected without reservations",
+        "Validation API strict success, duplicate key guard and usage persistence",
+        "Unsupported structured capability rejected before provider request",
+        "Disabled explicit connection and disabled platform default fail without fallback",
+        "Cross-workspace connection ID rejected",
+        "Daily request allowance enforced without another outbound call",
+        "Wrong schema, invalid JSON and truncated response produce failed audited usage"
+      ],
+      "workspaces": [
+        "01M43QFFD8ZWQ2JFZAWQSRS2JN",
+        "01M43QFG53CK36HGQQ4GKP17TY",
+        "01M43QFG7539RAD0Y3Y0JW72R7",
+        "01M43QFGEXVNN7Z9REDNHFJVEW",
+        "01M43QFGPK3SNVXSGNTDQ7A202"
+      ],
+      "executions": [],
+      "status": "failed",
+      "failure": "POST /api/workspaces/01M43QFGPK3SNVXSGNTDQ7A202/ai/validate: HTTP 409, code=AI_CONFLICT, expected=(502,)"
+    },
+    {
+      "database": "ai_e2e_20261004_231410",
+      "checks": [
+        "Authenticated capability metadata hides URLs and secrets; omitted capabilities default false",
+        "Outsider, ordinary member, manage-only and use-only validation rejected without reservations",
+        "Validation API strict success, duplicate key guard and usage persistence",
+        "Unsupported structured capability rejected before provider request",
+        "Disabled explicit connection and disabled platform default fail without fallback",
+        "Cross-workspace connection ID rejected",
+        "Daily request allowance enforced without another outbound call",
+        "Wrong schema, invalid JSON and truncated response produce failed audited usage",
+        "Provider authentication rejection and refusal mapped to safe API errors",
+        "Concurrent duplicate request and in-flight limit prevent extra provider calls",
+        "Draft workflow: input binding -> text AI -> downstream condition succeeds",
+        "Missing bound input fails execution before AI dispatch",
+        "Execution actor without credentials.use fails before provider dispatch",
+        "Reserved output-token allowance enforced before daily request count is exhausted",
+        "Live Groq structured connection validation through HTTP API"
+      ],
+      "workspaces": [
+        "01M43QNX73MBFXVF96KHW2285G",
+        "01M43QNXZ6WVBGWRSKGFNN93CK",
+        "01M43QNY1RNZK40BWEDYDBVZ45",
+        "01M43QNY8SH2WVHS0K0SDWXKQF",
+        "01M43QNYHXHW2KJFXNH0068GXX",
+        "01M43QNYQ1XM3NZV36M2GEJ9GK",
+        "01M43QP0T5DQ5AVA53FGHPH7P8",
+        "01M43QP2AKBP1WMY0FS1SWXE5Q",
+        "01M43QP3K9DAH79NART8YH88BW"
+      ],
+      "executions": [
+        "01M43QP13BJ2HHGJRFNRFVCVZW",
+        "01M43QP1FM0WTVRW0YDZRMFCX7",
+        "01M43QP1YF5H5QQNF9BGEQ3YWA",
+        "01M43QP2F3YQWC7WFRN7CYEH6S",
+        "01M43QP2TSF9RJ6FXHCDBMD2QK",
+        "01M43QP3788PE111RBDE6V98CF"
+      ],
+      "status": "failed",
+      "failure": "POST /api/workflows/01M43QP46W6BPEXJR8GKKZKS8J/nodes: HTTP 422, code=INVALID_NODE_SETTINGS, expected=(400,)"
+    },
+    {
+      "database": "ai_e2e_20261004_231459",
+      "checks": [
+        "Authenticated capability metadata hides URLs and secrets; omitted capabilities default false"
+      ],
+      "workspaces": [
+        "01M43QQC7BEWFXXF4AEXBQ5FW8"
+      ],
+      "executions": [],
+      "status": "failed",
+      "failure": "PUT /api/workspaces/01M43QQC7BEWFXXF4AEXBQ5FW8/members/01M43QQ658GG11HTBA2BNH7RGF/role: HTTP 409, code=WORKSPACE_CONFLICT, expected=(200,)"
+    }
+  ],
+  "scope": {
+    "database": "isolated databases on current MongoDB deployment",
+    "api_port": 18181,
+    "mock_port": 18182,
+    "daily_requests_per_workspace": 3,
+    "daily_output_tokens_per_workspace": 6000,
+    "max_concurrent_per_workspace": 1,
+    "live_calls_final_run": 3,
+    "services_stopped": true,
+    "persistent_test_source_files": false
+  },
+  "fixes": [
+    "Read-only AI queries no longer write Workspace credential lock counters",
+    "AI reservation transactions retry AI_CONFLICT at most four attempts before any provider request; stable usage IDs prevent repeated outbound calls"
+  ]
+}

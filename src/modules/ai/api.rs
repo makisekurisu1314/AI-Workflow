@@ -18,8 +18,19 @@ use axum::{
     routing::{get, post, put},
 };
 
+mod workflow_edits;
+
 pub fn router() -> Router<AppState> {
     Router::new()
+        .merge(workflow_edits::router())
+        .route(
+            "/api/workspaces/{workspace_id}/ai/workflow-drafts",
+            post(generate_draft),
+        )
+        .route(
+            "/api/workspaces/{workspace_id}/ai/workflow-drafts/confirm",
+            post(confirm_draft),
+        )
         .route("/api/ai/providers", get(providers))
         .route(
             "/api/workspaces/{workspace_id}/ai/validate",
@@ -51,7 +62,9 @@ fn error(code: &'static str) -> ApiError {
         "AI_NOT_FOUND" => StatusCode::NOT_FOUND,
         "AI_CONFLICT" | "AI_CONNECTION_LIMIT" | "AI_ALREADY_REQUESTED" => StatusCode::CONFLICT,
         "AI_DAILY_LIMIT" | "AI_CONCURRENCY_LIMIT" => StatusCode::TOO_MANY_REQUESTS,
-        "AI_CAPABILITY_UNSUPPORTED" => StatusCode::UNPROCESSABLE_ENTITY,
+        "AI_CAPABILITY_UNSUPPORTED" | "AI_DRAFT_NODE_UNAVAILABLE" | "AI_DRAFT_UNSUPPORTED" => {
+            StatusCode::UNPROCESSABLE_ENTITY
+        }
         "AI_AUTH_REJECTED"
         | "AI_PROVIDER_FAILED"
         | "AI_INVALID_RESPONSE"
@@ -66,6 +79,66 @@ fn error(code: &'static str) -> ApiError {
         _ => StatusCode::SERVICE_UNAVAILABLE,
     };
     ApiError::new(status, code, "AI request could not be completed")
+}
+
+async fn generate_draft(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(w): Path<String>,
+    ApiJson(input): ApiJson<super::workflow_draft::GenerateInput>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    if !s
+        .rate_limiter
+        .allow_with_limit(format!("ai_draft:{actor}"), 10)
+    {
+        return Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "AI_DRAFT_RATE_LIMITED",
+            "Too many draft generation requests",
+        ));
+    }
+    let preview = super::workflow_draft::generate(
+        service(&s)?,
+        &s.canvas_service(),
+        workspace(w)?,
+        actor,
+        input,
+    )
+    .await
+    .map_err(|err| match err {
+        super::workflow_draft::DraftError::RepairFailed(details) => repair_error(details),
+        super::workflow_draft::DraftError::Ai(code) => error(code),
+        super::workflow_draft::DraftError::Workflow(err) => err.into(),
+    })?;
+    Ok(success(preview).into_response())
+}
+
+fn repair_error(details: serde_json::Value) -> ApiError {
+    ApiError::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "AI_REPAIR_FAILED",
+        "AI could not produce a valid draft within the repair limit",
+    )
+    .with_details(details)
+}
+
+async fn confirm_draft(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(w): Path<String>,
+    ApiJson(proposal): ApiJson<super::workflow_draft::DraftProposal>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    let workflow =
+        super::workflow_draft::confirm(&s.canvas_service(), workspace(w)?, actor, proposal).await?;
+    Ok((
+        StatusCode::CREATED,
+        success(
+            crate::modules::workflow::api::dto::canvas_response::CanvasResponse::from(workflow),
+        ),
+    )
+        .into_response())
 }
 fn service(s: &AppState) -> Result<&AiService, ApiError> {
     s.ai.as_deref().ok_or_else(|| error("AI_UNAVAILABLE"))

@@ -87,6 +87,7 @@ impl MongoAiStore {
         workspace: WorkspaceId,
         actor: UserId,
         manage: bool,
+        write: bool,
         session: &mut ClientSession,
     ) -> Result<Document, &'static str> {
         let filter = doc! {"id":workspace.to_string(),"deleted":false,"members":actor.to_string()};
@@ -109,12 +110,14 @@ impl MongoAiStore {
         } {
             return Err("AI_FORBIDDEN");
         }
-        self.database
-            .collection::<Document>("workspaces")
-            .update_one(filter, doc! {"$inc":{"credential_write_version":1_i64}})
-            .session(session)
-            .await
-            .map_err(|_| "AI_CONFLICT")?;
+        if write {
+            self.database
+                .collection::<Document>("workspaces")
+                .update_one(filter, doc! {"$inc":{"credential_write_version":1_i64}})
+                .session(session)
+                .await
+                .map_err(|_| "AI_CONFLICT")?;
+        }
         Ok(record)
     }
 
@@ -172,174 +175,7 @@ impl MongoAiStore {
             revision: record.get_i64("ai_settings_revision").unwrap_or(0),
         })
     }
-}
-
-#[async_trait::async_trait]
-impl AiStore for MongoAiStore {
-    async fn connections(
-        &self,
-        workspace: WorkspaceId,
-        actor: UserId,
-    ) -> Result<Vec<AiConnection>, &'static str> {
-        let mut session = self.begin().await?;
-        self.authorize(workspace, actor, false, &mut session)
-            .await?;
-        let mut cursor = self
-            .database
-            .collection::<AiConnection>("ai_connections")
-            .find(doc! {"workspace_id":workspace.to_string()})
-            .sort(doc! {"id":1})
-            .limit(100)
-            .session(&mut session)
-            .await
-            .map_err(|_| "AI_STORAGE_UNAVAILABLE")?;
-        let mut result = Vec::new();
-        while let Some(value) = cursor
-            .next(&mut session)
-            .await
-            .transpose()
-            .map_err(|_| "AI_STORAGE_UNAVAILABLE")?
-        {
-            result.push(value);
-        }
-        Self::commit(&mut session).await?;
-        Ok(result)
-    }
-
-    async fn save_connection(
-        &self,
-        config: &AiConfig,
-        workspace: WorkspaceId,
-        actor: UserId,
-        id: Option<AiConnectionId>,
-        input: ConnectionInput,
-    ) -> Result<AiConnection, &'static str> {
-        if input.name.trim().is_empty()
-            || input.name.trim().chars().count() > 100
-            || (id.is_some() != input.revision.is_some())
-            || input
-                .revision
-                .is_some_and(|value| value < 1 || value == i64::MAX)
-        {
-            return Err("AI_INVALID_INPUT");
-        }
-        let provider = config
-            .providers
-            .iter()
-            .find(|item| item.id == input.provider)
-            .ok_or("AI_PROVIDER_UNAVAILABLE")?;
-        if !provider.models.contains(&input.model)
-            || (provider.requires_auth && input.credential_id.is_none())
-        {
-            return Err("AI_INVALID_INPUT");
-        }
-        let mut session = self.begin().await?;
-        self.authorize(workspace, actor, true, &mut session).await?;
-        if let Some(credential) = input.credential_id {
-            self.credential(workspace, credential, &mut session).await?;
-        }
-        let collection = self.database.collection::<Document>("ai_connections");
-        let creating = id.is_none();
-        if creating
-            && collection
-                .count_documents(doc! {"workspace_id":workspace.to_string()})
-                .session(&mut session)
-                .await
-                .map_err(|_| "AI_STORAGE_UNAVAILABLE")?
-                >= 100
-        {
-            return Err("AI_CONNECTION_LIMIT");
-        }
-        let id = id.unwrap_or_else(AiConnectionId::new);
-        let connection = AiConnection {
-            id,
-            workspace_id: workspace,
-            name: input.name.trim().into(),
-            provider: input.provider,
-            model: input.model,
-            credential_id: input.credential_id,
-            enabled: input.enabled,
-            revision: input.revision.unwrap_or(0) + 1,
-        };
-        let mut document =
-            bson::serialize_to_document(&connection).map_err(|_| "AI_STORAGE_UNAVAILABLE")?;
-        document.insert("updated_at", bson::DateTime::now());
-        let event = Self::event(
-            "ai.connection_saved",
-            workspace,
-            actor,
-            "ai_connection",
-            &id.to_string(),
-        );
-        if creating {
-            document.insert("created_at", bson::DateTime::now());
-            document.insert(
-                "_audit_outbox",
-                vec![audit_outbox::entry(&event).map_err(|_| "AI_STORAGE_UNAVAILABLE")?],
-            );
-            collection
-                .insert_one(document)
-                .session(&mut session)
-                .await
-                .map_err(|_| "AI_CONFLICT")?;
-        } else {
-            let update = audit_outbox::append(doc! {"$set":document}, &event, false)
-                .map_err(|_| "AI_STORAGE_UNAVAILABLE")?;
-            if collection.update_one(audit_outbox::bounded(doc! {"id":id.to_string(),"workspace_id":workspace.to_string(),"revision":input.revision}),update).session(&mut session).await.map_err(|_| "AI_CONFLICT")?.matched_count != 1 { return Err("AI_CONFLICT"); }
-        }
-        Self::commit(&mut session).await?;
-        Ok(connection)
-    }
-
-    async fn defaults(
-        &self,
-        workspace: WorkspaceId,
-        actor: UserId,
-        change: Option<AiDefaults>,
-    ) -> Result<AiDefaults, &'static str> {
-        let mut session = self.begin().await?;
-        let record = self
-            .authorize(workspace, actor, change.is_some(), &mut session)
-            .await?;
-        let mut defaults = Self::read_defaults(&record)?;
-        if let Some(mut value) = change {
-            if value.revision != defaults.revision || value.revision == i64::MAX {
-                return Err("AI_CONFLICT");
-            }
-            if let Some(id) = value.connection_id {
-                if self.database.collection::<Document>("ai_connections").find_one(doc! {"id":id.to_string(),"workspace_id":workspace.to_string(),"enabled":true}).session(&mut session).await.map_err(|_| "AI_STORAGE_UNAVAILABLE")?.is_none() { return Err("AI_NOT_FOUND"); }
-            }
-            value.revision += 1;
-            let event = Self::event(
-                "ai.defaults_updated",
-                workspace,
-                actor,
-                "workspace",
-                &workspace.to_string(),
-            );
-            let update=audit_outbox::append(doc! {"$set":{"ai_default_connection_id":value.connection_id.map(|id| id.to_string()),"ai_platform_enabled":value.platform_enabled,"ai_settings_revision":value.revision}},&event,false).map_err(|_| "AI_STORAGE_UNAVAILABLE")?;
-            if self
-                .database
-                .collection::<Document>("workspaces")
-                .update_one(
-                    audit_outbox::bounded(doc! {"id":workspace.to_string()}),
-                    update,
-                )
-                .session(&mut session)
-                .await
-                .map_err(|_| "AI_CONFLICT")?
-                .matched_count
-                != 1
-            {
-                return Err("AI_CONFLICT");
-            }
-            defaults = value;
-        }
-        Self::commit(&mut session).await?;
-        Ok(defaults)
-    }
-
-    async fn reserve(
+    async fn reserve_attempt(
         &self,
         config: &AiConfig,
         context: &AiContext,
@@ -351,6 +187,7 @@ impl AiStore for MongoAiStore {
                 context.workspace,
                 context.actor,
                 matches!(context.source, AiSource::Validation { .. }),
+                true,
                 &mut session,
             )
             .await?;
@@ -361,6 +198,49 @@ impl AiStore for MongoAiStore {
             return Err("AI_FORBIDDEN");
         }
         let (id, execution_id, node_id, purpose) = match &context.source {
+            AiSource::WorkflowEdit {
+                workflow,
+                revision,
+                request_key,
+            } => {
+                if !scope.can(context.actor, WorkspacePermission::UpdateWorkflows)
+                    || !scope.can(context.actor, WorkspacePermission::ReadWorkflows)
+                {
+                    return Err("AI_FORBIDDEN");
+                }
+                let filter = doc! {"id":workflow.to_string(),"workspace_id":context.workspace.to_string(),"revision":*revision,"status":"draft","deleted":false};
+                if self
+                    .database
+                    .collection::<Document>("workflows")
+                    .update_one(filter, doc! {"$inc":{"ai_write_version":1_i64}})
+                    .session(&mut session)
+                    .await
+                    .map_err(|_| "AI_CONFLICT")?
+                    .matched_count
+                    != 1
+                {
+                    return Err("AI_CONFLICT");
+                }
+                (
+                    format!("workflow_edit:{workflow}:{request_key}"),
+                    None,
+                    None,
+                    "workflow_edit",
+                )
+            }
+            AiSource::WorkflowDraft { request_key } => {
+                if !scope.can(context.actor, WorkspacePermission::CreateWorkflows)
+                    || !scope.can(context.actor, WorkspacePermission::ReadWorkflows)
+                {
+                    return Err("AI_FORBIDDEN");
+                }
+                (
+                    format!("workflow_draft:{}:{request_key}", context.workspace),
+                    None,
+                    None,
+                    "workflow_draft",
+                )
+            }
             AiSource::Execution {
                 execution,
                 node,
@@ -499,6 +379,196 @@ impl AiStore for MongoAiStore {
             credential,
         })
     }
+}
+
+#[async_trait::async_trait]
+impl AiStore for MongoAiStore {
+    async fn connections(
+        &self,
+        workspace: WorkspaceId,
+        actor: UserId,
+    ) -> Result<Vec<AiConnection>, &'static str> {
+        let mut session = self.begin().await?;
+        self.authorize(workspace, actor, false, false, &mut session)
+            .await?;
+        let mut cursor = self
+            .database
+            .collection::<AiConnection>("ai_connections")
+            .find(doc! {"workspace_id":workspace.to_string()})
+            .sort(doc! {"id":1})
+            .limit(100)
+            .session(&mut session)
+            .await
+            .map_err(|_| "AI_STORAGE_UNAVAILABLE")?;
+        let mut result = Vec::new();
+        while let Some(value) = cursor
+            .next(&mut session)
+            .await
+            .transpose()
+            .map_err(|_| "AI_STORAGE_UNAVAILABLE")?
+        {
+            result.push(value);
+        }
+        Self::commit(&mut session).await?;
+        Ok(result)
+    }
+
+    async fn save_connection(
+        &self,
+        config: &AiConfig,
+        workspace: WorkspaceId,
+        actor: UserId,
+        id: Option<AiConnectionId>,
+        input: ConnectionInput,
+    ) -> Result<AiConnection, &'static str> {
+        if input.name.trim().is_empty()
+            || input.name.trim().chars().count() > 100
+            || (id.is_some() != input.revision.is_some())
+            || input
+                .revision
+                .is_some_and(|value| value < 1 || value == i64::MAX)
+        {
+            return Err("AI_INVALID_INPUT");
+        }
+        let provider = config
+            .providers
+            .iter()
+            .find(|item| item.id == input.provider)
+            .ok_or("AI_PROVIDER_UNAVAILABLE")?;
+        if !provider.models.contains(&input.model)
+            || (provider.requires_auth && input.credential_id.is_none())
+        {
+            return Err("AI_INVALID_INPUT");
+        }
+        let mut session = self.begin().await?;
+        self.authorize(workspace, actor, true, true, &mut session)
+            .await?;
+        if let Some(credential) = input.credential_id {
+            self.credential(workspace, credential, &mut session).await?;
+        }
+        let collection = self.database.collection::<Document>("ai_connections");
+        let creating = id.is_none();
+        if creating
+            && collection
+                .count_documents(doc! {"workspace_id":workspace.to_string()})
+                .session(&mut session)
+                .await
+                .map_err(|_| "AI_STORAGE_UNAVAILABLE")?
+                >= 100
+        {
+            return Err("AI_CONNECTION_LIMIT");
+        }
+        let id = id.unwrap_or_else(AiConnectionId::new);
+        let connection = AiConnection {
+            id,
+            workspace_id: workspace,
+            name: input.name.trim().into(),
+            provider: input.provider,
+            model: input.model,
+            credential_id: input.credential_id,
+            enabled: input.enabled,
+            revision: input.revision.unwrap_or(0) + 1,
+        };
+        let mut document =
+            bson::serialize_to_document(&connection).map_err(|_| "AI_STORAGE_UNAVAILABLE")?;
+        document.insert("updated_at", bson::DateTime::now());
+        let event = Self::event(
+            "ai.connection_saved",
+            workspace,
+            actor,
+            "ai_connection",
+            &id.to_string(),
+        );
+        if creating {
+            document.insert("created_at", bson::DateTime::now());
+            document.insert(
+                "_audit_outbox",
+                vec![audit_outbox::entry(&event).map_err(|_| "AI_STORAGE_UNAVAILABLE")?],
+            );
+            collection
+                .insert_one(document)
+                .session(&mut session)
+                .await
+                .map_err(|_| "AI_CONFLICT")?;
+        } else {
+            let update = audit_outbox::append(doc! {"$set":document}, &event, false)
+                .map_err(|_| "AI_STORAGE_UNAVAILABLE")?;
+            if collection.update_one(audit_outbox::bounded(doc! {"id":id.to_string(),"workspace_id":workspace.to_string(),"revision":input.revision}),update).session(&mut session).await.map_err(|_| "AI_CONFLICT")?.matched_count != 1 { return Err("AI_CONFLICT"); }
+        }
+        Self::commit(&mut session).await?;
+        Ok(connection)
+    }
+
+    async fn defaults(
+        &self,
+        workspace: WorkspaceId,
+        actor: UserId,
+        change: Option<AiDefaults>,
+    ) -> Result<AiDefaults, &'static str> {
+        let mut session = self.begin().await?;
+        let record = self
+            .authorize(
+                workspace,
+                actor,
+                change.is_some(),
+                change.is_some(),
+                &mut session,
+            )
+            .await?;
+        let mut defaults = Self::read_defaults(&record)?;
+        if let Some(mut value) = change {
+            if value.revision != defaults.revision || value.revision == i64::MAX {
+                return Err("AI_CONFLICT");
+            }
+            if let Some(id) = value.connection_id {
+                if self.database.collection::<Document>("ai_connections").find_one(doc! {"id":id.to_string(),"workspace_id":workspace.to_string(),"enabled":true}).session(&mut session).await.map_err(|_| "AI_STORAGE_UNAVAILABLE")?.is_none() { return Err("AI_NOT_FOUND"); }
+            }
+            value.revision += 1;
+            let event = Self::event(
+                "ai.defaults_updated",
+                workspace,
+                actor,
+                "workspace",
+                &workspace.to_string(),
+            );
+            let update=audit_outbox::append(doc! {"$set":{"ai_default_connection_id":value.connection_id.map(|id| id.to_string()),"ai_platform_enabled":value.platform_enabled,"ai_settings_revision":value.revision}},&event,false).map_err(|_| "AI_STORAGE_UNAVAILABLE")?;
+            if self
+                .database
+                .collection::<Document>("workspaces")
+                .update_one(
+                    audit_outbox::bounded(doc! {"id":workspace.to_string()}),
+                    update,
+                )
+                .session(&mut session)
+                .await
+                .map_err(|_| "AI_CONFLICT")?
+                .matched_count
+                != 1
+            {
+                return Err("AI_CONFLICT");
+            }
+            defaults = value;
+        }
+        Self::commit(&mut session).await?;
+        Ok(defaults)
+    }
+
+    async fn reserve(
+        &self,
+        config: &AiConfig,
+        context: &AiContext,
+        request: &AiRequest,
+    ) -> Result<ResolvedCall, &'static str> {
+        for attempt in 0..4 {
+            match self.reserve_attempt(config, context, request).await {
+                Err("AI_CONFLICT") if attempt < 3 => {
+                    tokio::time::sleep(std::time::Duration::from_millis(25 * (attempt + 1))).await
+                }
+                result => return result,
+            }
+        }
+        Err("AI_CONFLICT")
+    }
 
     async fn complete(
         &self,
@@ -565,7 +635,8 @@ impl AiStore for MongoAiStore {
             return Err("AI_INVALID_INPUT");
         }
         let mut session = self.begin().await?;
-        self.authorize(workspace, actor, true, &mut session).await?;
+        self.authorize(workspace, actor, true, false, &mut session)
+            .await?;
         let mut filter = doc! {"workspace_id":workspace.to_string()};
         if let Some(before) = before {
             filter.insert("id", doc! {"$lt":before});

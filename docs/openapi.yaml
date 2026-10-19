@@ -8340,6 +8340,702 @@ paths:
         ]
       }
     }
+  "/api/workflows/{workflow_id}/ai/edits":
+    {
+      "post": {
+        "tags": [
+          "AI"
+        ],
+        "operationId": "generateAiWorkflowEdit",
+        "summary": "Preview changes to an existing draft",
+        "x-implementation-status": "implemented",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workflow_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiWorkflowEditInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Workspace unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate request or draft ID, or concurrent mutation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body exceeds 16 KiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid graph/settings, unavailable node or unsupported capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate, quota or concurrency limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Provider response rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "AI or storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Provider timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AiWorkflowEditPreview"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "Requires workflows.read and workflows.update; generation also requires credentials.use. Only draft status is supported. Generation shares AI quotas and the draft-generation rate limit. Confirm performs no model call. Uses revision checks and a single transaction; stale or repeated confirmation returns 409 without overwriting newer changes. Published versions and executions are unchanged. Existing node IDs, positions and credential/connection settings are preserved for matching retained nodes during generation. Current editable settings and bindings are sent to the selected provider; protected credential/connection fields are omitted. Preview is not persisted. Maximum 6 nodes and 12 edges."
+      }
+    }
+  "/api/workflows/{workflow_id}/ai/edits/confirm":
+    {
+      "post": {
+        "tags": [
+          "AI"
+        ],
+        "operationId": "confirmAiWorkflowEdit",
+        "summary": "Apply an edited canvas with revision protection",
+        "x-implementation-status": "implemented",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workflow_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiWorkflowEditConfirmation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Workspace unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate request or draft ID, or concurrent mutation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body exceeds 16 KiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid graph/settings, unavailable node or unsupported capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate, quota or concurrency limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Provider response rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "AI or storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Provider timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Canvas"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "Requires workflows.read and workflows.update; generation also requires credentials.use. Only draft status is supported. Generation shares AI quotas and the draft-generation rate limit. Confirm performs no model call. Uses revision checks and a single transaction; stale or repeated confirmation returns 409 without overwriting newer changes. Published versions and executions are unchanged. Existing node IDs, positions and credential/connection settings are preserved for matching retained nodes during generation. Current editable settings and bindings are sent to the selected provider; protected credential/connection fields are omitted. Preview is not persisted. Maximum 6 nodes and 12 edges."
+      }
+    }
+  "/api/workspaces/{workspace_id}/ai/workflow-drafts":
+    {
+      "post": {
+        "tags": [
+          "AI"
+        ],
+        "operationId": "generateAiWorkflowDraft",
+        "summary": "Generate a small editable workflow proposal",
+        "x-implementation-status": "implemented",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiWorkflowDraftInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AiWorkflowDraftPreview"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Workspace unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate request or draft ID, or concurrent mutation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body exceeds 16 KiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid graph/settings, unavailable node or unsupported capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate, quota or concurrency limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Provider response rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "AI or storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Provider timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Generate requires workflows.read, workflows.create and credentials.use. Confirm requires workflows.read and workflows.create, plus credentials.use when referencing credentials. Generation never persists, publishes or executes a workflow. Confirm revalidates the edited proposal and atomically saves a new draft; repeated draft_id returns 409. Missing required settings may be saved as an unfinished draft."
+      }
+    }
+  "/api/workspaces/{workspace_id}/ai/workflow-drafts/confirm":
+    {
+      "post": {
+        "tags": [
+          "AI"
+        ],
+        "operationId": "confirmAiWorkflowDraft",
+        "summary": "Save an edited proposal as a new draft",
+        "x-implementation-status": "implemented",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiWorkflowDraftProposal"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Canvas"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Workspace unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate request or draft ID, or concurrent mutation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body exceeds 16 KiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid graph/settings, unavailable node or unsupported capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate, quota or concurrency limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Provider response rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "AI or storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Provider timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Generate requires workflows.read, workflows.create and credentials.use. Confirm requires workflows.read and workflows.create, plus credentials.use when referencing credentials. Generation never persists, publishes or executes a workflow. Confirm revalidates the edited proposal and atomically saves a new draft; repeated draft_id returns 409. Missing required settings may be saved as an unfinished draft."
+      }
+    }
   "/api/workspaces/{workspace_id}/ai/validate":
     {
       "post": {
@@ -8538,6 +9234,381 @@ components:
       description: Dedicated internal credential. User JWTs must not be accepted here; credential provisioning
         is an implementation decision.
   schemas:
+    "AiDraftAttempt":
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "usage_id",
+          "usage",
+          "error"
+        ],
+        "properties": {
+          "usage_id": {
+            "type": "string"
+          },
+          "usage": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AiTokenUsage"
+              }
+            ],
+            "nullable": true
+          },
+          "error": {
+            "type": "object",
+            "additionalProperties": true,
+            "nullable": true,
+            "description": "Fixed validation code and bounded issues, or null for successful output. Node IDs in repair issues use model node keys."
+          }
+        }
+      }
+    "AiWorkflowEditInput":
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision",
+          "request_key",
+          "prompt"
+        ],
+        "properties": {
+          "request_key": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{16,48}$"
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "description": "At most 4000 UTF-8 bytes. Do not include API keys or secrets; prompt and selected catalog are sent to the configured AI provider."
+          },
+          "connection_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "node_types": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "node_type",
+                "version"
+              ],
+              "properties": {
+                "node_type": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "description": "Additional published node versions. Existing versions automatically included; combined catalog max 8 distinct versions."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "max_repairs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2,
+            "default": 0,
+            "description": "Optional additional validation-repair model calls. Each consumes shared AI quotas. Does not retry timeouts, permission/revision conflicts or provider rate/auth failures."
+          }
+        },
+        "description": "Only drafts of up to 6 nodes and 12 edges. Combined instruction/catalog/current draft input limit remains 32768 bytes; output limits unchanged."
+      }
+    "AiWorkflowEditPreview":
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "proposal",
+          "issues",
+          "valid",
+          "validation_scope",
+          "limitations",
+          "model",
+          "usage",
+          "usage_id",
+          "base_revision",
+          "changes",
+          "attempts"
+        ],
+        "properties": {
+          "proposal": {
+            "$ref": "#/components/schemas/AiWorkflowDraftProposal"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeSettingIssue"
+            }
+          },
+          "valid": {
+            "type": "boolean",
+            "description": "Full graph and node-setting checks at preview time only; not publication authorization, external availability or task correctness."
+          },
+          "validation_scope": {
+            "type": "string",
+            "enum": [
+              "graph_and_node_settings"
+            ]
+          },
+          "limitations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "model": {
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/AiTokenUsage",
+            "description": "Usage for the final successful model response; use attempts for per-call reported usage. Missing usage is unknown, not zero."
+          },
+          "usage_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "changes": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "added_node_ids",
+              "removed_node_ids",
+              "updated_node_ids",
+              "edges_changed",
+              "name_changed",
+              "description_changed"
+            ],
+            "properties": {
+              "added_node_ids": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Id"
+                }
+              },
+              "removed_node_ids": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Id"
+                }
+              },
+              "updated_node_ids": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Id"
+                }
+              },
+              "edges_changed": {
+                "type": "boolean"
+              },
+              "name_changed": {
+                "type": "boolean"
+              },
+              "description_changed": {
+                "type": "boolean"
+              }
+            }
+          },
+          "attempts": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 3,
+            "items": {
+              "$ref": "#/components/schemas/AiDraftAttempt"
+            }
+          }
+        }
+      }
+    "AiWorkflowEditConfirmation":
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision",
+          "proposal"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "proposal": {
+            "$ref": "#/components/schemas/AiWorkflowDraftProposal"
+          }
+        },
+        "description": "Use base_revision from preview. proposal.draft_id must equal URL workflow_id. Replaces name, description, nodes and edges atomically. Identity, variables and published snapshots preserved. Rechecks permission, draft status, definitions, credentials and bindings."
+      }
+    "AiWorkflowDraftInput":
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request_key",
+          "prompt",
+          "node_types"
+        ],
+        "properties": {
+          "request_key": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{16,48}$"
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "description": "At most 4000 UTF-8 bytes. Do not include API keys or secrets; prompt and selected catalog are sent to the configured AI provider."
+          },
+          "connection_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "node_types": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "node_type",
+                "version"
+              ],
+              "properties": {
+                "node_type": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "max_repairs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2,
+            "default": 0,
+            "description": "Optional additional validation-repair model calls. Each consumes shared AI quotas. Does not retry timeouts, permission/revision conflicts or provider rate/auth failures."
+          }
+        },
+        "description": "Select exact published node versions from the node catalog. Combined instruction and catalog input is limited to 32768 bytes. Uses strict structured output and the configured max output token allowance. Ten attempts per actor per process per 15 minutes, plus shared workspace AI quotas. Reusing request_key returns 409 without another model call. No transport retries; optional bounded validation-repair calls."
+      }
+    "AiWorkflowDraftProposal":
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "draft_id",
+          "name",
+          "nodes",
+          "edges"
+        ],
+        "properties": {
+          "draft_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500
+          },
+          "nodes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 6,
+            "items": {
+              "$ref": "#/components/schemas/Node"
+            }
+          },
+          "edges": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "$ref": "#/components/schemas/Edge"
+            }
+          }
+        },
+        "description": "Editable proposal, no persisted workflow until confirmation. Keep draft_id stable across confirm retries; duplicate IDs never overwrite existing workflows. Static settings and data bindings are generated. Bindings support workflow input, upstream node outputs, JSON Pointers and scalar string templates. Node references are remapped to real IDs. Unknown outputs, incompatible types, prohibited targets, setting conflicts and missing upstream paths are rejected during generation and confirmation. Input values, nested pointer types and branch availability require runtime validation. Unknown credential/connection references generated by the model are removed. At most 16 KiB request body."
+      }
+    "AiWorkflowDraftPreview":
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "proposal",
+          "issues",
+          "valid",
+          "validation_scope",
+          "limitations",
+          "model",
+          "usage",
+          "usage_id",
+          "attempts"
+        ],
+        "properties": {
+          "proposal": {
+            "$ref": "#/components/schemas/AiWorkflowDraftProposal"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeSettingIssue"
+            }
+          },
+          "valid": {
+            "type": "boolean",
+            "description": "Full graph and node-setting checks at preview time only; not publication authorization, external availability or task correctness."
+          },
+          "validation_scope": {
+            "type": "string",
+            "enum": [
+              "graph_and_node_settings"
+            ]
+          },
+          "limitations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "model": {
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/AiTokenUsage",
+            "description": "Usage for the final successful model response; use attempts for per-call reported usage. Missing usage is unknown, not zero."
+          },
+          "usage_id": {
+            "type": "string"
+          },
+          "attempts": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 3,
+            "items": {
+              "$ref": "#/components/schemas/AiDraftAttempt"
+            }
+          }
+        }
+      }
     "AiValidationInput":
       {
         "type": "object",
@@ -9019,7 +10090,9 @@ components:
             "type": "string",
             "enum": [
               "execution",
-              "validation"
+              "validation",
+              "workflow_draft",
+              "workflow_edit"
             ]
           },
           "structured_output": {

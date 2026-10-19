@@ -28,7 +28,10 @@ pub struct MongoWorkflowRepository {
 }
 
 pub(super) fn storage(error: mongodb::error::Error) -> WorkflowRepositoryError {
-    if error.contains_label("TransientTransactionError") {
+    if error.contains_label("TransientTransactionError")
+        || matches!(error.kind.as_ref(), mongodb::error::ErrorKind::Write(mongodb::error::WriteFailure::WriteError(write)) if write.code == 11000)
+        || matches!(error.kind.as_ref(), mongodb::error::ErrorKind::Command(command) if command.code == 11000)
+    {
         return WorkflowRepositoryError::Conflict;
     }
     if matches!(error.kind.as_ref(), mongodb::error::ErrorKind::Command(command) if command.code == 20)
@@ -204,7 +207,9 @@ impl MongoWorkflowRepository {
     ) -> Result<Workflow, WorkflowRepositoryError> {
         let restoring =
             event.action == crate::modules::audit::domain::action::WORKFLOW_VERSION_RESTORED;
-        let updates_canvas = restoring
+        let updates_canvas = (creating
+            && (!workflow.nodes.is_empty() || !workflow.edges.is_empty()))
+            || restoring
             || event.action == crate::modules::audit::domain::action::WORKFLOW_CANVAS_UPDATED;
         let workspaces = self.database.collection::<WorkspaceDocument>("workspaces");
         let filter = doc! { "id": Self::value(&workflow.workspace_id)?, "deleted": false, "members": Self::value(&actor)? };
@@ -236,6 +241,16 @@ impl MongoWorkflowRepository {
             credential_ids = ids;
         }
         if creating {
+            if self
+                .collection
+                .find_one(doc! {"id": Self::value(&workflow.id)?})
+                .session(&mut *session)
+                .await
+                .map_err(storage)?
+                .is_some()
+            {
+                return Err(WorkflowRepositoryError::Conflict);
+            }
             let mut document = bson::serialize_to_document(&WorkflowDocument::from(workflow))
                 .map_err(|_| WorkflowRepositoryError::Storage)?;
             document.insert("credential_ids", credential_ids.clone());
@@ -253,6 +268,9 @@ impl MongoWorkflowRepository {
         }
         let mut filter = doc! { "id": Self::value(&workflow.id)?, "workspace_id": Self::value(&workflow.workspace_id)?, "deleted": false,
         "revision": workflow.revision };
+        if updates_canvas {
+            filter.insert("status", "draft");
+        }
         if workflow.deleted {
             filter.insert("active_execution_count", doc! {"$not": {"$gt": 0_i64}});
             filter.insert("active_task_count", doc! {"$not": {"$gt": 0_i64}});

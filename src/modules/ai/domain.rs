@@ -40,7 +40,16 @@ pub struct AiContext {
     pub source: AiSource,
 }
 
+#[derive(Clone)]
 pub enum AiSource {
+    WorkflowEdit {
+        workflow: crate::shared::types::id::WorkflowId,
+        revision: i64,
+        request_key: String,
+    },
+    WorkflowDraft {
+        request_key: String,
+    },
     Execution {
         execution: ExecutionId,
         node: NodeId,
@@ -67,6 +76,7 @@ pub struct ValidationInput {
     pub structured_output: bool,
 }
 
+#[derive(Clone)]
 pub struct AiRequest {
     pub schema: Option<serde_json::Value>,
     pub connection: Option<AiConnectionId>,

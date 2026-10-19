@@ -120,7 +120,7 @@ pub fn validate_outputs(outputs: &[DataOutput]) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn binding_allowed(definition: &NodeType, key: &str) -> bool {
+pub(crate) fn binding_allowed(definition: &NodeType, key: &str) -> bool {
     let credential = matches!(&definition.execution, Some(ExecutionDefinition::Http { credential_field: Some(field), .. }) if field == key);
     !credential
         && !(matches!(

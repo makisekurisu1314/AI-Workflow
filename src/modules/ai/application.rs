@@ -132,7 +132,15 @@ impl AiService {
         request: AiRequest,
     ) -> Result<AiResponse, &'static str> {
         if request.input.trim().is_empty()
-            || request.input.len() + request.instruction.len() > 8192
+            || request.input.len() + request.instruction.len()
+                > if matches!(
+                    context.source,
+                    AiSource::WorkflowDraft { .. } | AiSource::WorkflowEdit { .. }
+                ) {
+                    32768
+                } else {
+                    8192
+                }
             || request.max_output_tokens == 0
             || request.max_output_tokens > self.config.max_output_tokens
         {

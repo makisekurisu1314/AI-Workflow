@@ -1,0 +1,29 @@
+{
+  "database": "ai_e2e_20261005_draft_c1c66ce7",
+  "checks": [
+    "Anonymous, outsider and missing AI-use permissions rejected before provider call",
+    "Selected registry definitions, missing-setting issues, preview without persistence and generation deduplication",
+    "Edited proposal revalidation, atomic unfinished draft creation and duplicate confirmation protection",
+    "Invented types and cyclic model output rejected",
+    "Current role checked on confirmation and concurrent confirmation creates exactly one workflow",
+    "Real configured Groq model generates registered-node proposal and confirmation saves draft",
+    "Shared AI ledger records workflow_draft purpose without prompt content"
+  ],
+  "workspaces": [
+    "01M44M1DG72XVP8P5YN95NE69V"
+  ],
+  "executions": [],
+  "live_model": "openai/gpt-oss-20b",
+  "live_tokens": {
+    "input_tokens": 888,
+    "output_tokens": 834,
+    "total_tokens": 1722
+  },
+  "saved_workflows": [
+    "01M44M1DWKJ0G01RWY1GBM53XW",
+    "01M44M1E95QDSFG4J6S1MHJHT4",
+    "01M44M1FQ8X6XJWEYPNAGPZYYD"
+  ],
+  "status": "passed",
+  "mock_calls": 4
+}
