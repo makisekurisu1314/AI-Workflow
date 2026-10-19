@@ -30,6 +30,63 @@
   flex: none;
 }
 
+.workflow-test-result {
+  display: grid;
+  gap: 8px;
+  flex: none;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid #dce8ef;
+  border-radius: 9px;
+  background: #fff;
+  color: #344054;
+  font-size: 12px;
+}
+
+.workflow-test-result-heading,
+.workflow-test-node-list > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.workflow-test-result-heading {
+  justify-content: space-between;
+}
+
+.workflow-test-result-heading small,
+.workflow-test-node-list small {
+  color: #7c8795;
+  font-size: 11px;
+}
+
+.workflow-test-node-list {
+  display: grid;
+  gap: 5px;
+}
+
+.workflow-test-node-list > div > span {
+  min-width: 120px;
+}
+
+.test-node-status {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.test-node-status.status-completed {
+  color: #21845e;
+}
+
+.test-node-status.status-failed,
+.workflow-test-error {
+  color: #b42318;
+}
+
+.workflow-test-error {
+  margin: 0;
+}
+
 .workflow-actions-menu {
   position: relative;
   z-index: 20;
@@ -79,6 +136,22 @@
   color: #c53939;
 }
 
+.workflow-menu-feedback {
+  margin: 4px 6px 2px;
+  padding: 8px;
+  border-radius: 6px;
+  background: #ecfdf3;
+  color: #067647;
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.workflow-menu-feedback.is-error {
+  background: #fef3f2;
+  color: #b42318;
+}
+
 .workflow-history-content {
   max-height: min(60vh, 520px);
   overflow: auto;
@@ -112,6 +185,18 @@
 .workflow-history-item p {
   margin: 0;
   color: #596678;
+}
+
+.workflow-history-item-clickable {
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.workflow-history-item-clickable:hover,
+.workflow-history-item-clickable:focus-visible {
+  background: #f7fafc;
+  border-color: #b9c9d5;
+  outline: none;
 }
 
 .workflow-dialog-backdrop {
@@ -592,6 +677,18 @@
   margin: 6px 0 0;
   color: #8899a8;
   font-size: 11px;
+}
+
+.workflow-canvas-empty-state.is-error {
+  z-index: 2;
+  gap: 8px;
+  padding: 24px;
+  pointer-events: auto;
+}
+
+.workflow-canvas-empty-state.is-error p {
+  max-width: 520px;
+  overflow-wrap: anywhere;
 }
 
 .workflow-float-panel {

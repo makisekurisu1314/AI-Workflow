@@ -31,6 +31,7 @@ pub struct WorkspaceActivityItem {
     resource_type: Option<String>,
     resource_id: Option<String>,
     workflow_id: Option<String>,
+    workflow_version: Option<u32>,
     operation: Option<String>,
     created_at: chrono::DateTime<chrono::Utc>,
 }
@@ -138,6 +139,7 @@ fn map_event(event: AuditEvent, names: &HashMap<String, String>) -> WorkspaceAct
             .map(|target| target.resource_type.clone()),
         resource_id: event.target.map(|target| target.id),
         workflow_id: event.metadata.workflow_id,
+        workflow_version: event.metadata.workflow_version,
         operation: event.metadata.operation,
         created_at: event.occurred_at,
     }

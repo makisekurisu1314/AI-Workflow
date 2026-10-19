@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { api } from '../api'
 import { Icon } from '../components/Icon'
+import { DialogShell } from '../components/DialogShell'
 import { Pagination } from '../components/Pagination'
 import { formatDate, formatTime, humanizeKind } from '../utils/format'
 
@@ -14,8 +15,8 @@ export function WorkspaceDashboard({
   onNavigate,
   onCreate,
 }) {
-  const publishedCount = workflows.filter(
-    (item) => item.status === 'published',
+  const publishedCount = workflows.filter((item) =>
+    Boolean(item.published_version),
   ).length
   const draftCount = workflows.length - publishedCount
   const recentWorkflows = [...workflows]
@@ -165,9 +166,9 @@ export function WorkspaceDashboard({
               <span>{index + 1}</span>
               <strong>{item.name}</strong>
               <i
-                className={`status-badge ${item.status === 'published' ? 'status-live' : 'status-draft'}`}
+                className={`status-badge ${item.published_version ? 'status-live' : 'status-draft'}`}
               >
-                {item.status === 'published' ? 'Active' : 'Draft'}
+                {item.published_version ? 'Published' : 'Draft'}
               </i>
             </div>
           ))}
@@ -305,8 +306,16 @@ function ExecutionTrendChart({ points }) {
   )
 }
 
-export function NotificationsPage({ notifications, reload, onReadAll }) {
+export function NotificationsPage({
+  notifications,
+  workflows = [],
+  reload,
+  onReadAll,
+}) {
   const [filter, setFilter] = useState('all')
+  const [selectedNotification, setSelectedNotification] = useState(null)
+  const [selectedWorkflowName, setSelectedWorkflowName] = useState('')
+  const [workflowNameLoading, setWorkflowNameLoading] = useState(false)
   const items = notifications.filter(
     (item) =>
       filter === 'all' ||
@@ -319,6 +328,42 @@ export function NotificationsPage({ notifications, reload, onReadAll }) {
       method: 'PUT',
     })
     await reload()
+  }
+  async function openDetails(item) {
+    setSelectedNotification(item)
+    setSelectedWorkflowName('')
+    setWorkflowNameLoading(true)
+    try {
+      let workflowId = item.resource_type === 'workflow' ? item.resource_id : ''
+      if (item.resource_type === 'execution') {
+        const execution = await api(
+          `/api/executions/${encodeURIComponent(item.resource_id)}`,
+        )
+        workflowId = execution?.workflow_id || ''
+      } else if (item.resource_type === 'task') {
+        const task = await api(
+          `/api/tasks/${encodeURIComponent(item.resource_id)}`,
+        )
+        workflowId = task?.workflow_id || ''
+      }
+      let workflow = workflows.find((entry) => entry.id === workflowId)
+      if (!workflow && workflowId) {
+        workflow = await api(`/api/workflows/${encodeURIComponent(workflowId)}`)
+      }
+      setSelectedWorkflowName(workflow?.name || '')
+    } catch {
+      setSelectedWorkflowName('')
+    } finally {
+      setWorkflowNameLoading(false)
+    }
+    if (!item.read_at) {
+      try {
+        await markRead(item.id)
+        setSelectedNotification({ ...item, read_at: new Date().toISOString() })
+      } catch {
+        // Keep the detail view available even if marking it read fails.
+      }
+    }
   }
   return (
     <section className="reference-section">
@@ -343,7 +388,15 @@ export function NotificationsPage({ notifications, reload, onReadAll }) {
           <article
             className={`notification-row ${item.read_at ? '' : 'unread'}`}
             key={item.id}
-            onClick={() => !item.read_at && markRead(item.id)}
+            role="button"
+            tabIndex={0}
+            onClick={() => openDetails(item)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                openDetails(item)
+              }
+            }}
           >
             <span className="notification-mark">
               <Icon
@@ -361,7 +414,9 @@ export function NotificationsPage({ notifications, reload, onReadAll }) {
               <p>
                 {item.resource_type.replaceAll('_', ' ')} · {item.resource_id}
               </p>
-              <small>{formatDate(item.created_at)}</small>
+              <small className="notification-timestamp">
+                {formatDate(item.created_at)} · {formatTime(item.created_at)}
+              </small>
             </div>
             {!item.read_at && <span className="unread-dot" />}
           </article>
@@ -372,6 +427,58 @@ export function NotificationsPage({ notifications, reload, onReadAll }) {
           </div>
         )}
       </div>
+      {selectedNotification && (
+        <DialogShell
+          title={humanizeKind(selectedNotification.kind)}
+          onClose={() => setSelectedNotification(null)}
+        >
+          <div className="notification-detail">
+            <dl>
+              <div>
+                <dt>Type</dt>
+                <dd>{humanizeKind(selectedNotification.kind)}</dd>
+              </div>
+              <div>
+                <dt>Resource</dt>
+                <dd>
+                  {selectedNotification.resource_type.replaceAll('_', ' ')}
+                </dd>
+              </div>
+              <div>
+                <dt>Workflow</dt>
+                <dd>
+                  {workflowNameLoading
+                    ? 'Loading…'
+                    : selectedWorkflowName || '-'}
+                </dd>
+              </div>
+              <div>
+                <dt>Resource ID</dt>
+                <dd>
+                  <code>{selectedNotification.resource_id}</code>
+                </dd>
+              </div>
+              <div>
+                <dt>Workspace ID</dt>
+                <dd>
+                  <code>{selectedNotification.workspace_id}</code>
+                </dd>
+              </div>
+              <div>
+                <dt>Date and time</dt>
+                <dd>
+                  {formatDate(selectedNotification.created_at)} ·{' '}
+                  {formatTime(selectedNotification.created_at)}
+                </dd>
+              </div>
+              <div>
+                <dt>Status</dt>
+                <dd>{selectedNotification.read_at ? 'Read' : 'Unread'}</dd>
+              </div>
+            </dl>
+          </div>
+        </DialogShell>
+      )}
     </section>
   )
 }
@@ -402,7 +509,8 @@ export function ActivityPage({
       detail:
         item.details ||
         (item.resource_type === 'workflow'
-          ? workflows.find((workflow) => workflow.id === item.resource_id)?.name ||
+          ? workflows.find((workflow) => workflow.id === item.resource_id)
+              ?.name ||
             item.resource_id ||
             item.operation ||
             'Workflow'

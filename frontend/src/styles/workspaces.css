@@ -577,9 +577,10 @@
 
 .workspace-pagination {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   align-items: center;
-  gap: 12px;
+  gap: 6px;
   margin: 0;
 }
 
@@ -596,6 +597,74 @@
   min-height: 36px;
   padding: 7px;
 }
+
+.pagination-ellipsis {
+  min-width: 18px;
+  padding: 0 3px;
+  border: 0;
+  background: transparent;
+  color: #777e8a;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.pagination-ellipsis:hover {
+  color: #344054;
+  text-decoration: underline;
+}
+
+.pagination-gap-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.pagination-gap-form input {
+  box-sizing: border-box;
+  width: 68px;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid #c9d8e4;
+  border-radius: 8px;
+  background: #fff;
+  color: #344054;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pagination-gap-form input::placeholder {
+  color: #98a2b3;
+  font-weight: 400;
+}
+
+.pagination-gap-form input:focus {
+  border-color: #3293d1;
+  outline: 0;
+  box-shadow: 0 0 0 3px #3293d122;
+}
+
+.pagination-gap-form .button {
+  min-width: 34px;
+  min-height: 34px;
+  padding: 5px;
+  font-size: 12px;
+}
+
+.pagination-gap-cancel {
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: #667085;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
 
 .workspace-pagination button[aria-label='Previous page'] .app-icon {
   transform: rotate(180deg);
@@ -838,6 +907,7 @@
 
 .create-form input,
 .create-form textarea,
+.create-form select,
 .invite-form input {
   width: 100%;
   padding: 11px 12px;
@@ -852,6 +922,7 @@
 
 .create-form input:focus,
 .create-form textarea:focus,
+.create-form select:focus,
 .invite-form input:focus {
   box-shadow: 0 0 0 3px #3293d118;
 }
@@ -1605,6 +1676,13 @@
   cursor: pointer;
 }
 
+.notification-row:hover,
+.notification-row:focus-visible {
+  border-color: #c8dce9;
+  outline: none;
+  box-shadow: 0 5px 18px #19334812;
+}
+
 .notification-row.unread {
   background: #fbfdff;
 }
@@ -1636,6 +1714,54 @@
 .notification-row small {
   color: #a4acb7;
   font-size: 12px;
+}
+
+.notification-row .notification-timestamp {
+  display: inline-block;
+  margin-top: 3px;
+  color: #8792a1;
+  font-size: 11px;
+}
+
+.notification-detail {
+  padding: 8px 22px 22px;
+}
+
+.notification-detail dl {
+  display: grid;
+  gap: 0;
+  margin: 0;
+}
+
+.notification-detail dl > div {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid #edf1f4;
+}
+
+.notification-detail dl > div:last-child {
+  border-bottom: 0;
+}
+
+.notification-detail dt {
+  color: #8792a1;
+  font-size: 12px;
+}
+
+.notification-detail dd {
+  min-width: 0;
+  margin: 0;
+  color: #354156;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.notification-detail code {
+  color: #526174;
+  font-size: 11px;
+  overflow-wrap: anywhere;
 }
 
 .unread-dot {
@@ -1717,6 +1843,25 @@
 .activity-pagination {
   margin-top: auto;
   padding-top: 18px;
+}
+
+.activity-canvas-link {
+  display: block;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #6050ca;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.activity-canvas-link:hover {
+  color: #4938b5;
+  text-decoration: underline;
 }
 
 .member-layout {
@@ -1908,6 +2053,202 @@
 
 .settings-form .button {
   justify-self: end;
+}
+
+.workspace-credentials-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.9fr) minmax(320px, 1.1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.workspace-credentials-page {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.workspace-credentials-page > .workspace-credentials-layout,
+.workspace-credentials-page > .credentials-ai-layout {
+  display: contents;
+}
+
+.workspace-credentials-page > .workspace-credentials-layout > .create-form {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.workspace-credentials-page > .workspace-credentials-layout > .service-connection-form {
+  align-self: start;
+  align-content: start;
+  grid-template-rows: auto auto repeat(3, auto) auto;
+}
+
+.workspace-credentials-page > .credentials-ai-layout > .create-form {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.workspace-credentials-page > .workspace-credentials-layout > .credentials-list-card {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.workspace-credentials-page > .credentials-ai-layout > .credentials-list-card {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.workspace-credentials-page > .credentials-message,
+.workspace-credentials-page > .credentials-help {
+  grid-column: 1 / -1;
+}
+
+.workspace-credentials-layout > .reference-card {
+  padding: 20px;
+}
+
+.workspace-credentials-layout h3 {
+  margin: 0 0 12px;
+  color: #344054;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.credentials-intro,
+.credentials-help,
+.credentials-message {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.credentials-list-card {
+  min-width: 0;
+}
+
+.credential-list {
+  display: grid;
+  gap: 8px;
+}
+
+.credential-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid #dfe6eb;
+  border-radius: 10px;
+}
+
+.credential-row > div {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.credential-row-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.credential-delete-button {
+  color: #b42318;
+}
+
+.credentials-delete-dialog {
+  width: min(420px, calc(100vw - 32px));
+  overflow: hidden;
+}
+
+.credentials-delete-dialog .dialog-content {
+  display: grid;
+  gap: 22px;
+  padding: 20px 22px 22px;
+}
+
+.credentials-delete-dialog .dialog-content p {
+  margin: 0;
+  color: #526174;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.credentials-delete-dialog .dialog-content strong {
+  color: #25364a;
+  overflow-wrap: anywhere;
+}
+
+.credentials-delete-dialog .dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid #edf1f4;
+}
+
+@media (max-width: 480px) {
+  .credentials-delete-dialog .dialog-content {
+    padding: 18px;
+  }
+
+  .credentials-delete-dialog .dialog-actions > button {
+    flex: 1;
+  }
+}
+
+.credential-row small {
+  color: #596579;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.credential-row strong {
+  color: #344054;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.credential-row code {
+  user-select: all;
+}
+
+.credentials-message,
+.credentials-help {
+  margin: 12px 0 0;
+}
+
+.credentials-message.is-error {
+  color: #b42318;
+}
+
+@media (max-width: 760px) {
+  .workspace-credentials-page {
+    grid-template-columns: 1fr;
+  }
+
+  .workspace-credentials-page > .workspace-credentials-layout > .create-form {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .workspace-credentials-page > .credentials-ai-layout > .create-form {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .workspace-credentials-page > .workspace-credentials-layout > .credentials-list-card {
+    grid-column: 1;
+    grid-row: 3;
+  }
+
+  .workspace-credentials-page > .credentials-ai-layout > .credentials-list-card {
+    grid-column: 1;
+    grid-row: 4;
+  }
 }
 
 .account-settings {
@@ -2627,6 +2968,13 @@
   }
 
   .workspace-pagination {
-    gap: 7px;
+    gap: 4px;
   }
+
+  .workspace-pagination .button {
+    min-width: 32px;
+    min-height: 32px;
+    padding: 5px;
+  }
+
 }

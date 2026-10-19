@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { api } from '../api'
 import { Icon } from './Icon'
 
 function roundCoordinateUp(value) {
@@ -24,10 +25,10 @@ function initialValues(node, definition) {
 }
 
 const scheduleCronFields = [
-  { label: 'Minute', placeholder: '0', title: 'Minute (0–59)' },
-  { label: 'Hour', placeholder: '9', title: 'Hour (0–23)' },
-  { label: 'Day', placeholder: '*', title: 'Day of month (1–31)' },
-  { label: 'Month', placeholder: '*', title: 'Month (1–12)' },
+  { label: 'Minute', placeholder: '0', title: 'Minute (0-59)' },
+  { label: 'Hour', placeholder: '9', title: 'Hour (0-23)' },
+  { label: 'Day', placeholder: '*', title: 'Day of month (1-31)' },
+  { label: 'Month', placeholder: '*', title: 'Month (1-12)' },
   { label: 'Weekday', placeholder: '*', title: 'Weekday (1=Sunday, 7=Saturday)' },
 ]
 
@@ -82,6 +83,7 @@ function ScheduleCronEditor({ value, disabled, onChange }) {
 export function WorkflowNodeInspector({
   node,
   definition,
+  workspaceId,
   collapsed,
   saving,
   readOnly = false,
@@ -97,6 +99,56 @@ export function WorkflowNodeInspector({
     node ? initialValues(node, definition) : {},
   )
   const [error, setError] = useState('')
+  const [credentials, setCredentials] = useState([])
+  const [credentialsError, setCredentialsError] = useState('')
+  const [aiConnections, setAiConnections] = useState([])
+  const [aiConnectionsError, setAiConnectionsError] = useState('')
+
+  const credentialField = definition?.execution?.credential_field
+  const credentialMode = definition?.execution?.credential_injection?.mode
+  const aiConnectionField = definition?.category === 'ai' && definition.fields?.some((field) => field.key === 'connection')
+  useEffect(() => {
+    if (workspaceId && aiConnectionField) {
+      let active = true
+      api(`/api/workspaces/${encodeURIComponent(workspaceId)}/ai/connections`)
+        .then((rows) => { if (active) { setAiConnections(rows || []); setAiConnectionsError('') } })
+        .catch((err) => { if (active) { setAiConnections([]); setAiConnectionsError(err.message) } })
+      return () => { active = false }
+    }
+    setAiConnections([])
+    setAiConnectionsError('')
+    if (!workspaceId || !credentialField) {
+      setCredentials([])
+      setCredentialsError('')
+      return
+    }
+    let active = true
+    const kind = credentialMode === 'api_key' ? 'api_key' : 'bearer_token'
+    api(`/api/workspaces/${encodeURIComponent(workspaceId)}/credentials?kind=${kind}&limit=100`)
+      .then((rows) => { if (active) { setCredentials(rows || []); setCredentialsError('') } })
+      .catch((err) => { if (active) { setCredentials([]); setCredentialsError(err.message) } })
+    return () => { active = false }
+  }, [workspaceId, credentialField, credentialMode, aiConnectionField])
+
+  const nodeService = node?.node_type === 'discord_send_message'
+    ? 'Discord:'
+    : node?.node_type === 'github_create_issue'
+      ? 'GitHub:'
+      : node?.node_type === 'ntfy_send_notification'
+        ? 'ntfy:'
+        : ''
+  const taggedCredentials = credentials.filter((credential) => {
+    if (!nodeService) return true
+    if (nodeService === 'Discord:') return credential.kind === 'api_key'
+    return credential.kind === 'bearer_token' && (
+      credential.name?.startsWith(nodeService) ||
+      (nodeService === 'GitHub:' && credential.oauth?.provider === 'github')
+    )
+  })
+  const matchingCredentials = taggedCredentials.length || nodeService === 'Discord:'
+    ? taggedCredentials
+    : credentials.filter((credential) => credential.kind === 'bearer_token')
+  const activeAiConnections = aiConnections.filter((connection) => connection.enabled)
 
   useEffect(() => {
     if (!node) return
@@ -150,7 +202,7 @@ export function WorkflowNodeInspector({
         </span>
         <div>
           <strong>{definition?.name || node.name || node.node_type}</strong>
-          <small>{node.node_type} · v{node.node_type_version}</small>
+          <small>{node.node_type} - v{node.node_type_version}</small>
         </div>
         <button
           className="workflow-panel-toggle"
@@ -233,6 +285,30 @@ export function WorkflowNodeInspector({
                         </option>
                       ))}
                     </select>
+                  ) : field.key === 'connection' && aiConnectionField ? (
+                    <select
+                      required={field.required}
+                      disabled={readOnly || Boolean(aiConnectionsError) || activeAiConnections.length === 0}
+                      value={values[field.key] ?? ''}
+                      onChange={(event) => changeValue(field.key, event.target.value)}
+                    >
+                      <option value="">{aiConnectionsError ? 'Could not load connections' : activeAiConnections.length ? 'Choose an AI connection' : 'No AI connections'}</option>
+                      {activeAiConnections.map((connection) => (
+                        <option value={connection.id} key={connection.id}>{connection.name} ({connection.model})</option>
+                      ))}
+                    </select>
+                  ) : field.key === credentialField && !credentialsError ? (
+                    <select
+                      required={field.required}
+                      disabled={readOnly || matchingCredentials.length === 0}
+                      value={values[field.key] ?? ''}
+                      onChange={(event) => changeValue(field.key, event.target.value)}
+                    >
+                      <option value="">{matchingCredentials.length ? 'Choose a saved connection' : 'No saved connections'}</option>
+                      {matchingCredentials.map((credential) => (
+                        <option value={credential.id} key={credential.id}>{credential.name}</option>
+                      ))}
+                    </select>
                   ) : field.kind === 'object' || field.kind === 'array' ? (
                     <textarea
                       required={field.required}
@@ -265,6 +341,10 @@ export function WorkflowNodeInspector({
                     />
                   )}
                   {field.description && <small>{field.description}</small>}
+                  {field.key === 'connection' && aiConnectionField && aiConnectionsError && <small>Could not load AI connections: {aiConnectionsError}. Add one in the workspace Credentials tab.</small>}
+                  {field.key === 'connection' && aiConnectionField && !aiConnectionsError && activeAiConnections.length === 0 && <small>Add or enable an AI connection in the workspace Credentials tab first.</small>}
+                  {field.key === credentialField && credentialsError && <small>Could not load saved connections: {credentialsError}. Add one in the workspace Credentials tab.</small>}
+                  {field.key === credentialField && !credentialsError && credentials.length === 0 && <small>Add a connection in the workspace Credentials tab first.</small>}
                 </label>
               ))
             ) : (
@@ -363,9 +443,9 @@ export function WorkflowNodeInspector({
             <span>View-only access. You cannot edit this node.</span>
           ) : (
             <>
-              <span>{saving ? 'Saving…' : 'Save to keep changes in this draft.'}</span>
+              <span>{saving ? 'Saving...' : 'Save to keep changes in this draft.'}</span>
               <button className="button button-primary" disabled={saving}>
-                {saving ? 'Saving…' : 'Save changes'}
+                {saving ? 'Saving...' : 'Save changes'}
               </button>
             </>
           )}

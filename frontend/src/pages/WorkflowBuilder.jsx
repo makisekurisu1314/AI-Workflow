@@ -55,7 +55,7 @@ function sameNodeContent(left, right) {
     JSON.stringify(left.bindings || {}) === JSON.stringify(right.bindings || {})
 }
 
-const WorkflowBuilder = forwardRef(function WorkflowBuilder({ workflowId, canvas, onCanvasChange, onDirtyChange, onSaved, readOnly = false }, ref) {
+const WorkflowBuilder = forwardRef(function WorkflowBuilder({ workflowId, workspaceId, canvas, canvasLoading = false, canvasLoadError = '', onRetryCanvasLoad, onCanvasChange, onDirtyChange, onSaved, readOnly = false }, ref) {
   const canvasRef = useRef(null)
   const panStartRef = useRef(null)
   const movedCanvasRef = useRef(false)
@@ -125,6 +125,10 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder({ workflowId, canvas
 
   useEffect(() => {
     let active = true
+    if (canvas?.node_definitions) {
+      setDefinitions(canvas.node_definitions)
+      return () => { active = false }
+    }
     setDefinitions([])
     if (!workflowId) return undefined
     api(`/api/workflows/${encodeURIComponent(workflowId)}/node-types`)
@@ -137,7 +141,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder({ workflowId, canvas
     return () => {
       active = false
     }
-  }, [workflowId])
+  }, [workflowId, canvas?.node_definitions])
 
   const nodes = currentCanvas?.nodes || []
   const edges = currentCanvas?.edges || []
@@ -887,7 +891,20 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder({ workflowId, canvas
             )
           })}
         </svg>
-        {!nodes.length && (
+        {canvasLoading && (
+          <div className="workflow-canvas-empty-state" role="status">
+            <strong>Loading workflow…</strong>
+            <p>Fetching the saved canvas.</p>
+          </div>
+        )}
+        {!canvasLoading && canvasLoadError && (
+          <div className="workflow-canvas-empty-state is-error" role="alert">
+            <strong>Could not load this workflow</strong>
+            <p>{canvasLoadError}</p>
+            <button className="button button-outline" type="button" onClick={onRetryCanvasLoad}>Try again</button>
+          </div>
+        )}
+        {!canvasLoading && !canvasLoadError && currentCanvas && !nodes.length && (
           <div className="workflow-canvas-empty-state" onClick={(event) => event.stopPropagation()}>
             <span className="canvas-empty-icon">
               <Icon name="spark" size={26} />
@@ -961,6 +978,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder({ workflowId, canvas
         />
         {selectedNode && !inspectorCollapsed && (
           <WorkflowNodeInspector
+            workspaceId={workspaceId}
             node={inspectorNode}
             definition={selectedDefinition}
             saving={saving}

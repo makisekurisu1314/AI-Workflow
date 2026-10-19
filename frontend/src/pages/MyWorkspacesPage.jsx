@@ -3,6 +3,7 @@ import { Icon } from '../components/Icon'
 import { Pagination } from '../components/Pagination'
 import { WorkspaceCard } from '../components/WorkspaceCard'
 import { JoinWorkspaceModal } from '../components/JoinWorkspaceModal'
+import { PageHeader } from '../components/PageHeader'
 
 const PAGE_SIZE = 6
 
@@ -47,10 +48,11 @@ export default function MyWorkspacesPage({
 
   return (
     <section className="my-workspaces-page">
-      <header className="my-workspaces-heading">
-        <span className="eyebrow">YOUR TEAM SPACES</span>
-        <h1>My workspaces</h1>
-        <p>Keep your teams, workflows, and activity organized in one place.</p>
+      <PageHeader
+          eyebrow="YOUR TEAM SPACES"
+          title="My workspaces"
+          description="Keep your teams, workflows, and activity organized in one place."
+      >
         <div className="my-workspaces-actions">
           <label className="my-workspaces-search">
             <Icon name="search" />
@@ -75,7 +77,7 @@ export default function MyWorkspacesPage({
             </button>
           </div>
         </div>
-      </header>
+      </PageHeader>
 
       {invitations.length > 0 && (
         <section className="workspace-invitations" aria-labelledby="workspace-invitations-title">

@@ -1,49 +1,6 @@
-import React, { useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
+import React, { useState } from 'react'
 import { Icon } from './Icon'
-
-function DialogFrame({ title, children, onClose }) {
-  useEffect(() => {
-    function handleKeyDown(event) {
-      if (event.key === 'Escape') onClose()
-    }
-
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [onClose])
-
-  return createPortal(
-    <div
-      className="modal-backdrop workspace-action-backdrop"
-      onPointerDown={(event) => event.stopPropagation()}
-      onClick={(event) => event.stopPropagation()}
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose()
-      }}
-    >
-      <section
-        className="modal workspace-action-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="workspace-action-title"
-      >
-        <div className="modal-head">
-          <h2 id="workspace-action-title">{title}</h2>
-          <button
-            className="icon-button close-button"
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-          >
-            <Icon name="close" size={16} />
-          </button>
-        </div>
-        {children}
-      </section>
-    </div>,
-    document.body,
-  )
-}
+import { DialogShell } from './DialogShell'
 
 export function WorkspaceRenameDialog({ workspace, busy, onClose, onSave }) {
   const [name, setName] = useState(workspace.name)
@@ -60,7 +17,7 @@ export function WorkspaceRenameDialog({ workspace, busy, onClose, onSave }) {
   }
 
   return (
-    <DialogFrame title="Edit workspace name" onClose={onClose}>
+    <DialogShell title="Edit workspace name" onClose={onClose}>
       <form className="modal-form workspace-action-form" onSubmit={submit}>
         <label>
           Workspace name
@@ -91,7 +48,7 @@ export function WorkspaceRenameDialog({ workspace, busy, onClose, onSave }) {
           </button>
         </div>
       </form>
-    </DialogFrame>
+    </DialogShell>
   )
 }
 
@@ -108,7 +65,7 @@ export function WorkspaceDeleteDialog({ workspace, busy, onClose, onConfirm }) {
   }
 
   return (
-    <DialogFrame title="Delete workspace?" onClose={onClose}>
+    <DialogShell title="Delete workspace?" onClose={onClose}>
       <div className="modal-form workspace-action-form">
         <p>
           Delete <strong>{workspace.name}</strong>? This action cannot be
@@ -138,7 +95,7 @@ export function WorkspaceDeleteDialog({ workspace, busy, onClose, onConfirm }) {
           </button>
         </div>
       </div>
-    </DialogFrame>
+    </DialogShell>
   )
 }
 
@@ -156,7 +113,7 @@ export function MemberRemoveDialog({ member, busy, onClose, onConfirm }) {
   }
 
   return (
-    <DialogFrame title="Remove workspace member?" onClose={onClose}>
+    <DialogShell title="Remove workspace member?" onClose={onClose}>
       <div className="modal-form workspace-action-form">
         <p>
           Remove <strong>{member.name || member.email}</strong> from this
@@ -186,7 +143,7 @@ export function MemberRemoveDialog({ member, busy, onClose, onConfirm }) {
           </button>
         </div>
       </div>
-    </DialogFrame>
+    </DialogShell>
   )
 }
 
@@ -206,7 +163,7 @@ export function MemberRoleDialog({ member, roles, busy, onClose, onSave }) {
   }
 
   return (
-    <DialogFrame title="Edit member role" onClose={onClose}>
+    <DialogShell title="Edit member role" onClose={onClose}>
       <form className="modal-form workspace-action-form member-role-form" onSubmit={submit}>
         <p>Choose a role for <strong>{member.name || member.email}</strong>.</p>
         <div className="member-role-field">
@@ -239,7 +196,7 @@ export function MemberRoleDialog({ member, roles, busy, onClose, onSave }) {
           </button>
         </div>
       </form>
-    </DialogFrame>
+    </DialogShell>
   )
 }
 
@@ -250,7 +207,7 @@ export function WorkflowNodeDeleteDialog({ node, busy, error, onClose, onConfirm
   }
 
   return (
-    <DialogFrame title="Delete workflow node?" onClose={onClose}>
+    <DialogShell title="Delete workflow node?" onClose={onClose}>
       <div className="modal-form workspace-action-form">
         <p>
           Delete <strong>{node.name}</strong> from this workflow? This action
@@ -280,6 +237,7 @@ export function WorkflowNodeDeleteDialog({ node, busy, error, onClose, onConfirm
           </button>
         </div>
       </div>
-    </DialogFrame>
+    </DialogShell>
   )
 }
+

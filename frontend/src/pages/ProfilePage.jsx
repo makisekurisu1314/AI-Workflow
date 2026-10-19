@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react'
 import { Icon } from '../components/Icon'
+import { PageHeader } from '../components/PageHeader'
 import '../styles/profile.css'
 
 export default function ProfilePage({
@@ -80,11 +81,12 @@ export default function ProfilePage({
 
   return (
     <section className="reference-section profile-page">
-      <header className="my-workspaces-heading profile-page-heading">
-        <span className="eyebrow">YOUR ACCOUNT</span>
-        <h1>Profile</h1>
-        <p>Manage your personal account information and security.</p>
-      </header>
+      <PageHeader
+        className="profile-page-heading"
+        eyebrow="YOUR ACCOUNT"
+        title="Profile"
+        description="Manage your personal account information and security."
+      />
 
       {(error || message) && (
         <p className={error ? 'profile-feedback profile-error' : 'profile-feedback'} role={error ? 'alert' : 'status'}>

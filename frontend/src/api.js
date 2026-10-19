@@ -11,9 +11,12 @@ export function setAuthFailureHandler(handler) {
 }
 
 function createApiError(payload, status) {
-  return new Error(
+  const error = new Error(
     payload?.error?.message || `Request failed (${status})`,
   )
+  error.status = status
+  error.code = payload?.error?.code
+  return error
 }
 
 export function refreshAccessToken() {

@@ -952,3 +952,32 @@
     grid-template-columns: 1fr 1fr;
   }
 }
+.app-crash-screen {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: 24px;
+  background: #f7f8fa;
+}
+
+.app-crash-screen section {
+  width: min(100%, 560px);
+  padding: 28px;
+  border: 1px solid #e1e7ed;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 12px 36px #1b31400f;
+}
+
+.app-crash-screen h1 {
+  margin: 0 0 10px;
+  color: #263248;
+  font-size: 20px;
+}
+
+.app-crash-screen p {
+  margin: 0 0 18px;
+  color: #596579;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
