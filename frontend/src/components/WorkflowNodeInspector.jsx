@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Icon } from './Icon'
 
 function roundCoordinateUp(value) {
@@ -21,6 +21,62 @@ function initialValues(node, definition) {
     }
   }
   return settings
+}
+
+const scheduleCronFields = [
+  { label: 'Minute', placeholder: '0', title: 'Minute (0–59)' },
+  { label: 'Hour', placeholder: '9', title: 'Hour (0–23)' },
+  { label: 'Day', placeholder: '*', title: 'Day of month (1–31)' },
+  { label: 'Month', placeholder: '*', title: 'Month (1–12)' },
+  { label: 'Weekday', placeholder: '*', title: 'Weekday (1=Sunday, 7=Saturday)' },
+]
+
+function cronParts(expression) {
+  const parts = String(expression || '').trim().split(/\s+/).filter(Boolean).slice(0, 5)
+  return scheduleCronFields.map((_, index) => parts[index] ?? '*')
+}
+
+function ScheduleCronEditor({ value, disabled, onChange }) {
+  const [parts, setParts] = useState(() => cronParts(value))
+  const lastEmittedValue = useRef(value)
+
+  useEffect(() => {
+    if (value !== lastEmittedValue.current) {
+      setParts(cronParts(value))
+      lastEmittedValue.current = value
+    }
+  }, [value])
+
+  function updatePart(index, nextValue) {
+    const nextParts = [...parts]
+    nextParts[index] = nextValue
+    setParts(nextParts)
+    const expression = nextParts.map((part) => part.trim() || '*').join(' ')
+    lastEmittedValue.current = expression
+    onChange(expression)
+  }
+
+  return (
+    <div className="workflow-cron-editor">
+      <div className="workflow-cron-fields">
+        {scheduleCronFields.map((part, index) => (
+          <div className="workflow-cron-part" key={part.label}>
+            <span>{part.label}</span>
+            <input
+              type="text"
+              aria-label={part.title}
+              title={part.title}
+              disabled={disabled}
+              value={parts[index]}
+              placeholder={part.placeholder}
+              onChange={(event) => updatePart(index, event.target.value)}
+            />
+          </div>
+        ))}
+      </div>
+      <small>Use *, ranges (1-5), lists (1,15), or steps (*/15).</small>
+    </div>
+  )
 }
 
 export function WorkflowNodeInspector({
@@ -145,7 +201,14 @@ export function WorkflowNodeInspector({
                     {field.label}
                     {field.required && <b> *</b>}
                   </span>
-                  {field.kind === 'boolean' ? (
+                  {node.node_type === 'schedule_trigger' && field.key === 'cron' ? (
+                    <ScheduleCronEditor
+                      key={node.id}
+                      value={values.cron ?? field.default}
+                      disabled={readOnly}
+                      onChange={(value) => changeValue('cron', value)}
+                    />
+                  ) : field.kind === 'boolean' ? (
                     <input
                       type="checkbox"
                       disabled={readOnly}

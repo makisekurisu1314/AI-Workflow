@@ -9,6 +9,8 @@ const categoryLabels = {
   triggers: 'Triggers',
 }
 
+const categoryOrder = ['triggers', 'ai', 'control', 'tasks', 'communication']
+
 function addNodePresets(definitions) {
   const presets = [
     {
@@ -60,6 +62,50 @@ function addNodePresets(definitions) {
   })
 }
 
+function nodeSearchText(definition) {
+  return [
+    definition.name,
+    definition.description,
+    definition.category,
+    definition.node_type,
+    ...(definition.fields || []).flatMap((field) => [field.label, field.key, field.description]),
+    ...(definition.inputs || []).map((port) => port.label),
+    ...(definition.outputs || []).map((port) => port.label),
+  ].join(' ').toLowerCase()
+}
+
+function NodeDetails({ definition }) {
+  const inputs = definition.inputs || []
+  const outputs = definition.outputs || []
+  const fields = definition.fields || []
+
+  return (
+    <div className="workflow-library-details">
+      <p>{definition.description || 'No description provided.'}</p>
+      <div className="workflow-library-detail-row">
+        <span>Inputs</span>
+        <strong>{inputs.length ? inputs.map((port) => port.label).join(', ') : 'None'}</strong>
+      </div>
+      <div className="workflow-library-detail-row">
+        <span>Outputs</span>
+        <strong>{outputs.length ? outputs.map((port) => port.label).join(', ') : 'None'}</strong>
+      </div>
+      {fields.length > 0 && (
+        <div className="workflow-library-fields">
+          <span>Settings</span>
+          {fields.map((field) => (
+            <div key={field.key}>
+              <span>{field.label || field.key}</span>
+              <small>{field.required ? 'Required' : 'Optional'} · {field.kind}</small>
+            </div>
+          ))}
+        </div>
+      )}
+      <small className="workflow-library-version">{definition.node_type} · v{definition.version}</small>
+    </div>
+  )
+}
+
 export function WorkflowNodeLibrary({
   definitions,
   collapsed,
@@ -69,34 +115,43 @@ export function WorkflowNodeLibrary({
   readOnly = false,
 }) {
   const [query, setQuery] = useState('')
+  const [activeCategory, setActiveCategory] = useState('all')
+  const [expandedNode, setExpandedNode] = useState('')
+  const allDefinitions = useMemo(
+    () => [...definitions, ...addNodePresets(definitions)],
+    [definitions],
+  )
+  const categories = useMemo(
+    () => [...new Set(allDefinitions.map((item) => item.category || 'other'))]
+      .sort((left, right) => {
+        const leftOrder = categoryOrder.indexOf(left)
+        const rightOrder = categoryOrder.indexOf(right)
+        return (leftOrder < 0 ? categoryOrder.length : leftOrder) -
+          (rightOrder < 0 ? categoryOrder.length : rightOrder)
+      }),
+    [allDefinitions],
+  )
   const filtered = useMemo(
-    () =>
-      [...definitions, ...addNodePresets(definitions)].filter((definition) =>
-        `${definition.name} ${definition.description} ${definition.category}`
-          .toLowerCase()
-          .includes(query.toLowerCase()),
-      ),
-    [definitions, query],
+    () => allDefinitions.filter((definition) =>
+      (activeCategory === 'all' || (definition.category || 'other') === activeCategory) &&
+      nodeSearchText(definition).includes(query.trim().toLowerCase()),
+    ),
+    [activeCategory, allDefinitions, query],
   )
   const groups = useMemo(
-    () =>
-      Object.entries(
-        filtered.reduce((result, definition) => {
-          const category = definition.category || 'other'
-          result[category] ||= []
-          result[category].push(definition)
-          return result
-        }, {}),
-      ).sort(([left], [right]) => {
-        const order = [
-          'triggers',
-          'ai',
-          'control',
-          'tasks',
-          'communication',
-        ]
-        return order.indexOf(left) - order.indexOf(right)
-      }),
+    () => Object.entries(
+      filtered.reduce((result, definition) => {
+        const category = definition.category || 'other'
+        result[category] ||= []
+        result[category].push(definition)
+        return result
+      }, {}),
+    ).sort(([left], [right]) => {
+      const leftOrder = categoryOrder.indexOf(left)
+      const rightOrder = categoryOrder.indexOf(right)
+      return (leftOrder < 0 ? categoryOrder.length : leftOrder) -
+        (rightOrder < 0 ? categoryOrder.length : rightOrder)
+    }),
     [filtered],
   )
 
@@ -111,7 +166,7 @@ export function WorkflowNodeLibrary({
           <>
             <div>
               <strong>Node library</strong>
-              <small>{readOnly ? 'View-only access' : 'Drag a node onto the canvas'}</small>
+              <small>{readOnly ? 'View-only access' : `${allDefinitions.length} nodes · click or drag to add`}</small>
             </div>
             <button
               className="workflow-panel-toggle"
@@ -143,38 +198,86 @@ export function WorkflowNodeLibrary({
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search nodes"
-              aria-label="Search nodes"
+              placeholder="Search name, setting or port"
+              aria-label="Search nodes, settings, and ports"
             />
+            {query && (
+              <button type="button" aria-label="Clear search" onClick={() => setQuery('')}>
+                <Icon name="close" size={12} />
+              </button>
+            )}
           </label>
+          <div className="workflow-library-filters" aria-label="Filter nodes by category">
+            <button
+              className={activeCategory === 'all' ? 'is-active' : ''}
+              type="button"
+              onClick={() => setActiveCategory('all')}
+            >
+              All <span>{allDefinitions.length}</span>
+            </button>
+            {categories.map((category) => (
+              <button
+                className={activeCategory === category ? 'is-active' : ''}
+                type="button"
+                key={category}
+                onClick={() => setActiveCategory(category)}
+              >
+                {categoryLabels[category] || category}
+                <span>{allDefinitions.filter((item) => (item.category || 'other') === category).length}</span>
+              </button>
+            ))}
+          </div>
+          <div className="workflow-library-results-count" aria-live="polite">
+            Showing {filtered.length} of {allDefinitions.length} nodes
+          </div>
           {groups.map(([category, items]) => (
             <section className="workflow-node-group" key={category}>
               <h3>{categoryLabels[category] || category}</h3>
-              {items.map((definition) => (
-                <button
-                  className="workflow-library-node"
-                  type="button"
-                  key={`${definition.node_type}:${definition.version}:${definition.name}`}
-                  draggable={!readOnly}
-                  disabled={readOnly}
-                  title={definition.description}
-                  onClick={() => onAdd(definition)}
-                  onDragStart={(event) => onDragStart(event, definition)}
-                >
-                  <span className={`workflow-node-glyph category-${category}`}>
-                    <Icon
-                      name={category === 'triggers' ? 'clock' : category === 'control' ? 'settings' : 'spark'}
-                      size={15}
-                    />
-                  </span>
-                  <span>{definition.name}</span>
-                  <Icon name="plus" size={14} className="workflow-node-add" />
-                </button>
-              ))}
+              {items.map((definition) => {
+                const identity = `${definition.node_type}:${definition.version}:${definition.name}`
+                const isExpanded = expandedNode === identity
+                return (
+                  <article className="workflow-library-entry" key={identity}>
+                    <div className="workflow-library-node-row">
+                      <button
+                        className="workflow-library-node"
+                        type="button"
+                        draggable={!readOnly}
+                        disabled={readOnly}
+                        title={definition.description}
+                        onClick={() => onAdd(definition)}
+                        onDragStart={(event) => onDragStart(event, definition)}
+                      >
+                        <span className={`workflow-node-glyph category-${category}`}>
+                          <Icon
+                            name={category === 'triggers' ? 'clock' : category === 'control' ? 'settings' : 'spark'}
+                            size={15}
+                          />
+                        </span>
+                        <span className="workflow-library-node-name">{definition.name}</span>
+                        <Icon name="plus" size={14} className="workflow-node-add" />
+                      </button>
+                      <button
+                        className={`workflow-library-details-toggle ${isExpanded ? 'is-open' : ''}`}
+                        type="button"
+                        aria-label={`${isExpanded ? 'Hide' : 'Show'} details for ${definition.name}`}
+                        aria-expanded={isExpanded}
+                        onClick={() => setExpandedNode(isExpanded ? '' : identity)}
+                      >
+                        <Icon name="chevron" size={12} />
+                      </button>
+                    </div>
+                    {!definition.executable && (
+                      <span className="workflow-library-status">Not executable</span>
+                    )}
+                    {isExpanded && <NodeDetails definition={definition} />}
+                  </article>
+                )
+              })}
             </section>
           ))}
           {!filtered.length && (
-            <p className="workflow-library-empty">No matching nodes.</p>
+            <p className="workflow-library-empty">No nodes match. Try another search or category.</p>
           )}
         </div>
       )}

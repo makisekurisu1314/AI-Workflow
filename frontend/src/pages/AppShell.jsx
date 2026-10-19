@@ -1770,7 +1770,6 @@ export default function AppShell({ session }) {
               )}
               {tab === 'settings' && (
                 <section className="reference-section">
-                  <h2>Workspace Settings</h2>
                   <div className="workspace-settings-layout">
                     {canUpdateWorkspace && (
                       <form

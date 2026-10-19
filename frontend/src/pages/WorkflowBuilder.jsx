@@ -63,6 +63,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder({ workflowId, canvas
   const [currentCanvas, setCurrentCanvas] = useState(canvas)
   const [definitions, setDefinitions] = useState([])
   const [selectedNodeId, setSelectedNodeId] = useState('')
+  const [selectedEdgeId, setSelectedEdgeId] = useState('')
   const [nodeToDelete, setNodeToDelete] = useState(null)
   const [nodeDeleteError, setNodeDeleteError] = useState('')
   const [contextMenu, setContextMenu] = useState(null)
@@ -89,6 +90,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder({ workflowId, canvas
     setNodeToDelete(null)
     setContextMenu(null)
     setPendingConnection(null)
+    setSelectedEdgeId('')
   }, [readOnly, canvas])
 
   useEffect(() => {
@@ -161,6 +163,29 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder({ workflowId, canvas
       ),
     [definitions],
   )
+  const selectedEdge = edges.find((edge) => edge.id === selectedEdgeId)
+  const selectedEdgeSource = selectedEdge
+    ? nodes.find((node) => node.id === selectedEdge.source_node_id)
+    : null
+  const selectedEdgeTarget = selectedEdge
+    ? nodes.find((node) => node.id === selectedEdge.target_node_id)
+    : null
+  const selectedEdgeSourceDefinition = selectedEdgeSource
+    ? definitionsByIdentity.get(
+        `${selectedEdgeSource.node_type}:${selectedEdgeSource.node_type_version}`,
+      )
+    : null
+  const selectedEdgeTargetDefinition = selectedEdgeTarget
+    ? definitionsByIdentity.get(
+        `${selectedEdgeTarget.node_type}:${selectedEdgeTarget.node_type_version}`,
+      )
+    : null
+  const selectedEdgeSourcePort = selectedEdgeSourceDefinition?.outputs?.find(
+    (port) => port.id === selectedEdge?.source_port,
+  )
+  const selectedEdgeTargetPort = selectedEdgeTargetDefinition?.inputs?.find(
+    (port) => port.id === selectedEdge?.target_port,
+  )
 
   function addNode(definition, position) {
     if (readOnly || !definition || saving) return
@@ -181,6 +206,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder({ workflowId, canvas
     setCurrentCanvas((current) => ({ ...current, nodes: [...(current?.nodes || []), node] }))
     setHasUnsavedChanges(true)
     setSelectedNodeId(node.id)
+    setSelectedEdgeId('')
     setInspectorCollapsed(false)
   }
 
@@ -245,6 +271,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder({ workflowId, canvas
     setCurrentCanvas(nextCanvas)
     setHasUnsavedChanges(true)
     setSelectedNodeId('')
+    setSelectedEdgeId('')
     setPendingConnection(null)
     setContextMenu(null)
     setNodeToDelete(null)
@@ -274,7 +301,33 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder({ workflowId, canvas
     setCurrentCanvas((current) => ({ ...current, edges: [...(current?.edges || []), edge] }))
     setHasUnsavedChanges(true)
     setPendingConnection(null)
+    setSelectedEdgeId('')
     setSelectedNodeId(targetNode.id)
+  }
+
+  function selectEdge(edge, event) {
+    event.preventDefault()
+    event.stopPropagation()
+    setSelectedEdgeId(edge.id)
+    setSelectedNodeId('')
+    setPendingConnection(null)
+    setContextMenu(null)
+    setInspectorCollapsed(false)
+    setError('')
+  }
+
+  function disconnectSelectedEdge() {
+    if (readOnly || saving || !selectedEdgeId) return
+    if (currentCanvas?.workflow?.status !== 'draft') {
+      setError('This workflow is published. Only draft workflows can be modified, so this connection cannot be removed here.')
+      return
+    }
+    setCurrentCanvas((current) => ({
+      ...current,
+      edges: (current?.edges || []).filter((edge) => edge.id !== selectedEdgeId),
+    }))
+    setHasUnsavedChanges(true)
+    setSelectedEdgeId('')
   }
 
   async function saveChanges() {
@@ -396,6 +449,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder({ workflowId, canvas
     setCurrentCanvas(baselineCanvasRef.current)
     setHasUnsavedChanges(false)
     setSelectedNodeId('')
+    setSelectedEdgeId('')
     setPendingConnection(null)
     setError('')
     return true
@@ -511,6 +565,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder({ workflowId, canvas
       return
     }
     setSelectedNodeId('')
+    setSelectedEdgeId('')
     setPendingConnection(null)
   }
 
@@ -556,7 +611,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder({ workflowId, canvas
   function handleCanvasPointerDown(event) {
     if (
       event.button !== 0 ||
-      event.target.closest('.workflow-canvas-node, .workflow-node-context-menu, .workflow-float-panel, .workflow-zoom-controls, .workflow-canvas-empty-state')
+      event.target.closest('.workflow-canvas-node, .workflow-edge-hit-target, .workflow-node-context-menu, .workflow-float-panel, .workflow-zoom-controls, .workflow-canvas-empty-state')
     ) return
     panStartRef.current = { x: event.clientX, y: event.clientY, panX: pan.x, panY: pan.y }
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -615,6 +670,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder({ workflowId, canvas
       setPendingConnection(null)
       return
     }
+    setSelectedEdgeId('')
     setSelectedNodeId(node.id)
     setInspectorCollapsed(false)
     setPendingConnection({ nodeId: node.id, port: port.id })
@@ -627,6 +683,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder({ workflowId, canvas
       connectNodes(node, port.id)
       return
     }
+    setSelectedEdgeId('')
     setSelectedNodeId(node.id)
     setInspectorCollapsed(false)
   }
@@ -676,6 +733,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder({ workflowId, canvas
               data-node-id={node.id}
               onClick={(event) => {
                 event.stopPropagation()
+                setSelectedEdgeId('')
                 setSelectedNodeId(node.id)
                 setInspectorCollapsed(false)
               }}
@@ -743,7 +801,8 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder({ workflowId, canvas
           className="workflow-edge-layer"
           viewBox="0 0 100 100"
           preserveAspectRatio="none"
-          aria-hidden="true"
+          role="group"
+          aria-label="Workflow connections"
         >
           <defs>
             <marker
@@ -755,6 +814,16 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder({ workflowId, canvas
               orient="auto"
             >
               <path d="M0,0 L5,2.5 L0,5 Z" fill="#8494a3" />
+            </marker>
+            <marker
+              id="workflow-edge-arrow-selected"
+              markerWidth="5"
+              markerHeight="5"
+              refX="4"
+              refY="2.5"
+              orient="auto"
+            >
+              <path d="M0,0 L5,2.5 L0,5 Z" fill="#258bc7" />
             </marker>
           </defs>
           {edges.map((edge) => {
@@ -782,12 +851,39 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder({ workflowId, canvas
             const tx = ((targetPosition.x * zoom + pan.x) / bounds.width) * 100
             const ty = (((targetPosition.y + 58) * zoom + pan.y) / bounds.height) * 100
             const curve = Math.max(3, Math.abs(tx - sx) / 2)
+            const path = `M ${sx} ${sy} C ${sx + curve} ${sy}, ${tx - curve} ${ty}, ${tx} ${ty}`
+            const sourceName = source.name || sourceDefinition?.name || source.node_type
+            const targetName = target.name || target.node_type
+            const sourcePort = sourcePorts.find((port) => port.id === edge.source_port)
+            const targetDefinition = definitionsByIdentity.get(
+              `${target.node_type}:${target.node_type_version}`,
+            )
+            const targetPort = targetDefinition?.inputs?.find(
+              (port) => port.id === edge.target_port,
+            )
+            const edgeLabel = `Connect ${sourceName}, ${sourcePort?.label || edge.source_port} to ${targetName}, ${targetPort?.label || edge.target_port}`
+            const isSelected = selectedEdgeId === edge.id
             return (
-              <path
-                key={edge.id}
-                d={`M ${sx} ${sy} C ${sx + curve} ${sy}, ${tx - curve} ${ty}, ${tx} ${ty}`}
-                markerEnd="url(#workflow-edge-arrow)"
-              />
+              <g key={edge.id}>
+                <path
+                  className="workflow-edge-hit-target"
+                  d={path}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={edgeLabel}
+                  onClick={(event) => selectEdge(edge, event)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      selectEdge(edge, event)
+                    }
+                  }}
+                />
+                <path
+                  className={`workflow-edge-path ${isSelected ? 'is-selected' : ''}`}
+                  d={path}
+                  markerEnd={`url(#workflow-edge-arrow${isSelected ? '-selected' : ''})`}
+                />
+              </g>
             )
           })}
         </svg>
@@ -874,6 +970,76 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder({ workflowId, canvas
             onSave={updateNode}
             onDelete={requestDeleteNode}
           />
+        )}
+        {selectedEdge && (
+          <aside
+            className="workflow-float-panel workflow-edge-inspector"
+            aria-label="Connection properties"
+          >
+            <div className="workflow-inspector-heading">
+              <div>
+                <strong>Connection</strong>
+                <small>Edge properties</small>
+              </div>
+              <button
+                className="workflow-panel-close"
+                type="button"
+                aria-label="Close connection properties"
+                onClick={() => setSelectedEdgeId('')}
+              >
+                <Icon name="close" size={14} />
+              </button>
+            </div>
+            <div className="workflow-edge-properties">
+              <span className="workflow-edge-property-label">Direction</span>
+              <div className="workflow-edge-direction">
+                <div className="workflow-edge-endpoint">
+                  <small>From</small>
+                  <strong>
+                    {selectedEdgeSource?.name ||
+                      selectedEdgeSourceDefinition?.name ||
+                      selectedEdgeSource?.node_type ||
+                      'Source node'}
+                  </strong>
+                  <span>
+                    {selectedEdgeSourcePort?.label || selectedEdge.source_port}
+                  </span>
+                </div>
+                <span className="workflow-edge-direction-arrow" aria-hidden="true">
+                  →
+                </span>
+                <div className="workflow-edge-endpoint">
+                  <small>To</small>
+                  <strong>
+                    {selectedEdgeTarget?.name ||
+                      selectedEdgeTargetDefinition?.name ||
+                      selectedEdgeTarget?.node_type ||
+                      'Target node'}
+                  </strong>
+                  <span>
+                    {selectedEdgeTargetPort?.label || selectedEdge.target_port}
+                  </span>
+                </div>
+              </div>
+              <p>
+                {readOnly
+                  ? 'This connection is view-only.'
+                  : 'Disconnect removes this connection when you save the workflow.'}
+              </p>
+            </div>
+            {!readOnly && currentCanvas?.workflow?.status === 'draft' && (
+              <div className="workflow-edge-inspector-actions">
+                <button
+                  className="button button-danger"
+                  type="button"
+                  disabled={saving}
+                  onClick={disconnectSelectedEdge}
+                >
+                  Disconnect
+                </button>
+              </div>
+            )}
+          </aside>
         )}
         {selectedNode && inspectorCollapsed && (
           <button

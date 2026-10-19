@@ -4,8 +4,14 @@
 }
 
 .reference-sidebar {
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
   width: 200px;
   min-width: 186px;
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
   padding: 24px 11px 18px;
   background: #fff;
   border-right: 1px solid #e5eaf0;
@@ -282,7 +288,7 @@
 .reference-content {
   max-width: 1150px;
   width: 100%;
-  margin: 70px auto 0;
+  margin: clamp(16px, 4vh, 48px) auto 0;
   padding: 28px 34px;
 }
 
