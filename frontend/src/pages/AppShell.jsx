@@ -8,6 +8,7 @@ import React, {
 import { api } from '../api'
 import { useAuth } from '../auth/AuthContext'
 import { CreateModal } from '../components/CreateModal'
+import { LogoColorPicker, logoColorPresets } from '../components/LogoColorPicker'
 import { Icon } from '../components/Icon'
 import { WorkflowActions } from '../components/WorkflowActions'
 import {
@@ -19,17 +20,19 @@ import {
 import { WorkspaceCard } from '../components/WorkspaceCard'
 import { WorkspaceInvitationCode } from '../components/WorkspaceInvitationCode'
 import WorkspaceCredentials from '../components/WorkspaceCredentials'
-import WorkspaceMembersTab from './WorkspaceMembersTab'
-import WorkspaceWorkflowsTab from './WorkspaceWorkflowsTab'
+import WorkspaceMembersPage from './WorkspaceMembersPage'
+import WorkspaceWorkflowsPage from './WorkspaceWorkflowsPage'
 import ProfilePage from './ProfilePage'
 import {
   ActivityPage,
   HomeActivityDialog,
   NotificationsPage,
   WorkspaceDashboard,
-} from './WorkspaceViews'
+} from './WorkspacePages'
 import WorkflowBuilder from './WorkflowBuilder'
 import MyWorkspacesPage from './MyWorkspacesPage'
+import HelpCenterPage from './HelpCenterPage'
+import SettingsPage from './SettingsPage'
 import { useWorkspaceStats } from '../hooks/useWorkspaceStats'
 import { formatDate, humanizeKind } from '../utils/format'
 
@@ -51,7 +54,7 @@ function routeFromLocation() {
 
   if (parts[0] !== 'workspaces') {
     return {
-      page: ['settings', 'profile'].includes(parts[0]) ? parts[0] : 'home',
+      page: ['settings', 'profile', 'help', 'notifications'].includes(parts[0]) ? parts[0] : 'home',
     }
   }
   if (parts[1] === 'new') return { page: 'create' }
@@ -87,6 +90,8 @@ function routePath(
   if (page === 'create') return '/workspaces/new'
   if (page === 'settings') return '/settings'
   if (page === 'profile') return '/profile'
+  if (page === 'help') return '/help'
+  if (page === 'notifications') return '/notifications'
   if (page === 'workspace' && workspaceId) {
     return `/workspaces/${encodeURIComponent(workspaceId)}/${tab}`
   }
@@ -175,7 +180,10 @@ export default function AppShell({ session }) {
     description: '',
   })
   const [workspaceIcon, setWorkspaceIcon] = useState('layers')
-  const [workspaceColor, setWorkspaceColor] = useState('#3293d1')
+  const [workspaceBorderColor, setWorkspaceBorderColor] = useState(logoColorPresets[0].border)
+  const [workspaceBackgroundColor, setWorkspaceBackgroundColor] = useState(logoColorPresets[0].background)
+  const [workspaceSettingsBorderColor, setWorkspaceSettingsBorderColor] = useState(logoColorPresets[0].border)
+  const [workspaceSettingsBackgroundColor, setWorkspaceSettingsBackgroundColor] = useState(logoColorPresets[0].background)
   const [workflowModal, setWorkflowModal] = useState(false)
   const [editingWorkspace, setEditingWorkspace] = useState(null)
   const [deletingWorkspace, setDeletingWorkspace] = useState(null)
@@ -792,7 +800,11 @@ export default function AppShell({ session }) {
       localStorage.setItem('ai-workflow-workspace', created.id)
       localStorage.setItem(
         `ai-workflow-workspace-style:${created.id}`,
-        JSON.stringify({ icon: workspaceIcon, color: workspaceColor }),
+        JSON.stringify({
+          icon: workspaceIcon,
+          borderColor: workspaceBorderColor,
+          backgroundColor: workspaceBackgroundColor,
+        }),
       )
       setWorkspaceForm({ name: '', description: '' })
       navigate('workspace', 'dashboard', created.id)
@@ -803,7 +815,7 @@ export default function AppShell({ session }) {
     }
   }
 
-  async function createWorkflow(name, description) {
+  async function createWorkflow(name, description, logoColors = logoColorPresets[0]) {
     const created = await api(
       `/api/workspaces/${encodeURIComponent(workspaceId)}/workflows`,
       {
@@ -812,6 +824,10 @@ export default function AppShell({ session }) {
       },
     )
     setWorkflows((items) => [created, ...items])
+    localStorage.setItem(
+      `ai-workflow-workflow-style:${created.id}`,
+      JSON.stringify(logoColors),
+    )
     recordWorkspaceActivity(
       'workflow.created',
       `Created workflow "${created.name || name}"`,
@@ -1273,6 +1289,14 @@ export default function AppShell({ session }) {
       setWorkspaces((items) =>
         items.map((item) => (item.id === updated.id ? updated : item)),
       )
+      localStorage.setItem(
+        `ai-workflow-workspace-style:${updated.id}`,
+        JSON.stringify({
+          ...(JSON.parse(localStorage.getItem(`ai-workflow-workspace-style:${updated.id}`) || 'null') || {}),
+          borderColor: workspaceSettingsBorderColor,
+          backgroundColor: workspaceSettingsBackgroundColor,
+        }),
+      )
       recordWorkspaceActivity(
         'workspace.updated',
         `Updated workspace "${updated.name}"`,
@@ -1286,7 +1310,7 @@ export default function AppShell({ session }) {
     }
   }
 
-  async function renameWorkspace(item, name) {
+  async function renameWorkspace(item, changes) {
     setWorkspaceActionBusy(true)
     try {
       const updated = await api(
@@ -1294,8 +1318,8 @@ export default function AppShell({ session }) {
         {
           method: 'PUT',
           body: JSON.stringify({
-            name,
-            description: item.description || null,
+            name: changes.name,
+            description: changes.description || null,
           }),
         },
       )
@@ -1304,16 +1328,30 @@ export default function AppShell({ session }) {
           workspaceItem.id === updated.id ? updated : workspaceItem,
         ),
       )
+      const preferences = JSON.parse(
+        localStorage.getItem(`ai-workflow-workspace-style:${updated.id}`) || 'null',
+      ) || {}
+      localStorage.setItem(
+        `ai-workflow-workspace-style:${updated.id}`,
+        JSON.stringify({
+          ...preferences,
+          borderColor: changes.borderColor,
+          backgroundColor: changes.backgroundColor,
+        }),
+      )
       recordWorkspaceActivity(
         'workspace.updated',
-        `Renamed workspace to "${updated.name}"`,
+        `Updated workspace "${updated.name}"`,
         updated.id,
       )
       if (workspaceId === item.id) {
-        setWorkspaceForm((form) => ({ ...form, name: updated.name }))
+        setWorkspaceForm({
+          name: updated.name,
+          description: updated.description || '',
+        })
       }
       setEditingWorkspace(null)
-      setNotice('Workspace name updated.')
+      setNotice('Workspace updated.')
     } finally {
       setWorkspaceActionBusy(false)
     }
@@ -1565,6 +1603,14 @@ export default function AppShell({ session }) {
             <span className="nav-count">{workspaces.length}</span>
           </button>
           <button
+            className={`nav-item ${page === 'notifications' ? 'active' : ''}`}
+            onClick={() => setPage('notifications')}
+          >
+            <Icon name="bell" />
+            <span className="nav-item-label">Notifications</span>
+            {unreadCount > 0 && <span className="nav-count">{unreadCount}</span>}
+          </button>
+          <button
             className={`nav-item ${page === 'settings' ? 'active' : ''}`}
             onClick={() => setPage('settings')}
           >
@@ -1574,8 +1620,8 @@ export default function AppShell({ session }) {
         </nav>
         <div className="sidebar-bottom reference-side-bottom">
           <button
-            className="support-link"
-            onClick={() => setNotice('Help and support is coming soon.')}
+            className={`support-link ${page === 'help' ? 'active' : ''}`}
+            onClick={() => setPage('help')}
           >
             <Icon name="help" size={20} />
             <span className="support-label">Help &amp; Support</span>
@@ -1843,7 +1889,11 @@ export default function AppShell({ session }) {
               <div className="create-title">
                 <span
                   className="workspace-card-icon"
-                  style={{ borderColor: workspaceColor, color: workspaceColor }}
+                  style={{
+                    borderColor: workspaceBorderColor,
+                    backgroundColor: workspaceBackgroundColor,
+                    color: workspaceBorderColor,
+                  }}
                 >
                   <Icon name={workspaceIcon} size={26} />
                 </span>
@@ -1910,29 +1960,15 @@ export default function AppShell({ session }) {
                       ),
                     )}
                   </div>
-                  <strong>Theme Color</strong>
-                  <div className="color-options">
-                    {[
-                      ['#3293d1', 'Blue'],
-                      ['#12b981', 'Green'],
-                      ['#ff6868', 'Coral'],
-                      ['#f39b45', 'Orange'],
-                      ['#c975df', 'Purple'],
-                      ['#51bec6', 'Teal'],
-                    ].map(([color, label]) => (
-                      <button
-                        type="button"
-                        key={color}
-                        title={label}
-                        aria-label={`${label} theme`}
-                        className={workspaceColor === color ? 'chosen' : ''}
-                        style={{ background: color }}
-                        onClick={() => setWorkspaceColor(color)}
-                      />
-                    ))}
-                  </div>
+                  <LogoColorPicker
+                    borderColor={workspaceBorderColor}
+                    backgroundColor={workspaceBackgroundColor}
+                    onBorderColorChange={setWorkspaceBorderColor}
+                    onBackgroundColorChange={setWorkspaceBackgroundColor}
+                    icon={workspaceIcon}
+                  />
                   <small>
-                    Icon and color preferences are saved in this browser.
+                    Logo icon, border, and background colors are saved in this browser.
                   </small>
                 </div>
                 <div className="create-actions">
@@ -1996,11 +2032,21 @@ export default function AppShell({ session }) {
                     onClick={() => {
                       setTab(value)
                       setError('')
-                      if (value === 'settings')
+                      if (value === 'settings') {
                         setWorkspaceForm({
                           name: workspace.name,
                           description: workspace.description || '',
                         })
+                        const preferences = JSON.parse(
+                          localStorage.getItem(`ai-workflow-workspace-style:${workspace.id}`) || 'null',
+                        ) || {}
+                        setWorkspaceSettingsBorderColor(
+                          preferences.borderColor || preferences.color || logoColorPresets[0].border,
+                        )
+                        setWorkspaceSettingsBackgroundColor(
+                          preferences.backgroundColor || logoColorPresets[0].background,
+                        )
+                      }
                     }}
                   >
                     {value[0].toUpperCase() + value.slice(1)}
@@ -2024,7 +2070,7 @@ export default function AppShell({ session }) {
                 />
               )}
               {tab === 'workflows' && (
-                <WorkspaceWorkflowsTab
+                <WorkspaceWorkflowsPage
                   workflows={workflows}
                   folders={workflowOrganization.folders}
                   assignments={workflowOrganization.assignments}
@@ -2074,6 +2120,7 @@ export default function AppShell({ session }) {
                     (item) => item.workspace_id === workspace.id,
                   )}
                   workflows={workflows}
+                  workspaces={[workspace]}
                   reload={loadNotifications}
                   onReadAll={markAllRead}
                 />
@@ -2099,7 +2146,7 @@ export default function AppShell({ session }) {
                 />
               )}
               {tab === 'members' && (
-                <WorkspaceMembersTab
+                <WorkspaceMembersPage
                   roles={workspaceRoles}
                   permissions={workspaceMembership?.permissions || []}
                   canManageRoles={Boolean(
@@ -2171,6 +2218,13 @@ export default function AppShell({ session }) {
                             }
                           />
                         </label>
+                        <LogoColorPicker
+                          borderColor={workspaceSettingsBorderColor}
+                          backgroundColor={workspaceSettingsBackgroundColor}
+                          onBorderColorChange={setWorkspaceSettingsBorderColor}
+                          onBackgroundColorChange={setWorkspaceSettingsBackgroundColor}
+                          icon={workspacePrefs.icon || 'layers'}
+                        />
                         <button
                           className="button button-primary"
                           disabled={busy}
@@ -2368,25 +2422,17 @@ export default function AppShell({ session }) {
           )}
 
           {page === 'settings' && (
-            <section className="reference-section">
-              <h1>Settings</h1>
-              <article className="reference-card account-settings">
-                <h2>Account</h2>
-                <p>{user.name}</p>
-                <small>{user.email}</small>
-                <button
-                  className="button button-outline"
-                  type="button"
-                  onClick={() => {
-                    if (window.confirm('Are you sure you want to sign out?')) {
-                      signOut()
-                    }
-                  }}
-                >
-                  Sign out
-                </button>
-              </article>
-            </section>
+            <SettingsPage onOpenProfile={() => setPage('profile')} />
+          )}
+
+          {page === 'notifications' && (
+            <NotificationsPage
+              notifications={notifications}
+              workspaces={workspaces}
+              showHeader
+              reload={loadNotifications}
+              onReadAll={markAllRead}
+            />
           )}
 
           {page === 'profile' && (
@@ -2402,6 +2448,8 @@ export default function AppShell({ session }) {
               onSignOut={signOut}
             />
           )}
+
+          {page === 'help' && <HelpCenterPage />}
         </div>
       </main>
       {workflowModal && (

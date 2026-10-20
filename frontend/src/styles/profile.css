@@ -4,11 +4,6 @@
   padding-bottom: 36px;
 }
 
-.profile-page-heading {
-  width: 100%;
-  margin-bottom: 4px;
-}
-
 .profile-card-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

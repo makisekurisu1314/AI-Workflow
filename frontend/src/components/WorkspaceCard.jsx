@@ -18,6 +18,7 @@ export function WorkspaceCard({
         `ai-workflow-workspace-style:${workspace.id}`,
       ) || 'null',
     ) || {}
+  const borderColor = preferences.borderColor || preferences.color
 
   useEffect(() => {
     if (!menuOpen) return undefined
@@ -48,10 +49,11 @@ export function WorkspaceCard({
       <span
         className="workspace-card-icon"
         style={
-          preferences.color
+          borderColor || preferences.backgroundColor
             ? {
-                borderColor: preferences.color,
-                color: preferences.color,
+                borderColor: borderColor || undefined,
+                color: borderColor || undefined,
+                backgroundColor: preferences.backgroundColor || undefined,
               }
             : undefined
         }
@@ -83,7 +85,7 @@ export function WorkspaceCard({
                 onEdit(workspace)
               }}
             >
-              <Icon name="edit" size={15} /> Edit name
+              <Icon name="edit" size={15} /> Edit
             </button>
             <button
               className="workspace-overview-delete"

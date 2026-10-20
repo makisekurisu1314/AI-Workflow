@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { Icon } from './Icon'
+import { LogoColorPicker, logoColorPresets } from './LogoColorPicker'
 
 function Modal({ title, children, onClose }) {
   useEffect(() => {
@@ -43,13 +44,15 @@ export function CreateModal({ kind, onClose, onCreate }) {
   const [description, setDescription] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [borderColor, setBorderColor] = useState(logoColorPresets[0].border)
+  const [backgroundColor, setBackgroundColor] = useState(logoColorPresets[0].background)
   const isWorkspace = kind === 'workspace'
   async function submit(event) {
     event.preventDefault()
     setBusy(true)
     setError('')
     try {
-      await onCreate(name.trim(), description.trim())
+      await onCreate(name.trim(), description.trim(), { borderColor, backgroundColor })
       onClose()
     } catch (err) {
       setError(err.message)
@@ -91,6 +94,13 @@ export function CreateModal({ kind, onClose, onCreate }) {
             placeholder="What is this for?"
           />
         </label>
+        <LogoColorPicker
+          borderColor={borderColor}
+          backgroundColor={backgroundColor}
+          onBorderColorChange={setBorderColor}
+          onBackgroundColorChange={setBackgroundColor}
+          icon={isWorkspace ? 'layers' : 'spark'}
+        />
         {error && (
           <div className="form-alert" role="alert">
             {error}

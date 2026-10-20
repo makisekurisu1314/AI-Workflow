@@ -82,7 +82,7 @@ export default function ProfilePage({
   return (
     <section className="reference-section profile-page">
       <PageHeader
-        className="profile-page-heading"
+        className="app-page-header"
         eyebrow="YOUR ACCOUNT"
         title="Profile"
         description="Manage your personal account information and security."

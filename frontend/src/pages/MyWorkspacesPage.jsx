@@ -5,7 +5,7 @@ import { WorkspaceCard } from '../components/WorkspaceCard'
 import { JoinWorkspaceModal } from '../components/JoinWorkspaceModal'
 import { PageHeader } from '../components/PageHeader'
 
-const PAGE_SIZE = 6
+const PAGE_SIZE = 9
 
 export default function MyWorkspacesPage({
   workspaces,
@@ -49,38 +49,42 @@ export default function MyWorkspacesPage({
   return (
     <section className="my-workspaces-page">
       <PageHeader
-          eyebrow="YOUR TEAM SPACES"
-          title="My workspaces"
-          description="Keep your teams, workflows, and activity organized in one place."
-      >
-        <div className="my-workspaces-actions">
-          <label className="my-workspaces-search">
-            <Icon name="search" />
-            <input
-              type="search"
-              value={query}
-              onChange={(event) => updateQuery(event.target.value)}
-              placeholder="Search by name"
-              aria-label="Search workspaces by name"
-            />
-          </label>
-          <div className="my-workspaces-action-buttons">
-            <button
-              className="button button-outline"
-              type="button"
-              onClick={() => setJoinDialogOpen(true)}
-            >
-              Join with code
-            </button>
-            <button className="button button-primary" onClick={onCreate}>
-              <Icon name="plus" /> Create Workspace
-            </button>
-          </div>
+        className="app-page-header"
+        eyebrow="YOUR TEAM SPACES"
+        title="My workspaces"
+        description="Keep your teams, workflows, and activity organized in one place."
+      />
+
+      <div className="my-workspaces-actions">
+        <label className="my-workspaces-search">
+          <Icon name="search" />
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => updateQuery(event.target.value)}
+            placeholder="Search by name"
+            aria-label="Search workspaces by name"
+          />
+        </label>
+        <div className="my-workspaces-action-buttons">
+          <button
+            className="button button-outline"
+            type="button"
+            onClick={() => setJoinDialogOpen(true)}
+          >
+            Join with code
+          </button>
+          <button className="button button-primary" onClick={onCreate}>
+            <Icon name="plus" /> Create Workspace
+          </button>
         </div>
-      </PageHeader>
+      </div>
 
       {invitations.length > 0 && (
-        <section className="workspace-invitations" aria-labelledby="workspace-invitations-title">
+        <section
+          className="workspace-invitations"
+          aria-labelledby="workspace-invitations-title"
+        >
           <div className="workspace-invitations-heading">
             <h2 id="workspace-invitations-title">Invitations</h2>
             <span>{invitations.length} pending</span>
@@ -89,14 +93,18 @@ export default function MyWorkspacesPage({
             {invitations.map((invitation) => {
               const busy = respondingInvitationId === invitation.id
               return (
-                <article className="workspace-invitation-card" key={invitation.id}>
+                <article
+                  className="workspace-invitation-card"
+                  key={invitation.id}
+                >
                   <span className="workspace-invitation-icon">
                     <Icon name="layers" size={20} />
                   </span>
                   <div className="workspace-invitation-copy">
                     <strong>{invitation.workspace_name}</strong>
                     <small>
-                      Invited by {invitation.invited_by_name || 'a workspace owner'}
+                      Invited by{' '}
+                      {invitation.invited_by_name || 'a workspace owner'}
                       {invitation.role_id ? ` · ${invitation.role_id}` : ''}
                     </small>
                   </div>
@@ -105,7 +113,9 @@ export default function MyWorkspacesPage({
                       className="button button-outline"
                       type="button"
                       disabled={Boolean(respondingInvitationId)}
-                      onClick={() => onRespondToInvitation(invitation, 'decline')}
+                      onClick={() =>
+                        onRespondToInvitation(invitation, 'decline')
+                      }
                     >
                       {busy ? 'Please wait…' : 'Decline'}
                     </button>
@@ -113,7 +123,9 @@ export default function MyWorkspacesPage({
                       className="button button-primary"
                       type="button"
                       disabled={Boolean(respondingInvitationId)}
-                      onClick={() => onRespondToInvitation(invitation, 'accept')}
+                      onClick={() =>
+                        onRespondToInvitation(invitation, 'accept')
+                      }
                     >
                       {busy ? 'Please wait…' : 'Accept'}
                     </button>

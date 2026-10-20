@@ -3,7 +3,7 @@ import { Icon } from '../components/Icon'
 import { Pagination } from '../components/Pagination'
 import WorkspaceRoleManager from '../components/WorkspaceRoleManager'
 
-export default function WorkspaceMembersTab({
+export default function WorkspaceMembersPage({
   roles,
   permissions,
   canManageRoles,

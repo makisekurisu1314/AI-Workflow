@@ -23,6 +23,7 @@
   display: grid;
   gap: 11px;
   padding: 20px;
+  align-self: start;
 }
 
 .invitation-code-heading {

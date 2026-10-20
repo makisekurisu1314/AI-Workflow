@@ -3,6 +3,7 @@ import { api } from '../api'
 import { Icon } from '../components/Icon'
 import { DialogShell } from '../components/DialogShell'
 import { Pagination } from '../components/Pagination'
+import { PageHeader } from '../components/PageHeader'
 import { formatDate, formatTime, humanizeKind } from '../utils/format'
 
 export function HomeActivityDialog({
@@ -13,9 +14,10 @@ export function HomeActivityDialog({
   onClose,
 }) {
   const [workspaceFilter, setWorkspaceFilter] = useState('all')
-  const visibleItems = workspaceFilter === 'all'
-    ? items
-    : items.filter((item) => item.workspace_id === workspaceFilter)
+  const visibleItems =
+    workspaceFilter === 'all'
+      ? items
+      : items.filter((item) => item.workspace_id === workspaceFilter)
 
   return (
     <DialogShell
@@ -41,7 +43,8 @@ export function HomeActivityDialog({
             </select>
           </label>
           <span className="home-activity-count">
-            {visibleItems.length} {visibleItems.length === 1 ? 'activity' : 'activities'}
+            {visibleItems.length}{' '}
+            {visibleItems.length === 1 ? 'activity' : 'activities'}
           </span>
         </div>
         {partialError && (
@@ -51,26 +54,42 @@ export function HomeActivityDialog({
         )}
         <div className="home-activity-list">
           {visibleItems.map((item) => {
-            const detail = item.operation || [
-              item.resource_type?.replaceAll('_', ' '),
-              item.resource_id,
-            ].filter(Boolean).join(' · ')
+            const detail =
+              item.operation ||
+              [item.resource_type?.replaceAll('_', ' '), item.resource_id]
+                .filter(Boolean)
+                .join(' · ')
             return (
-              <article className="home-activity-row" key={`${item.workspace_id}:${item.id}`}>
+              <article
+                className="home-activity-row"
+                key={`${item.workspace_id}:${item.id}`}
+              >
                 <span className="activity-icon">
-                  <Icon name={item.kind.toLowerCase().includes('execution') ? 'clock' : 'spark'} />
+                  <Icon
+                    name={
+                      item.kind.toLowerCase().includes('execution')
+                        ? 'clock'
+                        : 'spark'
+                    }
+                  />
                 </span>
                 <div className="home-activity-row-main">
                   <div className="home-activity-title-line">
-                    <strong>{humanizeKind(item.kind.replaceAll('.', '_'))}</strong>
-                    <span className={`home-activity-outcome is-${item.outcome || 'success'}`}>
+                    <strong>
+                      {humanizeKind(item.kind.replaceAll('.', '_'))}
+                    </strong>
+                    <span
+                      className={`home-activity-outcome is-${item.outcome || 'success'}`}
+                    >
                       {item.outcome || 'success'}
                     </span>
                   </div>
                   <p>{detail || 'Workspace activity'}</p>
                   <small>
-                    {item.actor_name || 'Unknown'} · {item.workspace_name || 'Workspace'} ·{' '}
-                    {formatDate(item.created_at)} at {formatTime(item.created_at)}
+                    {item.actor_name || 'Unknown'} ·{' '}
+                    {item.workspace_name || 'Workspace'} ·{' '}
+                    {formatDate(item.created_at)} at{' '}
+                    {formatTime(item.created_at)}
                   </small>
                 </div>
               </article>
@@ -78,7 +97,9 @@ export function HomeActivityDialog({
           })}
           {!visibleItems.length && (
             <div className="reference-empty">
-              {loading ? 'Loading workspace activity…' : 'No activity found for this workspace.'}
+              {loading
+                ? 'Loading workspace activity…'
+                : 'No activity found for this workspace.'}
             </div>
           )}
         </div>
@@ -391,10 +412,13 @@ function ExecutionTrendChart({ points }) {
 export function NotificationsPage({
   notifications,
   workflows = [],
+  workspaces = [],
+  showHeader = false,
   reload,
   onReadAll,
 }) {
   const [filter, setFilter] = useState('all')
+  const [page, setPage] = useState(1)
   const [selectedNotification, setSelectedNotification] = useState(null)
   const [selectedWorkflowName, setSelectedWorkflowName] = useState('')
   const [workflowNameLoading, setWorkflowNameLoading] = useState(false)
@@ -405,6 +429,15 @@ export function NotificationsPage({
         ? !item.read_at
         : item.kind.toLowerCase().includes(filter)),
   )
+  const pageSize = 5
+  const pageCount = Math.max(1, Math.ceil(items.length / pageSize))
+  const visibleItems = items.slice((page - 1) * pageSize, page * pageSize)
+  useEffect(() => {
+    setPage(1)
+  }, [filter])
+  useEffect(() => {
+    setPage((current) => Math.min(current, pageCount))
+  }, [pageCount])
   async function markRead(id) {
     await api(`/api/notifications/${encodeURIComponent(id)}/read`, {
       method: 'PUT',
@@ -449,6 +482,14 @@ export function NotificationsPage({
   }
   return (
     <section className="reference-section">
+      {showHeader && (
+        <PageHeader
+          className="app-page-header"
+          eyebrow="YOUR INBOX"
+          title="Notifications"
+          description="Updates for you across all your workspaces."
+        />
+      )}
       <div className="notifications-toolbar">
         <div className="filter-tabs">
           {['all', 'unread', 'task', 'execution'].map((item) => (
@@ -466,7 +507,7 @@ export function NotificationsPage({
         </button>
       </div>
       <div className="notification-list">
-        {items.map((item) => (
+        {visibleItems.map((item) => (
           <article
             className={`notification-row ${item.read_at ? '' : 'unread'}`}
             key={item.id}
@@ -496,6 +537,13 @@ export function NotificationsPage({
               <p>
                 {item.resource_type.replaceAll('_', ' ')} · {item.resource_id}
               </p>
+              {showHeader && (
+                <small className="notification-workspace-name">
+                  {workspaces.find(
+                    (workspace) => workspace.id === item.workspace_id,
+                  )?.name || 'Workspace'}
+                </small>
+              )}
               <small className="notification-timestamp">
                 {formatDate(item.created_at)} · {formatTime(item.created_at)}
               </small>
@@ -509,6 +557,16 @@ export function NotificationsPage({
           </div>
         )}
       </div>
+      {items.length > pageSize && (
+        <Pagination
+          page={page}
+          pageCount={pageCount}
+          onPageChange={setPage}
+          ariaLabel="Notification pages"
+          className="notification-pagination"
+          caption={`Showing ${(page - 1) * pageSize + 1} to ${Math.min(page * pageSize, items.length)} of ${items.length} notifications`}
+        />
+      )}
       {selectedNotification && (
         <DialogShell
           title={humanizeKind(selectedNotification.kind)}
@@ -538,6 +596,15 @@ export function NotificationsPage({
                 <dt>Resource ID</dt>
                 <dd>
                   <code>{selectedNotification.resource_id}</code>
+                </dd>
+              </div>
+              <div>
+                <dt>Workspace</dt>
+                <dd>
+                  {workspaces.find(
+                    (workspace) =>
+                      workspace.id === selectedNotification.workspace_id,
+                  )?.name || 'Unavailable'}
                 </dd>
               </div>
               <div>
@@ -574,7 +641,7 @@ export function ActivityPage({
   currentUser = {},
 }) {
   const [page, setPage] = useState(1)
-  const pageSize = 10
+  const pageSize = 9
   const entries = [
     ...notifications.map((item) => ({
       ...item,

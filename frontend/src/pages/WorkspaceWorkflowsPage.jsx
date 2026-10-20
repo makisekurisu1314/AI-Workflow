@@ -4,7 +4,7 @@ import { Pagination } from '../components/Pagination'
 import { WorkflowActions } from '../components/WorkflowActions'
 import { humanizeKind } from '../utils/format'
 
-export default function WorkspaceWorkflowsTab({
+export default function WorkspaceWorkflowsPage({
   workflows,
   folders,
   assignments,
@@ -64,10 +64,17 @@ export default function WorkspaceWorkflowsTab({
       {matchedWorkflows.length ? (
         <>
           <div className="workflow-card-grid" ref={workflowGridRef}>
-            {visibleWorkflows.map((item, index) => (
+            {visibleWorkflows.map((item, index) => {
+              let logoColors = {}
+              try {
+                logoColors = JSON.parse(localStorage.getItem(`ai-workflow-workflow-style:${item.id}`) || '{}')
+              } catch {
+                logoColors = {}
+              }
+              return (
               <article className="reference-workflow-card" key={item.id}>
                 <button className="workflow-card-open" type="button" onClick={() => onOpenWorkflow(item)}>
-                  <span className={`workflow-glyph glyph-${index % 4}`}><Icon name="spark" /></span>
+                  <span className={`workflow-glyph glyph-${index % 4}`} style={{ borderColor: logoColors.borderColor, backgroundColor: logoColors.backgroundColor, color: logoColors.borderColor }}><Icon name="spark" /></span>
                   <strong>{item.name}</strong>
                   <small>{item.description || `${item.published_version ? 'Published' : 'Draft'} · revision ${item.revision}`}</small>
                   <span className={`status-badge ${triggerStatuses[item.id] === true ? 'status-live' : 'status-draft'}`}>
@@ -89,7 +96,8 @@ export default function WorkspaceWorkflowsTab({
                   activity={notifications.filter((entry) => entry.resource_id === item.id).map((entry) => ({ id: entry.id, title: humanizeKind(entry.kind), detail: entry.resource_type, created_at: entry.created_at }))}
                 />
               </article>
-            ))}
+              )
+            })}
           </div>
           <div className="workflow-pagination-wrap">
             <Pagination page={page} pageCount={pageCount} onPageChange={onPageChange} ariaLabel="Workflow pages" caption={`Showing ${(page - 1) * pageSize + 1} to ${Math.min(page * pageSize, matchedWorkflows.length)} of ${matchedWorkflows.length} workflows`} />

@@ -1,23 +1,39 @@
 import React, { useState } from 'react'
 import { Icon } from './Icon'
 import { DialogShell } from './DialogShell'
+import { LogoColorPicker, logoColorPresets } from './LogoColorPicker'
 
 export function WorkspaceRenameDialog({ workspace, busy, onClose, onSave }) {
   const [name, setName] = useState(workspace.name)
+  const [description, setDescription] = useState(workspace.description || '')
+  const preferences = JSON.parse(
+    localStorage.getItem(`ai-workflow-workspace-style:${workspace.id}`) || 'null',
+  ) || {}
+  const [borderColor, setBorderColor] = useState(
+    preferences.borderColor || preferences.color || logoColorPresets[0].border,
+  )
+  const [backgroundColor, setBackgroundColor] = useState(
+    preferences.backgroundColor || logoColorPresets[0].background,
+  )
   const [error, setError] = useState('')
 
   async function submit(event) {
     event.preventDefault()
     setError('')
     try {
-      await onSave(workspace, name.trim())
+      await onSave(workspace, {
+        name: name.trim(),
+        description: description.trim(),
+        borderColor,
+        backgroundColor,
+      })
     } catch (err) {
       setError(err.message)
     }
   }
 
   return (
-    <DialogShell title="Edit workspace name" onClose={onClose}>
+    <DialogShell title="Edit workspace" onClose={onClose}>
       <form className="modal-form workspace-action-form" onSubmit={submit}>
         <label>
           Workspace name
@@ -29,6 +45,21 @@ export function WorkspaceRenameDialog({ workspace, busy, onClose, onSave }) {
             onChange={(event) => setName(event.target.value)}
           />
         </label>
+        <label>
+          Description
+          <textarea
+            rows={3}
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+        </label>
+        <LogoColorPicker
+          borderColor={borderColor}
+          backgroundColor={backgroundColor}
+          onBorderColorChange={setBorderColor}
+          onBackgroundColorChange={setBackgroundColor}
+          icon={preferences.icon || 'layers'}
+        />
         {error && (
           <div className="form-alert" role="alert">
             {error}
@@ -44,7 +75,7 @@ export function WorkspaceRenameDialog({ workspace, busy, onClose, onSave }) {
             Cancel
           </button>
           <button className="button button-primary" disabled={busy}>
-            {busy ? 'Saving…' : 'Save name'}
+            {busy ? 'Saving…' : 'Save changes'}
           </button>
         </div>
       </form>
