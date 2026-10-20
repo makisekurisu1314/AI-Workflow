@@ -45,6 +45,7 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
   const [savingAi, setSavingAi] = useState(false)
   const [deletingId, setDeletingId] = useState('')
   const [credentialToDelete, setCredentialToDelete] = useState(null)
+  const [aiConnectionToDisable, setAiConnectionToDisable] = useState(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
@@ -196,8 +197,8 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
     }
   }
 
-  async function deleteAiConnection(item) {
-    if (!window.confirm(`Disable the AI connection "${item.name}"?`)) return
+  async function disableAiConnection(item) {
+    if (!item) return
     setSavingAi(true)
     setError('')
     setNotice('')
@@ -222,6 +223,7 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
       setError(err.message)
     } finally {
       setSavingAi(false)
+      setAiConnectionToDisable(null)
     }
   }
 
@@ -436,7 +438,7 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
                         className="button button-subtle credential-delete-button"
                         type="button"
                         disabled={savingAi}
-                        onClick={() => deleteAiConnection(item)}
+                        onClick={() => setAiConnectionToDisable(item)}
                       >
                         Disable
                       </button>
@@ -501,6 +503,39 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
                 disabled={Boolean(deletingId)}
               >
                 {deletingId ? 'Deleting...' : 'Delete connection'}
+              </button>
+            </div>
+          </div>
+        </DialogShell>
+      )}
+      {aiConnectionToDisable && (
+        <DialogShell
+          title="Disable AI connection?"
+          dialogClassName="workspace-action-dialog credentials-delete-dialog"
+          onClose={() => !savingAi && setAiConnectionToDisable(null)}
+        >
+          <div className="dialog-content">
+            <p>
+              Are you sure you want to disable{' '}
+              <strong>{aiConnectionToDisable.name}</strong>? AI workflow nodes
+              using this connection will no longer be able to use it.
+            </p>
+            <div className="dialog-actions">
+              <button
+                type="button"
+                className="button button-subtle"
+                onClick={() => setAiConnectionToDisable(null)}
+                disabled={savingAi}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="button button-danger"
+                onClick={() => disableAiConnection(aiConnectionToDisable)}
+                disabled={savingAi}
+              >
+                {savingAi ? 'Disabling...' : 'Disable connection'}
               </button>
             </div>
           </div>

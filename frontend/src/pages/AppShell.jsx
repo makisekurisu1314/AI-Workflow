@@ -24,6 +24,7 @@ import WorkspaceWorkflowsTab from './WorkspaceWorkflowsTab'
 import ProfilePage from './ProfilePage'
 import {
   ActivityPage,
+  HomeActivityDialog,
   NotificationsPage,
   WorkspaceDashboard,
 } from './WorkspaceViews'
@@ -138,6 +139,10 @@ export default function AppShell({ session }) {
   const [createFolderOpen, setCreateFolderOpen] = useState(false)
   const [newFolderName, setNewFolderName] = useState('')
   const [notifications, setNotifications] = useState([])
+  const [homeActivity, setHomeActivity] = useState([])
+  const [homeActivityLoading, setHomeActivityLoading] = useState(false)
+  const [homeActivityError, setHomeActivityError] = useState(false)
+  const [homeActivityOpen, setHomeActivityOpen] = useState(false)
   const [workspaceActivity, setWorkspaceActivity] = useState([])
   const [workspaceAuditActivity, setWorkspaceAuditActivity] = useState([])
   const [members, setMembers] = useState([])
@@ -606,6 +611,45 @@ export default function AppShell({ session }) {
   useEffect(() => {
     loadNotifications().catch((err) => setError(err.message))
   }, [])
+  useEffect(() => {
+    if (page !== 'home') return undefined
+    if (!workspaces.length) {
+      setHomeActivity([])
+      setHomeActivityLoading(false)
+      setHomeActivityError(false)
+      return undefined
+    }
+
+    let active = true
+    setHomeActivityLoading(true)
+    setHomeActivityError(false)
+    Promise.allSettled(
+      workspaces.map(async (item) => {
+        const events = await api(
+          `/api/workspaces/${encodeURIComponent(item.id)}/activity?limit=100`,
+        )
+        return (events || []).map((event) => ({
+          ...event,
+          workspace_id: item.id,
+          workspace_name: item.name,
+        }))
+      }),
+    ).then((results) => {
+      if (!active) return
+      setHomeActivity(
+        results
+          .filter((result) => result.status === 'fulfilled')
+          .flatMap((result) => result.value)
+          .sort((left, right) => new Date(right.created_at) - new Date(left.created_at)),
+      )
+      setHomeActivityError(results.some((result) => result.status === 'rejected'))
+      setHomeActivityLoading(false)
+    })
+
+    return () => {
+      active = false
+    }
+  }, [page, workspaces])
   useEffect(() => {
     if (!error && !notice) return undefined
     const timeout = window.setTimeout(() => {
@@ -1717,34 +1761,31 @@ export default function AppShell({ session }) {
                       <h2>Recent activity</h2>
                       <button
                         className="text-button"
-                        onClick={() => {
-                          if (workspace) {
-                            setPage('workspace')
-                            setTab('activity')
-                          } else setPage('workspaces')
-                        }}
+                        onClick={() => setHomeActivityOpen(true)}
                       >
-                        View all
+                        Show all
                       </button>
                     </div>
-                    {notifications.slice(0, 4).map((item) => (
+                    {homeActivity.slice(0, 4).map((item) => (
                       <div className="activity-item" key={item.id}>
                         <span className="activity-icon">
                           <Icon name="clock" />
                         </span>
                         <div>
-                          <strong>{humanizeKind(item.kind)}</strong>
+                          <strong>{humanizeKind(item.kind.replaceAll('.', '_'))}</strong>
                           <small>
-                            {workspaces.find((w) => w.id === item.workspace_id)
-                              ?.name || 'Workspace'}{' '}
-                             &middot; {formatDate(item.created_at)}
+                            {item.workspace_name} · {formatDate(item.created_at)}
                           </small>
                         </div>
                       </div>
                     ))}
-                    {!notifications.length && (
+                    {!homeActivity.length && (
                       <p className="muted">
-                        Activity will appear here as your team works.
+                        {homeActivityLoading
+                          ? 'Loading activity…'
+                          : homeActivityError
+                            ? 'Some workspace activity could not be loaded.'
+                            : 'Activity will appear here as your teams work.'}
                       </p>
                     )}
                   </article>
@@ -1763,6 +1804,15 @@ export default function AppShell({ session }) {
                     </button>
                   </article>
                 </section>
+              )}
+              {page === 'home' && homeActivityOpen && (
+                <HomeActivityDialog
+                  items={homeActivity}
+                  workspaces={workspaces}
+                  loading={homeActivityLoading}
+                  partialError={homeActivityError}
+                  onClose={() => setHomeActivityOpen(false)}
+                />
               )}
             </>
           )}
