@@ -111,6 +111,7 @@ impl AiService {
             },
             AiRequest {
                 connection: input.connection_id,
+                use_platform_default: false,
                 model: None,
                 schema,
                 instruction: "Follow the requested format exactly.".into(),

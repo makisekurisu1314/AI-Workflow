@@ -189,7 +189,9 @@
 
 .workflow-history-item-clickable {
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
 }
 
 .workflow-history-item-clickable:hover,
@@ -558,7 +560,9 @@
   border-right-color: var(--node-outline);
   border-bottom-color: var(--node-outline);
   border-left-color: var(--node-outline);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--node-accent) 18%, transparent), 0 10px 26px #213c5025;
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--node-accent) 18%, transparent),
+    0 10px 26px #213c5025;
 }
 
 .workflow-canvas-node strong {
@@ -769,6 +773,56 @@
   color: #637386;
   background: transparent;
   cursor: pointer;
+}
+
+.workflow-node-guide-button {
+  width: 27px;
+  height: 27px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  color: #637386;
+  background: transparent;
+  cursor: pointer;
+}
+
+.workflow-node-guide-button:hover {
+  color: #248bc7;
+  background: #edf7fc;
+}
+
+.workflow-node-guide-dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(88vh, 720px);
+  overflow: auto;
+}
+
+.workflow-node-guide {
+  display: grid;
+  gap: 17px;
+  padding: 18px 21px 21px;
+  color: #536276;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.workflow-node-guide h3 {
+  margin: 0 0 5px;
+  color: #33445a;
+  font-size: 13px;
+}
+
+.workflow-node-guide p,
+.workflow-node-guide ul {
+  margin: 0;
+}
+
+.workflow-node-guide ul {
+  display: grid;
+  gap: 5px;
+  padding-left: 20px;
 }
 
 .workflow-node-library .workflow-panel-toggle > .app-icon {

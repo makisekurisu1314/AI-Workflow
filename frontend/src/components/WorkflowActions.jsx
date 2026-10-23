@@ -16,6 +16,7 @@ export function WorkflowActions({
   folderId = '',
   activity = [],
   onOpenWorkflowVersion,
+  onAnalytics,
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [dialog, setDialog] = useState('')
@@ -225,6 +226,7 @@ export function WorkflowActions({
           <button type="button" role="menuitem" onClick={openHistory}>
             <Icon name="clock" size={15} /> Activity log
           </button>
+          {onAnalytics && <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); onAnalytics(workflow) }}><Icon name="layers" size={15} /> Analytics</button>}
           {workflow.published_version && onToggle && (
             <button type="button" role="menuitem" onClick={toggleWorkflow} disabled={busy || triggerStatusLoading || triggerEnabled === null}>
               <Icon name="arrow" size={15} /> {triggerStatusLoading ? 'Checking status…' : busy ? 'Updating…' : triggerEnabled ? 'Disable workflow' : 'Enable workflow'}

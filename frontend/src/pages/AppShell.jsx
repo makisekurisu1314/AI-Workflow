@@ -8,6 +8,7 @@ import React, {
 import { api } from '../api'
 import { useAuth } from '../auth/AuthContext'
 import { CreateModal } from '../components/CreateModal'
+import WorkflowAiBuilderDialog from '../components/WorkflowAiBuilderDialog'
 import { LogoColorPicker, logoColorPresets } from '../components/LogoColorPicker'
 import { Icon } from '../components/Icon'
 import { WorkflowActions } from '../components/WorkflowActions'
@@ -22,6 +23,7 @@ import { WorkspaceInvitationCode } from '../components/WorkspaceInvitationCode'
 import WorkspaceCredentials from '../components/WorkspaceCredentials'
 import WorkspaceMembersPage from './WorkspaceMembersPage'
 import WorkspaceWorkflowsPage from './WorkspaceWorkflowsPage'
+import WorkspaceTasksPage from './WorkspaceTasksPage'
 import ProfilePage from './ProfilePage'
 import {
   ActivityPage,
@@ -39,6 +41,7 @@ import { formatDate, humanizeKind } from '../utils/format'
 const workspaceTabs = [
   'dashboard',
   'workflows',
+  'tasks',
   'notifications',
   'activity',
   'members',
@@ -185,6 +188,7 @@ export default function AppShell({ session }) {
   const [workspaceSettingsBorderColor, setWorkspaceSettingsBorderColor] = useState(logoColorPresets[0].border)
   const [workspaceSettingsBackgroundColor, setWorkspaceSettingsBackgroundColor] = useState(logoColorPresets[0].background)
   const [workflowModal, setWorkflowModal] = useState(false)
+  const [workflowAiBuilderOpen, setWorkflowAiBuilderOpen] = useState(false)
   const [editingWorkspace, setEditingWorkspace] = useState(null)
   const [deletingWorkspace, setDeletingWorkspace] = useState(null)
   const [removingMember, setRemovingMember] = useState(null)
@@ -209,6 +213,17 @@ export default function AppShell({ session }) {
           'null',
       ) || {}
     : {}
+  const activeWorkflowForHeader = canvas?.workflow || selectedWorkflow
+  let workflowLogoPrefs = {}
+  if (activeWorkflowForHeader?.id) {
+    try {
+      workflowLogoPrefs = JSON.parse(
+        localStorage.getItem(`ai-workflow-workflow-style:${activeWorkflowForHeader.id}`) || '{}',
+      ) || {}
+    } catch {
+      workflowLogoPrefs = {}
+    }
+  }
   const workspacesForStats = useMemo(
     () =>
       page === 'workspaces'
@@ -679,7 +694,7 @@ export default function AppShell({ session }) {
         workspaceMembership?.permissions?.includes('workflows.read'))
 
     if (
-      (tab === 'members' || tab === 'dashboard' || tab === 'activity') &&
+      (tab === 'members' || tab === 'dashboard' || tab === 'activity' || tab === 'tasks') &&
       canReadMembers
     )
       api(
@@ -687,7 +702,7 @@ export default function AppShell({ session }) {
       )
         .then(setMembers)
         .catch((err) => setError(err.message))
-    else if (tab === 'members' || tab === 'dashboard' || tab === 'activity')
+    else if (tab === 'members' || tab === 'dashboard' || tab === 'activity' || tab === 'tasks')
       setMembers([])
 
     if (tab === 'dashboard' && canReadWorkflows) {
@@ -847,6 +862,12 @@ export default function AppShell({ session }) {
         },
       }))
     }
+  }
+
+  function handleAiWorkflowCreated(workflow) {
+    setWorkflows((items) => [workflow, ...items.filter((item) => item.id !== workflow.id)])
+    setWorkflowAiBuilderOpen(false)
+    navigate('editor', 'workflows', workspaceId, workflow.id, true)
   }
 
   async function openWorkflow(item) {
@@ -1467,6 +1488,10 @@ export default function AppShell({ session }) {
     workspaceMembership?.workspace_id !== workspaceId ||
     workspaceMembership?.is_owner ||
     workspaceMembership?.permissions?.includes(permission)
+  const hasConfirmedWorkspacePermission = (permission) =>
+    workspaceMembership?.workspace_id === workspaceId &&
+    (workspaceMembership?.is_owner ||
+      workspaceMembership?.permissions?.includes(permission))
   const canEditWorkflow =
     workspaceMembership?.workspace_id === workspaceId &&
     (workspaceMembership?.is_owner ||
@@ -1528,6 +1553,13 @@ export default function AppShell({ session }) {
   const tabs = workspaceTabs.filter((value) => {
     if (value === 'dashboard' || value === 'workflows')
       return hasWorkspacePermission('workflows.read')
+    if (value === 'tasks')
+      return (
+        hasWorkspacePermission('workflows.read') &&
+        (hasWorkspacePermission('tasks.manage') ||
+          hasWorkspacePermission('tasks.work') ||
+          hasWorkspacePermission('tasks.review'))
+      )
     if (value === 'members') return hasWorkspacePermission('members.read')
     if (value === 'credentials')
       return (
@@ -1994,10 +2026,11 @@ export default function AppShell({ session }) {
                 <div
                   className="workspace-card-icon"
                   style={
-                    workspacePrefs.color
+                    workspacePrefs.borderColor || workspacePrefs.color || workspacePrefs.backgroundColor
                       ? {
-                          borderColor: workspacePrefs.color,
-                          color: workspacePrefs.color,
+                          borderColor: workspacePrefs.borderColor || workspacePrefs.color,
+                          color: workspacePrefs.borderColor || workspacePrefs.color,
+                          backgroundColor: workspacePrefs.backgroundColor,
                         }
                       : undefined
                   }
@@ -2086,6 +2119,7 @@ export default function AppShell({ session }) {
                   }}
                   canCreateWorkflow={canCreateWorkflow}
                   onCreateWorkflow={() => setWorkflowModal(true)}
+                  onOpenAiBuilder={() => setWorkflowAiBuilderOpen(true)}
                   matchedWorkflows={matchedWorkflows}
                   visibleWorkflows={visibleWorkflows}
                   workflowGridRef={workflowGridRef}
@@ -2112,6 +2146,17 @@ export default function AppShell({ session }) {
                     setNewFolderName('')
                     setCreateFolderOpen(true)
                   }}
+                />
+              )}
+              {tab === 'tasks' && (
+                <WorkspaceTasksPage
+                  workspaceId={workspaceId}
+                  workflows={workflows}
+                  members={members}
+                  userId={user.id || user.user_id}
+                  canManage={hasConfirmedWorkspacePermission('tasks.manage')}
+                  canWork={hasConfirmedWorkspacePermission('tasks.work')}
+                  canReview={hasConfirmedWorkspacePermission('tasks.review')}
                 />
               )}
               {tab === 'notifications' && (
@@ -2262,7 +2307,18 @@ export default function AppShell({ session }) {
                 &larr; Workflows
               </button>
               <div className="editor-heading">
-                <div className="workspace-card-icon">
+                <div
+                  className="workspace-card-icon"
+                  style={
+                    workflowLogoPrefs.borderColor || workflowLogoPrefs.backgroundColor
+                      ? {
+                          borderColor: workflowLogoPrefs.borderColor,
+                          color: workflowLogoPrefs.borderColor,
+                          backgroundColor: workflowLogoPrefs.backgroundColor,
+                        }
+                      : undefined
+                  }
+                >
                   <Icon name="spark" />
                 </div>
                 <div>
@@ -2457,6 +2513,13 @@ export default function AppShell({ session }) {
           kind="workflow"
           onClose={() => setWorkflowModal(false)}
           onCreate={createWorkflow}
+        />
+      )}
+      {workflowAiBuilderOpen && (
+        <WorkflowAiBuilderDialog
+          workspaceId={workspaceId}
+          onClose={() => setWorkflowAiBuilderOpen(false)}
+          onCreated={handleAiWorkflowCreated}
         />
       )}
       {createFolderOpen && (

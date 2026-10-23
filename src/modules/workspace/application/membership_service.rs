@@ -399,6 +399,17 @@ impl MembershipService {
                 unique.push(permission);
             }
         }
+        if unique.iter().any(|permission| {
+            matches!(
+                permission,
+                WorkspacePermission::ManageTasks
+                    | WorkspacePermission::WorkTasks
+                    | WorkspacePermission::ReviewTasks
+            )
+        }) && !unique.contains(&WorkspacePermission::ReadWorkflows)
+        {
+            unique.push(WorkspacePermission::ReadWorkflows);
+        }
         if workspace.role_definitions.iter().any(|item| {
             Some(&item.id) != role_id.as_ref() && item.name.to_lowercase() == name.to_lowercase()
         }) {

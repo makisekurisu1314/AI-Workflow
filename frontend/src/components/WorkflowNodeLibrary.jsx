@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import { Icon } from './Icon'
+import { DialogShell } from './DialogShell'
 
 const categoryLabels = {
   ai: 'AI',
@@ -117,6 +118,7 @@ export function WorkflowNodeLibrary({
   const [query, setQuery] = useState('')
   const [activeCategory, setActiveCategory] = useState('all')
   const [expandedNode, setExpandedNode] = useState('')
+  const [guideOpen, setGuideOpen] = useState(false)
   const allDefinitions = useMemo(
     () => [...definitions, ...addNodePresets(definitions)],
     [definitions],
@@ -168,6 +170,15 @@ export function WorkflowNodeLibrary({
               <strong>Node library</strong>
               <small>{readOnly ? 'View-only access' : `${allDefinitions.length} nodes · click or drag to add`}</small>
             </div>
+            <button
+              className="workflow-node-guide-button"
+              type="button"
+              aria-label="How to use workflow nodes"
+              title="Node usage guide"
+              onClick={() => setGuideOpen(true)}
+            >
+              <Icon name="help" size={16} />
+            </button>
             <button
               className="workflow-panel-toggle"
               type="button"
@@ -280,6 +291,37 @@ export function WorkflowNodeLibrary({
             <p className="workflow-library-empty">No nodes match. Try another search or category.</p>
           )}
         </div>
+      )}
+      {guideOpen && (
+        <DialogShell
+          title="Workflow node guide"
+          onClose={() => setGuideOpen(false)}
+          dialogClassName="workflow-node-guide-dialog"
+        >
+          <div className="workflow-node-guide">
+            <section>
+              <h3>Add and configure nodes</h3>
+              <p>Search or filter the library, then click a node or drag it onto the canvas. Select a node to edit its settings in the inspector. Expand a library item to see its inputs, outputs, and required settings.</p>
+            </section>
+            <section>
+              <h3>Connect nodes</h3>
+              <p>Click an output on the first node, then click an input on the next node. Connect each path from a trigger through the steps you want to run. Select a connection to inspect or remove it.</p>
+            </section>
+            <section>
+              <h3>Choose a trigger</h3>
+              <ul>
+                <li><strong>Run manually:</strong> starts when you choose Run or Test.</li>
+                <li><strong>Run on a schedule:</strong> set the cron time and timezone.</li>
+                <li><strong>When a request arrives:</strong> starts when an external service calls its webhook URL.</li>
+              </ul>
+              <p>Automatic schedules and webhooks require a published and enabled workflow. Test runs do not activate automatic triggers.</p>
+            </section>
+            <section>
+              <h3>Workflows with multiple triggers</h3>
+              <p>Each trigger starts its own path. When a workflow contains triggers, every starting path must begin with a trigger.</p>
+            </section>
+          </div>
+        </DialogShell>
       )}
     </aside>
   )

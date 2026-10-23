@@ -118,6 +118,40 @@ export function WorkspaceDashboard({
   onNavigate,
   onCreate,
 }) {
+  const [analyticsOpen, setAnalyticsOpen] = useState(false)
+  const [analyticsPeriod, setAnalyticsPeriod] = useState('month')
+  const [analyticsMode, setAnalyticsMode] = useState('published')
+  const [analyticsWorkflow, setAnalyticsWorkflow] = useState('')
+  const [analyticsVersion, setAnalyticsVersion] = useState('')
+  const [analyticsTrend, setAnalyticsTrend] = useState(trend)
+  const [analyticsCounts, setAnalyticsCounts] = useState(counts)
+  const [analyticsError, setAnalyticsError] = useState('')
+  const [analyticsLoading, setAnalyticsLoading] = useState(false)
+  const selectedAnalyticsWorkflow = workflows.find((item) => item.id === analyticsWorkflow)
+
+  useEffect(() => {
+    if (!analyticsOpen) return undefined
+    let active = true
+    setAnalyticsLoading(true)
+    setAnalyticsError('')
+    const query = new URLSearchParams({ workspace_id: workspace.id, period: analyticsPeriod, mode: analyticsMode })
+    if (analyticsWorkflow) query.set('workflow_id', analyticsWorkflow)
+    if (analyticsWorkflow && analyticsVersion) query.set('version', analyticsVersion)
+    api(`/api/analytics/executions/trend?${query}`)
+      .then((result) => {
+        if (!active) return
+        setAnalyticsTrend(result)
+        setAnalyticsCounts((result?.points || []).reduce((sum, point) => ({
+          total: sum.total + (point.total_executions || 0),
+          completed: sum.completed + (point.completed_executions || 0),
+          failed: sum.failed + (point.failed_executions || 0),
+        }), { total: 0, completed: 0, failed: 0 }))
+      })
+      .catch((error) => { if (active) setAnalyticsError(error.message) })
+      .finally(() => { if (active) setAnalyticsLoading(false) })
+    return () => { active = false }
+  }, [analyticsOpen, analyticsPeriod, analyticsMode, analyticsWorkflow, analyticsVersion, workspace.id])
+
   const publishedCount = workflows.filter((item) =>
     Boolean(item.published_version),
   ).length
@@ -324,8 +358,48 @@ export function WorkspaceDashboard({
           >
             Workspace settings <Icon name="chevron" />
           </button>
+          <button className="button button-outline workspace-analytics-button" onClick={() => setAnalyticsOpen(true)}>
+            <Icon name="layers" size={15} /> Analytics
+          </button>
         </article>
       </div>
+      {analyticsOpen && (
+        <DialogShell
+          title="Workspace analytics"
+          onClose={() => setAnalyticsOpen(false)}
+          dialogClassName="workspace-action-dialog workspace-analytics-dialog"
+        >
+          <div className="workspace-analytics-content">
+            <div className="workspace-analytics-filters">
+              <label>Period<select value={analyticsPeriod} onChange={(event) => setAnalyticsPeriod(event.target.value)}><option value="day">Last day</option><option value="week">Last 7 days</option><option value="month">Last 30 days</option><option value="year">Last 365 days</option></select></label>
+              <label>Mode<select value={analyticsMode} onChange={(event) => setAnalyticsMode(event.target.value)}><option value="published">Published runs</option><option value="draft">Draft test runs</option></select></label>
+              <label>Workflow<select value={analyticsWorkflow} onChange={(event) => { setAnalyticsWorkflow(event.target.value); setAnalyticsVersion('') }}><option value="">All workflows</option>{workflows.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+              {analyticsWorkflow && selectedAnalyticsWorkflow?.published_version && analyticsMode === 'published' && <label>Version<select value={analyticsVersion} onChange={(event) => setAnalyticsVersion(event.target.value)}><option value="">All versions</option><option value={String(selectedAnalyticsWorkflow.published_version)}>v{selectedAnalyticsWorkflow.published_version}</option></select></label>}
+            </div>
+            <p>{analyticsTrend?.from ? `${formatDate(analyticsTrend.from)} – ${formatDate(analyticsTrend.to)}` : 'Selected execution period'}{analyticsLoading ? ' · Loading…' : ''}</p>
+            {analyticsError && <div className="form-alert" role="alert">{analyticsError}</div>}
+            <div className="workspace-analytics-stats">
+              <div><small>Executions</small><strong>{analyticsCounts.total}</strong></div>
+              <div><small>Completed</small><strong>{analyticsCounts.completed}</strong></div>
+              <div><small>Failed</small><strong>{analyticsCounts.failed}</strong></div>
+              <div><small>Success rate</small><strong>{counts.total ? `${Math.round((counts.completed / counts.total) * 100)}%` : '—'}</strong></div>
+            </div>
+            <section className="workspace-analytics-chart">
+              <h3>Execution trend</h3>
+              {analyticsTrend?.points?.length ? <ExecutionTrendChart points={analyticsTrend.points} /> : <div className="chart-empty">No execution data for this period.</div>}
+            </section>
+            <section className="workspace-analytics-workflows">
+              <h3>Workflows</h3>
+              {(analyticsWorkflow ? workflows.filter((item) => item.id === analyticsWorkflow) : workflows).length ? (analyticsWorkflow ? workflows.filter((item) => item.id === analyticsWorkflow) : workflows).slice(0, 8).map((item) => (
+                <div className="workspace-analytics-workflow" key={item.id}>
+                  <strong>{item.name}</strong>
+                  <span className={`status-badge ${item.published_version ? 'status-live' : 'status-draft'}`}>{item.published_version ? 'Published' : 'Draft'}</span>
+                </div>
+              )) : <p className="muted">No workflows in this workspace.</p>}
+            </section>
+          </div>
+        </DialogShell>
+      )}
     </section>
   )
 }

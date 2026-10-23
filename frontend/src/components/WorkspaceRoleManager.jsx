@@ -25,7 +25,7 @@ const roleSections = [
   },
   {
     title: 'Tasks',
-    description: 'Control task assignment, work, and review actions.',
+    description: 'Task roles also need Read workflows to access the linked workflow.',
     permissions: [
       ['tasks.manage', 'Manage and assign tasks'],
       ['tasks.work', 'Work on assigned tasks'],
@@ -55,6 +55,15 @@ const roleSections = [
 const editablePermissions = new Set(
   roleSections.flatMap((section) => section.permissions.map(([permission]) => permission)),
 )
+const taskPermissions = ['tasks.manage', 'tasks.work', 'tasks.review']
+
+function withTaskReadPermission(permissions) {
+  const selected = new Set(permissions)
+  if (taskPermissions.some((permission) => selected.has(permission))) {
+    selected.add('workflows.read')
+  }
+  return [...selected]
+}
 
 function Switch({ checked, onChange, label, disabled = false }) {
   return (
@@ -99,15 +108,21 @@ export default function WorkspaceRoleManager({
     setEditorOpen(true)
     setEditingRole(role)
     setRoleName(role?.name || '')
-    setSelectedPermissions(role?.permissions || [])
+    setSelectedPermissions(withTaskReadPermission(role?.permissions || []))
     setDialogError('')
   }
 
   function togglePermission(permission, checked) {
     setSelectedPermissions((current) => {
       const next = new Set(current)
-      if (checked) next.add(permission)
-      else next.delete(permission)
+      if (checked) {
+        next.add(permission)
+        if (taskPermissions.includes(permission)) next.add('workflows.read')
+      } else {
+        next.delete(permission)
+        if (permission === 'workflows.read')
+          taskPermissions.forEach((taskPermission) => next.delete(taskPermission))
+      }
       return [...next]
     })
   }
@@ -120,6 +135,9 @@ export default function WorkspaceRoleManager({
         if (checked) next.add(permission)
         else next.delete(permission)
       })
+      if (section.title === 'Tasks' && checked) next.add('workflows.read')
+      if (section.title === 'Workflows' && !checked)
+        taskPermissions.forEach((taskPermission) => next.delete(taskPermission))
       return [...next]
     })
   }
@@ -135,7 +153,9 @@ export default function WorkspaceRoleManager({
       await onSave({
         role: editingRole,
         name: roleName.trim(),
-        permissions: [...new Set([...preservedPermissions, ...selectedPermissions])],
+        permissions: withTaskReadPermission([
+          ...new Set([...preservedPermissions, ...selectedPermissions]),
+        ]),
       })
       setEditorOpen(false)
     } catch (error) {
@@ -183,6 +203,10 @@ export default function WorkspaceRoleManager({
                   ? 'Full access to all workspace permissions'
                   : role.id === 'admin'
                     ? 'Existing built-in role with full backend permissions'
+                    : role.id === 'member'
+                      ? 'Can work on assigned tasks and review submissions; cannot assign tasks by default'
+                      : role.id === 'viewer'
+                        ? 'Read-only access; no task permissions by default'
                     : role.builtin
                       ? 'Default workspace role'
                       : `${role.permissions.length} permissions`}

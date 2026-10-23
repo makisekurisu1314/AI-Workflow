@@ -33,6 +33,8 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
   const [credentials, setCredentials] = useState([])
   const [aiConnections, setAiConnections] = useState([])
   const [aiProviders, setAiProviders] = useState([])
+  const [aiDefaults, setAiDefaults] = useState(null)
+  const [platformDefault, setPlatformDefault] = useState(null)
   const [service, setService] = useState('discord')
   const [name, setName] = useState('')
   const [secret, setSecret] = useState('')
@@ -52,7 +54,7 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const [rows, aiRows, providerData] = await Promise.all([
+      const [rows, aiRows, providerData, defaults] = await Promise.all([
         api(
           `/api/workspaces/${encodeURIComponent(workspaceId)}/credentials?limit=100`,
         ),
@@ -60,10 +62,15 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
           `/api/workspaces/${encodeURIComponent(workspaceId)}/ai/connections`,
         ).catch(() => []),
         api('/api/ai/providers').catch(() => ({ providers: [] })),
+        api(
+          `/api/workspaces/${encodeURIComponent(workspaceId)}/ai/defaults`,
+        ).catch(() => null),
       ])
       setCredentials(rows || [])
       setAiConnections(aiRows || [])
       setAiProviders(providerData?.providers || [])
+      setAiDefaults(defaults)
+      setPlatformDefault(providerData?.platform_default || null)
       setError('')
     } catch (err) {
       setCredentials([])
@@ -150,9 +157,42 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
       setAiName('')
       setAiCredentialId('')
       setNotice(
-        `AI connection "${saved.name}" saved. Select it in an AI workflow node.`,
+        `AI connection "${saved.name}" saved. You can set it as the workspace default below.`,
       )
       await load()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setSavingAi(false)
+    }
+  }
+
+  async function setDefaultAiConnection(connectionId) {
+    setSavingAi(true)
+    setError('')
+    setNotice('')
+    try {
+      const current = await api(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/ai/defaults`,
+      )
+      const updated = await api(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/ai/defaults`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            connection_id: connectionId || null,
+            platform_enabled: connectionId ? current.platform_enabled : true,
+            revision: current.revision,
+          }),
+        },
+      )
+      setAiDefaults(updated)
+      const selected = aiConnections.find((item) => item.id === connectionId)
+      setNotice(
+        connectionId
+          ? `"${selected?.name || 'AI connection'}" is now the workspace default.`
+          : 'The platform AI provider is now the workspace default.',
+      )
     } catch (err) {
       setError(err.message)
     } finally {
@@ -413,8 +453,45 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
           <h3>AI connections</h3>
           {loading ? (
             <p className="muted">Loading connections...</p>
-          ) : aiConnections.length ? (
+          ) : aiConnections.length || platformDefault?.enabled ? (
             <div className="credential-list">
+              {platformDefault?.enabled &&
+                (() => {
+                  const isDefault = Boolean(
+                    aiDefaults?.platform_enabled && !aiDefaults?.connection_id,
+                  )
+                  return (
+                    <div
+                      className="credential-row ai-platform-default-row"
+                      key="platform-default"
+                    >
+                      <div>
+                        <strong>Platform default</strong>
+                        <small>
+                          {platformDefault.provider} · {platformDefault.model}
+                        </small>
+                      </div>
+                      <div className="credential-row-actions">
+                        {isDefault ? (
+                          <span className="credential-default-badge">
+                            Default
+                          </span>
+                        ) : (
+                          canManage && (
+                            <button
+                              className="button button-subtle"
+                              type="button"
+                              disabled={savingAi || !aiDefaults}
+                              onClick={() => setDefaultAiConnection(null)}
+                            >
+                              Use as default
+                            </button>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  )
+                })()}
               {aiConnections.map((item) => (
                 <div className="credential-row" key={item.id}>
                   <div>
@@ -426,6 +503,9 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
                     </small>
                   </div>
                   <div className="credential-row-actions">
+                    {aiDefaults?.connection_id === item.id && (
+                      <span className="credential-default-badge">Default</span>
+                    )}
                     <button
                       className="button button-subtle"
                       type="button"
@@ -433,16 +513,30 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
                     >
                       Copy ID
                     </button>
-                    {canManage && item.enabled && (
-                      <button
-                        className="button button-subtle credential-delete-button"
-                        type="button"
-                        disabled={savingAi}
-                        onClick={() => setAiConnectionToDisable(item)}
-                      >
-                        Disable
-                      </button>
-                    )}
+                    {canManage &&
+                      item.enabled &&
+                      aiDefaults?.connection_id !== item.id && (
+                        <button
+                          className="button button-subtle"
+                          type="button"
+                          disabled={savingAi || !aiDefaults}
+                          onClick={() => setDefaultAiConnection(item.id)}
+                        >
+                          Use as default
+                        </button>
+                      )}
+                    {canManage &&
+                      item.enabled &&
+                      aiDefaults?.connection_id !== item.id && (
+                        <button
+                          className="button button-subtle credential-delete-button"
+                          type="button"
+                          disabled={savingAi}
+                          onClick={() => setAiConnectionToDisable(item)}
+                        >
+                          Disable
+                        </button>
+                      )}
                   </div>
                 </div>
               ))}

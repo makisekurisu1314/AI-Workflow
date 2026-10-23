@@ -29,6 +29,7 @@ impl AiNodeExecutor for AiExecutionAdapter {
             )
         );
         let request = AiRequest {
+            use_platform_default: false,
             schema: if structured {
                 Some(
                     job.settings

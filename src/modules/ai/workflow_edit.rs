@@ -152,6 +152,7 @@ pub async fn generate(
             request_key: input.request_key,
             prompt: input.prompt,
             connection_id: input.connection_id,
+            use_platform_default: false,
             node_types: types,
         },
         Some(&base),

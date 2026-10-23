@@ -147,6 +147,21 @@ pub(crate) fn deserialize_roles<'de, D: serde::Deserializer<'de>>(
     let mut roles = Vec::<WorkspaceRole>::deserialize(deserializer)?;
     let builtin = default_roles();
     roles.retain(|role| !builtin.iter().any(|item| item.id == role.id));
+    for role in &mut roles {
+        if role.permissions.iter().any(|permission| {
+            matches!(
+                permission,
+                WorkspacePermission::ManageTasks
+                    | WorkspacePermission::WorkTasks
+                    | WorkspacePermission::ReviewTasks
+            )
+        }) && !role
+            .permissions
+            .contains(&WorkspacePermission::ReadWorkflows)
+        {
+            role.permissions.push(WorkspacePermission::ReadWorkflows);
+        }
+    }
     roles.splice(0..0, builtin);
     Ok(roles)
 }

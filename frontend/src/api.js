@@ -16,6 +16,7 @@ function createApiError(payload, status) {
   )
   error.status = status
   error.code = payload?.error?.code
+  error.details = payload?.error?.details
   return error
 }
 

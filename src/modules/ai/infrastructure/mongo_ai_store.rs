@@ -274,7 +274,11 @@ impl MongoAiStore {
             ),
         };
         let defaults = Self::read_defaults(&workspace)?;
-        let connection_id = request.connection.or(defaults.connection_id);
+        let connection_id = if request.use_platform_default {
+            None
+        } else {
+            request.connection.or(defaults.connection_id)
+        };
         let (provider_id, model, credential_id, platform, connection_revision) = if let Some(id) =
             connection_id
         {

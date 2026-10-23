@@ -84,6 +84,9 @@ export function WorkflowNodeInspector({
   node,
   definition,
   workspaceId,
+  nodes = [],
+  edges = [],
+  nodeDefinitions = [],
   collapsed,
   saving,
   readOnly = false,
@@ -103,6 +106,9 @@ export function WorkflowNodeInspector({
   const [credentialsError, setCredentialsError] = useState('')
   const [aiConnections, setAiConnections] = useState([])
   const [aiConnectionsError, setAiConnectionsError] = useState('')
+  const [aiDefaults, setAiDefaults] = useState(null)
+  const [platformAiDefault, setPlatformAiDefault] = useState(null)
+  const [bindingChanges, setBindingChanges] = useState({})
 
   const credentialField = definition?.execution?.credential_field
   const credentialMode = definition?.execution?.credential_injection?.mode
@@ -110,13 +116,25 @@ export function WorkflowNodeInspector({
   useEffect(() => {
     if (workspaceId && aiConnectionField) {
       let active = true
-      api(`/api/workspaces/${encodeURIComponent(workspaceId)}/ai/connections`)
-        .then((rows) => { if (active) { setAiConnections(rows || []); setAiConnectionsError('') } })
+      Promise.all([
+        api(`/api/workspaces/${encodeURIComponent(workspaceId)}/ai/connections`),
+        api(`/api/workspaces/${encodeURIComponent(workspaceId)}/ai/defaults`).catch(() => null),
+        api('/api/ai/providers').catch(() => null),
+      ])
+        .then(([rows, defaults, providers]) => {
+          if (!active) return
+          setAiConnections(rows || [])
+          setAiDefaults(defaults)
+          setPlatformAiDefault(providers?.platform_default || null)
+          setAiConnectionsError('')
+        })
         .catch((err) => { if (active) { setAiConnections([]); setAiConnectionsError(err.message) } })
       return () => { active = false }
     }
     setAiConnections([])
     setAiConnectionsError('')
+    setAiDefaults(null)
+    setPlatformAiDefault(null)
     if (!workspaceId || !credentialField) {
       setCredentials([])
       setCredentialsError('')
@@ -149,12 +167,44 @@ export function WorkflowNodeInspector({
     ? taggedCredentials
     : credentials.filter((credential) => credential.kind === 'bearer_token')
   const activeAiConnections = aiConnections.filter((connection) => connection.enabled)
+  const workspaceDefaultAiConnection = activeAiConnections.find((connection) => connection.id === aiDefaults?.connection_id)
+  const platformAiAvailable = Boolean(aiDefaults?.platform_enabled && platformAiDefault?.enabled)
+  const defaultAiAvailable = Boolean(workspaceDefaultAiConnection || (!aiDefaults?.connection_id && platformAiAvailable))
+  const defaultAiLabel = workspaceDefaultAiConnection
+    ? `Use workspace default: ${workspaceDefaultAiConnection.name}`
+    : platformAiAvailable
+      ? `Use platform default: ${platformAiDefault.provider} / ${platformAiDefault.model}`
+      : 'Use default AI connection'
+
+  const upstreamIds = new Set()
+  const pendingIds = [node?.id]
+  while (pendingIds.length) {
+    const targetId = pendingIds.pop()
+    for (const edge of edges) {
+      if (edge.target_node_id === targetId && !upstreamIds.has(edge.source_node_id)) {
+        upstreamIds.add(edge.source_node_id)
+        pendingIds.push(edge.source_node_id)
+      }
+    }
+  }
+  const upstreamStringOutputs = nodes
+    .filter((sourceNode) => sourceNode.id !== node?.id && upstreamIds.has(sourceNode.id))
+    .flatMap((sourceNode) => {
+      const sourceDefinition = nodeDefinitions.find((item) => item.node_type === sourceNode.node_type && item.version === sourceNode.node_type_version)
+      return (sourceDefinition?.data_outputs || [])
+        .filter((output) => output.kind === 'string')
+        .map((output) => ({
+          value: JSON.stringify([sourceNode.id, output.key]),
+          label: `${sourceNode.name || sourceDefinition?.name || sourceNode.node_type} → ${output.label || output.key}`,
+        }))
+    })
 
   useEffect(() => {
     if (!node) return
     setName(node.name || '')
     setPosition(node.position || { x: 20, y: 20 })
     setValues(initialValues(node, definition))
+    setBindingChanges({})
     setError('')
     setActiveTab('parameters')
   }, [node?.id, node?.name, node?.position?.x, node?.position?.y, node?.setting, definition])
@@ -163,6 +213,14 @@ export function WorkflowNodeInspector({
 
   function changeValue(key, value) {
     setValues((current) => ({ ...current, [key]: value }))
+  }
+
+  function outputBindingFor(fieldKey) {
+    if (Object.prototype.hasOwnProperty.call(bindingChanges, fieldKey)) return bindingChanges[fieldKey]
+    const binding = node?.bindings?.[fieldKey]
+    return binding?.source === 'node_output'
+      ? JSON.stringify([binding.node_id, binding.field])
+      : ''
   }
 
   async function save(event) {
@@ -181,6 +239,16 @@ export function WorkflowNodeInspector({
           setting[field.key] = value
         }
       }
+      const bindings = { ...(node.bindings || {}) }
+      for (const [fieldKey, selection] of Object.entries(bindingChanges)) {
+        if (!selection) {
+          delete bindings[fieldKey]
+          continue
+        }
+        const [nodeId, outputField] = JSON.parse(selection)
+        bindings[fieldKey] = { source: 'node_output', node_id: nodeId, field: outputField, pointer: '' }
+        delete setting[fieldKey]
+      }
       await onSave(node, {
         name: name.trim(),
         position: {
@@ -188,6 +256,7 @@ export function WorkflowNodeInspector({
           y: Number(position.y),
         },
         setting,
+        bindings,
       })
     } catch (err) {
       setError(err.message || 'Check the JSON values and try again.')
@@ -288,11 +357,11 @@ export function WorkflowNodeInspector({
                   ) : field.key === 'connection' && aiConnectionField ? (
                     <select
                       required={field.required}
-                      disabled={readOnly || Boolean(aiConnectionsError) || activeAiConnections.length === 0}
+                      disabled={readOnly || Boolean(aiConnectionsError) || (!activeAiConnections.length && !defaultAiAvailable)}
                       value={values[field.key] ?? ''}
                       onChange={(event) => changeValue(field.key, event.target.value)}
                     >
-                      <option value="">{aiConnectionsError ? 'Could not load connections' : activeAiConnections.length ? 'Choose an AI connection' : 'No AI connections'}</option>
+                      <option value="">{aiConnectionsError ? 'Could not load connections' : defaultAiAvailable ? defaultAiLabel : activeAiConnections.length ? 'Choose an AI connection' : 'No AI connections'}</option>
                       {activeAiConnections.map((connection) => (
                         <option value={connection.id} key={connection.id}>{connection.name} ({connection.model})</option>
                       ))}
@@ -324,7 +393,7 @@ export function WorkflowNodeInspector({
                     <input
                       type={field.kind === 'integer' ? 'number' : 'text'}
                       disabled={readOnly}
-                      required={field.required}
+                      required={field.required && !outputBindingFor(field.key)}
                       min={field.minimum ?? undefined}
                       max={field.maximum ?? undefined}
                       minLength={field.min_length ?? undefined}
@@ -341,8 +410,23 @@ export function WorkflowNodeInspector({
                     />
                   )}
                   {field.description && <small>{field.description}</small>}
+                  {field.kind === 'string' && field.key !== credentialField && !(aiConnectionField && ['connection', 'model', 'schema'].includes(field.key)) && upstreamStringOutputs.length > 0 && (
+                    <>
+                      <small>Or use text from an upstream step:</small>
+                      <select
+                        aria-label={`${field.label} data source`}
+                        disabled={readOnly}
+                        value={outputBindingFor(field.key)}
+                        onChange={(event) => setBindingChanges((current) => ({ ...current, [field.key]: event.target.value }))}
+                      >
+                        <option value="">Use the value above</option>
+                        {upstreamStringOutputs.map((output) => <option value={output.value} key={output.value}>{output.label}</option>)}
+                      </select>
+                      {outputBindingFor(field.key) && <small>The selected output will be used instead of the value above.</small>}
+                    </>
+                  )}
                   {field.key === 'connection' && aiConnectionField && aiConnectionsError && <small>Could not load AI connections: {aiConnectionsError}. Add one in the workspace Credentials tab.</small>}
-                  {field.key === 'connection' && aiConnectionField && !aiConnectionsError && activeAiConnections.length === 0 && <small>Add or enable an AI connection in the workspace Credentials tab first.</small>}
+                  {field.key === 'connection' && aiConnectionField && !aiConnectionsError && activeAiConnections.length === 0 && !defaultAiAvailable && <small>Add or enable an AI connection, or enable the platform default in the workspace Credentials tab.</small>}
                   {field.key === credentialField && credentialsError && <small>Could not load saved connections: {credentialsError}. Add one in the workspace Credentials tab.</small>}
                   {field.key === credentialField && !credentialsError && credentials.length === 0 && <small>Add a connection in the workspace Credentials tab first.</small>}
                 </label>

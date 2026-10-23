@@ -80,6 +80,7 @@ pub struct ValidationInput {
 pub struct AiRequest {
     pub schema: Option<serde_json::Value>,
     pub connection: Option<AiConnectionId>,
+    pub use_platform_default: bool,
     pub model: Option<String>,
     pub instruction: String,
     pub input: String,
