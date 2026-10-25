@@ -12,6 +12,11 @@ pub(crate) struct NodeRunDocument {
     pub outputs: serde_json::Map<String, serde_json::Value>,
     pub selected_ports: Vec<String>,
     pub error_code: Option<String>,
+    #[serde(default)]
+    pub lease_id: Option<String>,
+    #[serde_as(as = "Option<mongodb::bson::serde_helpers::datetime::FromChrono04DateTime>")]
+    #[serde(default)]
+    pub lease_until: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 impl From<&crate::modules::execution::domain::execution::NodeRun> for NodeRunDocument {
@@ -24,6 +29,8 @@ impl From<&crate::modules::execution::domain::execution::NodeRun> for NodeRunDoc
             outputs: value.outputs.clone(),
             selected_ports: value.selected_ports.clone(),
             error_code: value.error_code.clone(),
+            lease_id: value.lease_id.clone(),
+            lease_until: value.lease_until,
         }
     }
 }
@@ -38,6 +45,8 @@ impl From<NodeRunDocument> for crate::modules::execution::domain::execution::Nod
             outputs: value.outputs,
             selected_ports: value.selected_ports,
             error_code: value.error_code,
+            lease_id: value.lease_id,
+            lease_until: value.lease_until,
         }
     }
 }

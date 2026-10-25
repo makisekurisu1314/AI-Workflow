@@ -12,7 +12,7 @@
       { "key": "range", "label": "Sheet and cell range", "description": "For example: Orders!A1:D200. Use a bounded range for large sheets.", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 256, "choices": [] }
     ],
     "inputs": [{ "id": "in", "label": "Start this step" }],
-    "outputs": [{ "id": "out", "label": "Rows read", "max_connections": 1 }],
+    "outputs": [{ "id": "out", "label": "Rows read", "max_connections": null }],
     "execution": {
       "kind": "http",
       "method": "GET",

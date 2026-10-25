@@ -18,44 +18,51 @@ pub fn start(
     config: ExecutionConfig,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        loop {
-            match state.execution_repository.claim().await {
-                Ok(ExecutionClaim::Job(job)) => {
-                    let result = tokio::time::timeout(
-                        Duration::from_secs(NODE_TIMEOUT_SECONDS),
-                        execute(&state, &config, &job),
-                    )
-                    .await
-                    .unwrap_or(NodeResult::Failed("NODE_TIMEOUT"));
-                    for attempt in 0..3 {
-                        match state
-                            .execution_repository
-                            .finish(&job, result.clone())
-                            .await
-                        {
-                            Ok(()) => break,
-                            Err(ExecutionError::Conflict) if attempt < 2 => {
-                                tokio::time::sleep(Duration::from_millis(100)).await;
-                            }
-                            Err(ExecutionError::Conflict) => break,
-                            Err(_) => {
-                                eprintln!("execution completion persistence failed");
-                                break;
-                            }
+        let workers = (0..config.max_parallel_nodes)
+            .map(|_| tokio::spawn(run_worker(state.clone(), config.clone())))
+            .collect::<Vec<_>>();
+        futures_util::future::join_all(workers).await;
+    })
+}
+
+async fn run_worker(state: ExecutionWorkerDependencies, config: ExecutionConfig) {
+    loop {
+        match state.execution_repository.claim().await {
+            Ok(ExecutionClaim::Job(job)) => {
+                let result = tokio::time::timeout(
+                    Duration::from_secs(NODE_TIMEOUT_SECONDS),
+                    execute(&state, &config, &job),
+                )
+                .await
+                .unwrap_or(NodeResult::Failed("NODE_TIMEOUT"));
+                for attempt in 0..3 {
+                    match state
+                        .execution_repository
+                        .finish(&job, result.clone())
+                        .await
+                    {
+                        Ok(()) => break,
+                        Err(ExecutionError::Conflict) if attempt < 2 => {
+                            tokio::time::sleep(Duration::from_millis(100)).await;
+                        }
+                        Err(ExecutionError::Conflict) => break,
+                        Err(_) => {
+                            eprintln!("execution completion persistence failed");
+                            break;
                         }
                     }
                 }
-                Ok(ExecutionClaim::Advanced) => {}
-                Ok(ExecutionClaim::Idle) | Err(ExecutionError::Conflict) => {
-                    tokio::time::sleep(Duration::from_millis(config.poll_interval_ms)).await
-                }
-                Err(_) => {
-                    eprintln!("execution worker storage unavailable");
-                    tokio::time::sleep(Duration::from_secs(5)).await;
-                }
+            }
+            Ok(ExecutionClaim::Advanced) => {}
+            Ok(ExecutionClaim::Idle) | Err(ExecutionError::Conflict) => {
+                tokio::time::sleep(Duration::from_millis(config.poll_interval_ms)).await
+            }
+            Err(_) => {
+                eprintln!("execution worker storage unavailable");
+                tokio::time::sleep(Duration::from_secs(5)).await;
             }
         }
-    })
+    }
 }
 
 async fn execute(
@@ -66,9 +73,8 @@ async fn execute(
     if job.definition.validate_definition(true).is_err() {
         return NodeResult::Failed("INVALID_EXECUTION_DEFINITION");
     }
-    if job.execution.lease_until.is_none_or(|until| {
-        chrono::Utc::now() + chrono::Duration::seconds(NODE_TIMEOUT_SECONDS as i64) > until
-    }) {
+    if chrono::Utc::now() + chrono::Duration::seconds(NODE_TIMEOUT_SECONDS as i64) > job.lease_until
+    {
         return NodeResult::Failed("EXECUTION_INTERRUPTED");
     }
     match &job.definition.execution {

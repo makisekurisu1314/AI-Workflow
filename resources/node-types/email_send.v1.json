@@ -12,7 +12,7 @@
       { "key": "body", "label": "Message", "description": "The plain-text message to send.", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 8192, "choices": [] }
     ],
     "inputs": [{ "id": "in", "label": "Start this step" }],
-    "outputs": [{ "id": "out", "label": "Email sent", "max_connections": 1 }],
+    "outputs": [{ "id": "out", "label": "Email sent", "max_connections": null }],
     "execution": { "kind": "email" },
     "data_outputs": [{ "key": "sent", "label": "Sent", "description": "Whether the SMTP server accepted the email.", "kind": "boolean", "nullable": false }],
     "duration_hint": { "min_ms": 300, "default_ms": 2000, "max_ms": 20000 }

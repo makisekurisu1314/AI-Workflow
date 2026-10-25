@@ -13,7 +13,7 @@
       { "key": "value", "label": "Value to find", "description": "Matching is case-sensitive. Number cells are compared using their JSON text value.", "kind": "string", "required": true, "nullable": false, "max_length": 8192, "choices": [] }
     ],
     "inputs": [{ "id": "in", "label": "Start this step" }],
-    "outputs": [{ "id": "out", "label": "Matching rows found", "max_connections": 1 }],
+    "outputs": [{ "id": "out", "label": "Matching rows found", "max_connections": null }],
     "execution": { "kind": "filter_list" },
     "data_outputs": [
       { "key": "rows", "label": "Matching rows", "description": "The rows that matched the selected column and rule.", "kind": "array", "nullable": false },

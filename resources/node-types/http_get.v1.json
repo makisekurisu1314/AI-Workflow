@@ -10,7 +10,7 @@
       { "key": "url", "label": "API URL", "description": "The complete HTTPS endpoint URL. Its host must be listed in EXECUTION_HTTP_ALLOWED_HOSTS.", "kind": "string", "required": true, "nullable": false, "min_length": 8, "max_length": 2048, "choices": [] }
     ],
     "inputs": [{ "id": "in", "label": "Start this step" }],
-    "outputs": [{ "id": "out", "label": "Data received", "max_connections": 1 }],
+    "outputs": [{ "id": "out", "label": "Data received", "max_connections": null }],
     "execution": {
       "kind": "http",
       "method": "GET",

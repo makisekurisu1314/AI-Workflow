@@ -399,6 +399,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
     if (!hasUnsavedChanges) return true
     if (saving || !workflowId) return false
     let serverCanvas = baselineCanvasRef.current
+    const originalCanvas = serverCanvas
     let desiredCanvas = currentCanvas
     if (!serverCanvas?.workflow || !desiredCanvas?.workflow) {
       setError('The workflow canvas is still loading. Try again in a moment.')
@@ -446,37 +447,21 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
         }
       }
 
-      for (const node of desiredCanvas.nodes) {
-        if (node.id.startsWith('local-')) continue
-        const original =
-          serverCanvas.nodes.find((item) => item.id === node.id) ||
-          baselineCanvasRef.current.nodes.find((item) => item.id === node.id)
-        if (!original || sameNodeContent(original, node)) continue
-        await persist(
-          `/api/workflows/${targetWorkflow}/nodes/${encodeURIComponent(node.id)}`,
-          'PUT',
-          {
-            node_type: node.node_type,
-            node_type_version: node.node_type_version,
-            name: node.name,
-            position: node.position,
-            setting: node.setting || {},
-            bindings: node.bindings || {},
-          },
-        )
-      }
-
       const remappedNodeIds = new Map()
       for (const node of desiredCanvas.nodes) {
         if (!node.id.startsWith('local-')) continue
         const previousIds = new Set(serverCanvas.nodes.map((item) => item.id))
+        const setting = { ...(node.setting || {}) }
+        for (const field of Object.keys(node.bindings || {})) {
+          delete setting[field]
+        }
         await persist(`/api/workflows/${targetWorkflow}/nodes`, 'POST', {
           node_type: node.node_type,
           node_type_version: node.node_type_version,
           name: node.name,
           position: node.position,
-          setting: node.setting || {},
-          bindings: node.bindings || {},
+          setting,
+          bindings: {},
         })
         const created = serverCanvas.nodes.find(
           (item) => !previousIds.has(item.id),
@@ -490,11 +475,33 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
 
       if (remappedNodeIds.size) {
         const replaceId = (id) => remappedNodeIds.get(id) || id
+        const remapBinding = (binding) => {
+          if (binding?.source === 'node_output') {
+            return { ...binding, node_id: replaceId(binding.node_id) }
+          }
+          if (binding?.source === 'template') {
+            return {
+              ...binding,
+              parts: (binding.parts || []).map((part) =>
+                part?.source === 'node_output'
+                  ? { ...part, node_id: replaceId(part.node_id) }
+                  : part,
+              ),
+            }
+          }
+          return binding
+        }
         desiredCanvas = {
           ...desiredCanvas,
           nodes: desiredCanvas.nodes.map((node) => ({
             ...node,
             id: replaceId(node.id),
+            bindings: Object.fromEntries(
+              Object.entries(node.bindings || {}).map(([key, binding]) => [
+                key,
+                remapBinding(binding),
+              ]),
+            ),
           })),
           edges: desiredCanvas.edges.map((edge) => ({
             ...edge,
@@ -517,6 +524,29 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
           target_port: edge.target_port,
         })
         currentEdgeIdentities.add(edgeIdentity(edge))
+      }
+
+      const createdNodeIds = new Set(remappedNodeIds.values())
+      for (const node of desiredCanvas.nodes) {
+        const original = originalCanvas.nodes.find((item) => item.id === node.id)
+        if (!createdNodeIds.has(node.id) && (!original || sameNodeContent(original, node)))
+          continue
+        const setting = { ...(node.setting || {}) }
+        for (const field of Object.keys(node.bindings || {})) {
+          delete setting[field]
+        }
+        await persist(
+          `/api/workflows/${targetWorkflow}/nodes/${encodeURIComponent(node.id)}`,
+          'PUT',
+          {
+            node_type: node.node_type,
+            node_type_version: node.node_type_version,
+            name: node.name,
+            position: node.position,
+            setting,
+            bindings: node.bindings || {},
+          },
+        )
       }
 
       setCurrentCanvas(serverCanvas)

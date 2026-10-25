@@ -13,7 +13,7 @@
       { "key": "replacement", "label": "Replace with", "description": "Text to use in place of each match.", "kind": "string", "required": false, "nullable": false, "default": "", "max_length": 8192, "choices": [] }
     ],
     "inputs": [{ "id": "in", "label": "Start this step" }],
-    "outputs": [{ "id": "out", "label": "Text formatted", "max_connections": 1 }],
+    "outputs": [{ "id": "out", "label": "Text formatted", "max_connections": null }],
     "execution": { "kind": "format_text" },
     "data_outputs": [{ "key": "result", "label": "Formatted text", "description": "The resulting text.", "kind": "string", "nullable": false }],
     "duration_hint": { "min_ms": 1, "default_ms": 2, "max_ms": 50 }

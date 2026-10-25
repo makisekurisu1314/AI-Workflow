@@ -33,6 +33,7 @@ use crate::{
     },
     shared::types::id::{ExecutionId, TaskId, UserId, WorkflowId, WorkspaceId},
 };
+use futures_util::TryStreamExt;
 use mongodb::{
     ClientSession, Database, IndexModel,
     bson::{self, Document, doc},
@@ -44,6 +45,7 @@ use std::sync::Arc;
 pub struct MongoExecutionRepository {
     snapshot_validator: Arc<dyn WorkflowSnapshotValidator<Transaction = ClientSession>>,
     pub(super) poll_interval_ms: u64,
+    pub(super) max_parallel_nodes: usize,
     pub(super) database: Database,
     pub(super) transaction: WorkspaceTransaction,
     pub(super) prediction: crate::app::config::PredictionConfig,
@@ -137,11 +139,13 @@ impl MongoExecutionRepository {
         database: Database,
         prediction: crate::app::config::PredictionConfig,
         poll_interval_ms: u64,
+        max_parallel_nodes: usize,
         snapshot_validator: Arc<dyn WorkflowSnapshotValidator<Transaction = ClientSession>>,
     ) -> Self {
         Self {
             snapshot_validator,
             poll_interval_ms,
+            max_parallel_nodes,
             prediction,
             transaction: WorkspaceTransaction::new(database.clone()),
             database,
@@ -879,76 +883,174 @@ impl ExecutionRepository for MongoExecutionRepository {
 
     async fn claim(&self) -> Result<ExecutionClaim, Error> {
         let now = bson::DateTime::now().to_chrono();
-        let candidate = self.database.collection::<ExecutionDocument>("executions").find_one(doc! {"$or": [{"status": "queued"}, {"status": "running", "lease_until": {"$lte": bson::DateTime::from_chrono(now)}}]}).sort(doc! {"updated_at": 1, "id": 1}).await.map(|record| record.map(ExecutionDocument::into_domain)).map_err(storage)?;
-        let Some(candidate) = candidate else {
-            return Ok(ExecutionClaim::Idle);
+        let now_bson = bson::DateTime::from_chrono(now);
+        let collection = self.database.collection::<ExecutionDocument>("executions");
+        let expired = collection
+            .find_one(doc! {"status": "running", "nodes": {"$elemMatch": {"status": "running", "lease_until": {"$lte": now_bson}}}})
+            .sort(doc! {"updated_at": 1, "id": 1})
+            .await
+            .map_err(storage)?;
+        let candidates = if let Some(expired) = expired {
+            vec![expired]
+        } else if let Some(queued) = collection
+            .find_one(doc! {"status": "queued"})
+            .sort(doc! {"updated_at": 1, "id": 1})
+            .await
+            .map_err(storage)?
+        {
+            vec![queued]
+        } else {
+            let cursor = collection
+                .find(doc! {"status": "running", "nodes": {"$elemMatch": {"status": "pending"}}})
+                .sort(doc! {"updated_at": 1, "id": 1})
+                .limit(1000)
+                .await
+                .map_err(storage)?;
+            cursor.try_collect().await.map_err(storage)?
         };
-        let mut session = self.transaction.begin().await?;
-        let previous = self.load(candidate.id, &mut session).await?;
-        if previous.revision != candidate.revision {
-            return Err(Error::Conflict);
-        }
-        let mut current = previous.clone();
-        if current.status == ExecutionStatus::Running {
-            current.stop(ExecutionStatus::Failed, Some("EXECUTION_INTERRUPTED"), now);
-            let event = Self::event(&current, action::EXECUTION_FAILED);
-            self.save(&previous, &mut current, Some(event), &mut session)
-                .await?;
-            WorkspaceTransaction::commit(&mut session).await?;
-            return Ok(ExecutionClaim::Advanced);
-        }
-        let workspace = match self.authorize_execution(&current, &mut session).await {
-            Ok(workspace) => workspace,
-            Err(Error::Forbidden | Error::NotFound) => {
-                current.stop(
-                    ExecutionStatus::Failed,
-                    Some("EXECUTION_AUTHORIZATION_REVOKED"),
-                    now,
-                );
+        for candidate in candidates {
+            let candidate: Execution = candidate.into();
+            let has_expired_lease = candidate.nodes.iter().any(|node| {
+                node.status == NodeStatus::Running
+                    && node.lease_until.is_none_or(|until| until <= now)
+            });
+            let running_count = candidate
+                .nodes
+                .iter()
+                .filter(|node| node.status == NodeStatus::Running)
+                .count();
+            if candidate.status == ExecutionStatus::Running
+                && !has_expired_lease
+                && running_count >= self.max_parallel_nodes
+            {
+                continue;
+            }
+            let mut session = self.transaction.begin().await?;
+            let previous = self.load(candidate.id, &mut session).await?;
+            if previous.revision != candidate.revision {
+                continue;
+            }
+            let mut current = previous.clone();
+            if current.status == ExecutionStatus::Running && has_expired_lease {
+                current.stop(ExecutionStatus::Failed, Some("EXECUTION_INTERRUPTED"), now);
                 let event = Self::event(&current, action::EXECUTION_FAILED);
                 self.save(&previous, &mut current, Some(event), &mut session)
                     .await?;
                 WorkspaceTransaction::commit(&mut session).await?;
                 return Ok(ExecutionClaim::Advanced);
             }
-            Err(error) => return Err(error),
-        };
-        let snapshot = self.snapshot(&current, &mut session).await?;
-        let Some(index) = current.schedule(&snapshot, now) else {
-            let pending = current
-                .nodes
-                .iter()
-                .any(|node| node.status == NodeStatus::Pending);
-            if pending {
-                current.stop(ExecutionStatus::Failed, Some("SCHEDULING_BLOCKED"), now);
-            } else {
-                current.status = ExecutionStatus::Completed;
-                current.finished_at = Some(now);
+            let workspace = match self.authorize_execution(&current, &mut session).await {
+                Ok(workspace) => workspace,
+                Err(Error::Forbidden | Error::NotFound) => {
+                    current.stop(
+                        ExecutionStatus::Failed,
+                        Some("EXECUTION_AUTHORIZATION_REVOKED"),
+                        now,
+                    );
+                    let event = Self::event(&current, action::EXECUTION_FAILED);
+                    self.save(&previous, &mut current, Some(event), &mut session)
+                        .await?;
+                    WorkspaceTransaction::commit(&mut session).await?;
+                    return Ok(ExecutionClaim::Advanced);
+                }
+                Err(error) => return Err(error),
+            };
+            let snapshot = self.snapshot(&current, &mut session).await?;
+            let scheduled_index = current.schedule(&snapshot, now);
+            let Some(index) = scheduled_index else {
+                let pending = current
+                    .nodes
+                    .iter()
+                    .any(|node| node.status == NodeStatus::Pending);
+                let running = current
+                    .nodes
+                    .iter()
+                    .any(|node| node.status == NodeStatus::Running);
+                if pending && running {
+                    if current
+                        .nodes
+                        .iter()
+                        .zip(&previous.nodes)
+                        .any(|(current, previous)| current.status != previous.status)
+                    {
+                        current.revision += 1;
+                        current.updated_at = now;
+                        self.save(&previous, &mut current, None, &mut session)
+                            .await?;
+                        WorkspaceTransaction::commit(&mut session).await?;
+                        return Ok(ExecutionClaim::Advanced);
+                    }
+                    continue;
+                } else if pending {
+                    current.stop(ExecutionStatus::Failed, Some("SCHEDULING_BLOCKED"), now);
+                } else if current
+                    .nodes
+                    .iter()
+                    .any(|node| node.status == NodeStatus::Failed)
+                {
+                    current.status = ExecutionStatus::Failed;
+                    current.finished_at = Some(now);
+                } else {
+                    current.status = ExecutionStatus::Completed;
+                    current.finished_at = Some(now);
+                }
+                let event = current.status.terminal().then(|| {
+                    Self::event(
+                        &current,
+                        if current.status == ExecutionStatus::Completed {
+                            action::EXECUTION_COMPLETED
+                        } else {
+                            action::EXECUTION_FAILED
+                        },
+                    )
+                });
+                self.save(&previous, &mut current, event, &mut session)
+                    .await?;
+                WorkspaceTransaction::commit(&mut session).await?;
+                return Ok(ExecutionClaim::Advanced);
+            };
+            let now = bson::DateTime::now().to_chrono();
+            current.nodes[index].started_at = Some(now);
+            let (definition, settings) = match current.settings(&snapshot, index) {
+                Ok(value) => value,
+                Err(code) => {
+                    current.nodes[index].status = NodeStatus::Running;
+                    current.stop(
+                        ExecutionStatus::Failed,
+                        Some(code),
+                        bson::DateTime::now().to_chrono(),
+                    );
+                    let event = Self::event(&current, action::EXECUTION_FAILED);
+                    self.save(&previous, &mut current, Some(event), &mut session)
+                        .await?;
+                    WorkspaceTransaction::commit(&mut session).await?;
+                    return Ok(ExecutionClaim::Advanced);
+                }
+            };
+            let mut credential = None;
+            let mut error = None;
+            if let Some(ExecutionDefinition::Http {
+                credential_field: Some(field),
+                credential_injection: Some(injection),
+                ..
+            }) = &definition.execution
+            {
+                if !workspace.can(current.started_by, Permission::UseCredentials) {
+                    error = Some("CREDENTIAL_ACCESS_DENIED");
+                } else {
+                    credential = self.database.collection::<CredentialDocument>("credentials").find_one(doc! {"id": settings.get(field).and_then(Value::as_str).unwrap_or(""), "workspace_id": current.workspace_id.to_string(), "deleted": false}).session(&mut session).await.map(|record| record.map(CredentialDocument::into_domain)).map_err(storage)?;
+                    if credential.as_ref().is_none_or(|item| {
+                        item.kind != injection.kind() || item.encrypted_secret.is_none()
+                    }) {
+                        error = Some("CREDENTIAL_UNAVAILABLE");
+                    }
+                }
             }
-            let event = current.status.terminal().then(|| {
-                Self::event(
-                    &current,
-                    if current.status == ExecutionStatus::Completed {
-                        action::EXECUTION_COMPLETED
-                    } else {
-                        action::EXECUTION_FAILED
-                    },
-                )
-            });
-            self.save(&previous, &mut current, event, &mut session)
-                .await?;
-            WorkspaceTransaction::commit(&mut session).await?;
-            return Ok(ExecutionClaim::Advanced);
-        };
-        let now = bson::DateTime::now().to_chrono();
-        current.nodes[index].started_at = Some(now);
-        let (definition, settings) = match current.settings(&snapshot, index) {
-            Ok(value) => value,
-            Err(code) => {
-                current.nodes[index].status = NodeStatus::Running;
+            current.nodes[index].status = NodeStatus::Running;
+            if let Some(error) = error {
                 current.stop(
                     ExecutionStatus::Failed,
-                    Some(code),
+                    Some(error),
                     bson::DateTime::now().to_chrono(),
                 );
                 let event = Self::event(&current, action::EXECUTION_FAILED);
@@ -957,65 +1059,49 @@ impl ExecutionRepository for MongoExecutionRepository {
                 WorkspaceTransaction::commit(&mut session).await?;
                 return Ok(ExecutionClaim::Advanced);
             }
-        };
-        let mut credential = None;
-        let mut error = None;
-        if let Some(ExecutionDefinition::Http {
-            credential_field: Some(field),
-            credential_injection: Some(injection),
-            ..
-        }) = &definition.execution
-        {
-            if !workspace.can(current.started_by, Permission::UseCredentials) {
-                error = Some("CREDENTIAL_ACCESS_DENIED");
-            } else {
-                credential = self.database.collection::<CredentialDocument>("credentials").find_one(doc! {"id": settings.get(field).and_then(Value::as_str).unwrap_or(""), "workspace_id": current.workspace_id.to_string(), "deleted": false}).session(&mut session).await.map(|record| record.map(CredentialDocument::into_domain)).map_err(storage)?;
-                if credential.as_ref().is_none_or(|item| {
-                    item.kind != injection.kind() || item.encrypted_secret.is_none()
-                }) {
-                    error = Some("CREDENTIAL_UNAVAILABLE");
-                }
-            }
-        }
-        current.nodes[index].status = NodeStatus::Running;
-        if let Some(error) = error {
-            current.stop(
-                ExecutionStatus::Failed,
-                Some(error),
-                bson::DateTime::now().to_chrono(),
-            );
-            let event = Self::event(&current, action::EXECUTION_FAILED);
-            self.save(&previous, &mut current, Some(event), &mut session)
+            let lease_id = ulid::Ulid::generate().to_string();
+            let lease_until = now + chrono::Duration::seconds(NODE_LEASE_SECONDS);
+            current.nodes[index].lease_id = Some(lease_id.clone());
+            current.nodes[index].lease_until = Some(lease_until);
+            current.status = ExecutionStatus::Running;
+            current.active_node_id = current
+                .nodes
+                .iter()
+                .find(|node| node.status == NodeStatus::Running)
+                .map(|node| node.node_id);
+            current.lease_until = current
+                .nodes
+                .iter()
+                .filter(|node| node.status == NodeStatus::Running)
+                .filter_map(|node| node.lease_until)
+                .max();
+            let event = credential.as_ref().map(|credential| {
+                let mut event = Self::event(&current, action::CREDENTIAL_EXECUTION_AUTHORIZED)
+                    .target("credential", credential.id);
+                event.metadata.job_id = Some(current.id.to_string());
+                event.metadata.initiator = Some(crate::modules::audit::domain::AuditActor {
+                    kind: ActorKind::User,
+                    id: Some(current.started_by.to_string()),
+                });
+                event
+            });
+            self.save(&previous, &mut current, event, &mut session)
                 .await?;
             WorkspaceTransaction::commit(&mut session).await?;
-            return Ok(ExecutionClaim::Advanced);
+            let mut variables: Map<_, _> = snapshot.variables.into_iter().collect();
+            variables.extend(current.input.clone());
+            return Ok(ExecutionClaim::Job(Box::new(ExecutionJob {
+                execution: current,
+                index,
+                definition,
+                settings,
+                variables,
+                credential,
+                lease_id,
+                lease_until,
+            })));
         }
-        current.status = ExecutionStatus::Running;
-        current.active_node_id = Some(current.nodes[index].node_id);
-        current.lease_until = Some(now + chrono::Duration::seconds(NODE_LEASE_SECONDS));
-        let event = credential.as_ref().map(|credential| {
-            let mut event = Self::event(&current, action::CREDENTIAL_EXECUTION_AUTHORIZED)
-                .target("credential", credential.id);
-            event.metadata.job_id = Some(current.id.to_string());
-            event.metadata.initiator = Some(crate::modules::audit::domain::AuditActor {
-                kind: ActorKind::User,
-                id: Some(current.started_by.to_string()),
-            });
-            event
-        });
-        self.save(&previous, &mut current, event, &mut session)
-            .await?;
-        WorkspaceTransaction::commit(&mut session).await?;
-        let mut variables: Map<_, _> = snapshot.variables.into_iter().collect();
-        variables.extend(current.input.clone());
-        Ok(ExecutionClaim::Job(Box::new(ExecutionJob {
-            execution: current,
-            index,
-            definition,
-            settings,
-            variables,
-            credential,
-        })))
+        Ok(ExecutionClaim::Idle)
     }
 
     async fn finish(&self, job: &ExecutionJob, result: NodeResult) -> Result<(), Error> {
@@ -1038,19 +1124,19 @@ impl ExecutionRepository for MongoExecutionRepository {
         };
         let mut session = self.transaction.begin().await?;
         let previous = self.load(job.execution.id, &mut session).await?;
+        let Some(node_run) = previous.nodes.get(job.index) else {
+            return Err(Error::Conflict);
+        };
         if previous.status != ExecutionStatus::Running
-            || previous
+            || node_run.status != NodeStatus::Running
+            || node_run.lease_id.as_deref() != Some(job.lease_id.as_str())
+            || node_run
                 .lease_until
                 .is_none_or(|until| until <= bson::DateTime::now().to_chrono())
-            || previous.active_node_id != job.execution.active_node_id
-            || previous.lease_until != job.execution.lease_until
         {
             return Err(Error::Conflict);
         }
         let mut current = previous.clone();
-        current.status = ExecutionStatus::Queued;
-        current.active_node_id = None;
-        current.lease_until = None;
         let node = &mut current.nodes[job.index];
         match result {
             NodeResult::Completed { outputs, ports } => {
@@ -1058,15 +1144,46 @@ impl ExecutionRepository for MongoExecutionRepository {
                 node.finished_at = Some(finished_at);
                 node.outputs = outputs;
                 node.selected_ports = ports;
+                node.lease_id = None;
+                node.lease_until = None;
             }
-            NodeResult::Failed(code) => {
-                current.stop(ExecutionStatus::Failed, Some(code), finished_at)
-            }
+            NodeResult::Failed(code) => current.fail_node(job.index, code, finished_at),
         }
-        let event = current
-            .status
-            .terminal()
-            .then(|| Self::event(&current, action::EXECUTION_FAILED));
+        if current.status == ExecutionStatus::Running {
+            current.active_node_id = current
+                .nodes
+                .iter()
+                .find(|node| node.status == NodeStatus::Running)
+                .map(|node| node.node_id);
+            current.lease_until = current
+                .nodes
+                .iter()
+                .filter(|node| node.status == NodeStatus::Running)
+                .filter_map(|node| node.lease_until)
+                .max();
+            current.status = if current.active_node_id.is_some() {
+                ExecutionStatus::Running
+            } else if current
+                .nodes
+                .iter()
+                .any(|node| node.status == NodeStatus::Failed)
+            {
+                current.finished_at = Some(finished_at);
+                ExecutionStatus::Failed
+            } else {
+                ExecutionStatus::Queued
+            };
+        }
+        let event = current.status.terminal().then(|| {
+            Self::event(
+                &current,
+                if current.status == ExecutionStatus::Completed {
+                    action::EXECUTION_COMPLETED
+                } else {
+                    action::EXECUTION_FAILED
+                },
+            )
+        });
         self.save(&previous, &mut current, event, &mut session)
             .await?;
         WorkspaceTransaction::commit(&mut session)

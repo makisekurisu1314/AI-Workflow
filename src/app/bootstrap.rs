@@ -80,7 +80,7 @@ pub async fn run() -> std::io::Result<()> {
         .map_err(std::io::Error::other)?;
 
     let credential_repository = crate::modules::credential::infrastructure::mongo_credential_repository::MongoCredentialRepository::from_database(database.clone());
-    let execution_repository = crate::modules::execution::infrastructure::mongo_execution_repository::MongoExecutionRepository::from_database(database.clone(), config.prediction.clone(), config.execution.poll_interval_ms, workflow_repository.clone());
+    let execution_repository = crate::modules::execution::infrastructure::mongo_execution_repository::MongoExecutionRepository::from_database(database.clone(), config.prediction.clone(), config.execution.poll_interval_ms, config.execution.max_parallel_nodes, workflow_repository.clone());
     execution_repository
         .ensure_indexes()
         .await

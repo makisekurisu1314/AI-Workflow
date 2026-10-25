@@ -17,6 +17,8 @@ pub struct ExecutionJob {
     pub settings: Map<String, Value>,
     pub variables: Map<String, Value>,
     pub credential: Option<Credential>,
+    pub lease_id: String,
+    pub lease_until: chrono::DateTime<chrono::Utc>,
 }
 
 pub enum ExecutionClaim {

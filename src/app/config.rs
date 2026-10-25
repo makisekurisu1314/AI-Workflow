@@ -56,6 +56,7 @@ impl NotificationConfig {
 pub struct ExecutionConfig {
     pub allowed_hosts: Vec<String>,
     pub poll_interval_ms: u64,
+    pub max_parallel_nodes: usize,
 }
 
 impl ExecutionConfig {
@@ -85,6 +86,7 @@ impl ExecutionConfig {
         Self {
             allowed_hosts,
             poll_interval_ms: number("EXECUTION_POLL_INTERVAL_MS", 1000, 100, 60000),
+            max_parallel_nodes: number("EXECUTION_MAX_PARALLEL_NODES", 4, 1, 64) as usize,
         }
     }
 }

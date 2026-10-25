@@ -13,7 +13,7 @@
       { "key": "values", "label": "Row values", "description": "Enter the cell values in column order, or connect an array from an earlier step.", "kind": "array", "required": true, "nullable": false, "choices": [] }
     ],
     "inputs": [{ "id": "in", "label": "Start this step" }],
-    "outputs": [{ "id": "out", "label": "Row added", "max_connections": 1 }],
+    "outputs": [{ "id": "out", "label": "Row added", "max_connections": null }],
     "execution": {
       "kind": "http",
       "method": "POST",

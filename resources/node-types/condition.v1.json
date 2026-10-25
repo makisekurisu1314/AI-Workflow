@@ -59,12 +59,12 @@
       {
         "id": "true",
         "label": "Yes",
-        "max_connections": 1
+        "max_connections": null
       },
       {
         "id": "false",
         "label": "No",
-        "max_connections": 1
+        "max_connections": null
       }
     ],
     "execution": {

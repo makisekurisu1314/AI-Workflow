@@ -99,6 +99,10 @@ pub struct NodeRun {
     pub outputs: Map<String, Value>,
     pub selected_ports: Vec<String>,
     pub error_code: Option<String>,
+    #[serde(default)]
+    pub lease_id: Option<String>,
+    #[serde(default)]
+    pub lease_until: Option<DateTime<Utc>>,
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -170,6 +174,8 @@ impl Execution {
                     outputs: Map::new(),
                     selected_ports: Vec::new(),
                     error_code: None,
+                    lease_id: None,
+                    lease_until: None,
                 })
                 .collect(),
             active_node_id: None,
@@ -192,6 +198,8 @@ impl Execution {
                     } else {
                         NodeStatus::Cancelled
                     };
+                node.lease_id = None;
+                node.lease_until = None;
             }
         }
         self.status = status;
@@ -199,6 +207,43 @@ impl Execution {
         self.active_node_id = None;
         self.lease_until = None;
         self.finished_at = Some(now);
+    }
+
+    pub fn fail_node(&mut self, index: usize, code: &str, now: DateTime<Utc>) {
+        if let Some(node) = self.nodes.get_mut(index) {
+            node.status = NodeStatus::Failed;
+            node.error_code = Some(code.to_owned());
+            node.finished_at = Some(now);
+            node.lease_id = None;
+            node.lease_until = None;
+        }
+        for node in &mut self.nodes {
+            if node.status == NodeStatus::Pending {
+                node.status = NodeStatus::Cancelled;
+                node.finished_at = Some(now);
+                node.lease_id = None;
+                node.lease_until = None;
+            }
+        }
+        self.error_code.get_or_insert_with(|| code.to_owned());
+        self.active_node_id = self
+            .nodes
+            .iter()
+            .find(|node| node.status == NodeStatus::Running)
+            .map(|node| node.node_id);
+        self.lease_until = self
+            .nodes
+            .iter()
+            .filter(|node| node.status == NodeStatus::Running)
+            .filter_map(|node| node.lease_until)
+            .max();
+        if self.active_node_id.is_some() {
+            self.status = ExecutionStatus::Running;
+            self.finished_at = None;
+        } else {
+            self.status = ExecutionStatus::Failed;
+            self.finished_at = Some(now);
+        }
     }
 
     pub fn schedule(&mut self, snapshot: &WorkflowVersion, now: DateTime<Utc>) -> Option<usize> {

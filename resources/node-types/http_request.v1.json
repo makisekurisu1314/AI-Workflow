@@ -12,7 +12,7 @@
       { "key": "body", "label": "JSON body", "description": "The JSON object to send to the API.", "kind": "object", "required": true, "nullable": false, "choices": [] }
     ],
     "inputs": [{ "id": "in", "label": "Start this step" }],
-    "outputs": [{ "id": "out", "label": "Request complete", "max_connections": 1 }],
+    "outputs": [{ "id": "out", "label": "Request complete", "max_connections": null }],
     "execution": {
       "kind": "http",
       "method": "POST",
