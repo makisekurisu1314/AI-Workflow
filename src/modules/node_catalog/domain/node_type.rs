@@ -460,9 +460,14 @@ pub enum ExecutionDefinition {
     Trigger {
         trigger: TriggerKind,
     },
+    Email,
     Http {
         method: HttpMethod,
         url: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        url_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        method_field: Option<String>,
         path: Vec<ValueBinding>,
         query: std::collections::BTreeMap<String, ValueBinding>,
         headers: std::collections::BTreeMap<String, ValueBinding>,
@@ -480,6 +485,8 @@ pub enum ExecutionDefinition {
         max_retries: u8,
     },
     Condition,
+    FilterList,
+    FormatText,
     AiText,
     AiStructured,
 }
@@ -636,6 +643,26 @@ impl NodeType {
             Some(execution @ ExecutionDefinition::Http { .. }) => {
                 crate::modules::node_catalog::domain::http::validate(self, execution)?;
             }
+            Some(ExecutionDefinition::Email) => {
+                let required = ["to", "subject", "body"];
+                if required.iter().any(|key| {
+                    !self.fields.iter().any(|field| {
+                        field.key == *key
+                            && field.kind == SettingKind::String
+                            && field.required
+                            && !field.nullable
+                    })
+                }) || self.fields.len() != required.len()
+                    || self.data_outputs.len() != 1
+                    || !self.data_outputs.iter().any(|output| {
+                        output.key == "sent"
+                            && output.kind == SettingKind::Boolean
+                            && !output.nullable
+                    })
+                {
+                    return Err("Email execution settings or outputs do not match the executor");
+                }
+            }
             Some(ExecutionDefinition::AiText | ExecutionDefinition::AiStructured) => {
                 crate::modules::node_catalog::domain::ai::validate(self)?;
             }
@@ -668,6 +695,89 @@ impl NodeType {
             }
             Some(ExecutionDefinition::Condition) => {
                 self.validate_builtin_execution()?;
+            }
+            Some(ExecutionDefinition::FilterList) => {
+                let fields_match = self.fields.len() == 4
+                    && [
+                        ("items", SettingKind::Array),
+                        ("column_index", SettingKind::Integer),
+                        ("operator", SettingKind::String),
+                        ("value", SettingKind::String),
+                    ]
+                    .iter()
+                    .all(|(key, kind)| {
+                        self.fields.iter().any(|field| {
+                            field.key == *key
+                                && field.kind == *kind
+                                && field.required
+                                && !field.nullable
+                        })
+                    })
+                    && self.fields.iter().any(|field| {
+                        field.key == "operator"
+                            && field.choices.len() == 2
+                            && field
+                                .choices
+                                .iter()
+                                .all(|choice| matches!(choice.as_str(), "equals" | "contains"))
+                    })
+                    && self.fields.iter().any(|field| {
+                        field.key == "column_index"
+                            && field.minimum == Some(0)
+                            && field.maximum == Some(255)
+                    });
+                let outputs_match = self.data_outputs.len() == 2
+                    && self.data_outputs.iter().any(|output| {
+                        output.key == "rows"
+                            && output.kind == SettingKind::Array
+                            && !output.nullable
+                    })
+                    && self.data_outputs.iter().any(|output| {
+                        output.key == "count"
+                            && output.kind == SettingKind::Integer
+                            && !output.nullable
+                    });
+                if !fields_match || !outputs_match {
+                    return Err("Filter list settings or outputs do not match the executor");
+                }
+            }
+            Some(ExecutionDefinition::FormatText) => {
+                let fields_match = self.fields.len() == 4
+                    && ["input", "operation", "search", "replacement"]
+                        .iter()
+                        .all(|key| {
+                            self.fields
+                                .iter()
+                                .any(|field| field.key == *key && field.kind == SettingKind::String)
+                        })
+                    && self
+                        .fields
+                        .iter()
+                        .any(|field| field.key == "input" && field.required && !field.nullable)
+                    && self.fields.iter().any(|field| {
+                        field.key == "operation"
+                            && field.required
+                            && !field.nullable
+                            && field.choices.len() == 4
+                            && field.choices.iter().all(|choice| {
+                                matches!(
+                                    choice.as_str(),
+                                    "trim" | "uppercase" | "lowercase" | "replace"
+                                )
+                            })
+                    })
+                    && self.fields.iter().all(|field| {
+                        !matches!(field.key.as_str(), "search" | "replacement") || !field.required
+                    });
+                let outputs_match = self.data_outputs.len() == 1
+                    && self.data_outputs.iter().any(|output| {
+                        output.key == "result"
+                            && output.kind == SettingKind::String
+                            && !output.nullable
+                    });
+                if !fields_match || !outputs_match {
+                    return Err("Format text settings or outputs do not match the executor");
+                }
             }
             _ => {}
         }

@@ -148,6 +148,7 @@ impl CanvasService {
 
 #[derive(Clone)]
 pub struct CanvasServiceDependencies {
+    pub(crate) ai_service: Option<std::sync::Arc<crate::modules::ai::application::AiService>>,
     pub(crate) credential_repository: std::sync::Arc<
         dyn crate::modules::credential::application::credential_repository::CredentialRepository,
     >,

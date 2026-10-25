@@ -188,9 +188,23 @@ The actual API/Worker/DB integration verification is documented in [AI integrati
 
 ## Natural-language workflow draft generation
 
-`POST /api/workspaces/{workspace_id}/ai/workflow-drafts` generates an editable proposal without storing a workflow. Select 1–8 exact published node type/version pairs from the existing catalog and provide a prompt (maximum 4000 UTF-8 bytes). Requires `workflows.read`, `workflows.create`, and `credentials.use`; the selected/default model must support strict structured output. Uses existing workspace AI quotas, concurrency limits and usage/audit records (`purpose: workflow_draft`), plus 10 attempts per actor per process per 15-minute window. The same reserved request key cannot call the provider again. Transport failures are not retried. Optional bounded validation repair is described below.
+`POST /api/workspaces/{workspace_id}/ai/workflow-drafts` generates an editable proposal without storing a workflow. Provide a prompt (maximum 4000 UTF-8 bytes). `node_types` is optional: when omitted or empty, the server ranks published executable definitions against ASCII keyword matches from the prompt and gives the model up to 8 relevant definitions; explicitly providing 1–8 exact node type/version pairs still restricts generation to those definitions. For an edit request, existing canvas node definitions are retained in the model's available catalog. Requires `workflows.read`, `workflows.create`, and `credentials.use`; the selected/default model must support strict structured output. Uses existing workspace AI quotas, concurrency limits and usage/audit records (`purpose: workflow_draft`), plus 10 attempts per actor per process per 15-minute window. The same reserved request key cannot call the provider again. Transport failures are not retried. Optional bounded validation repair and semantic review are described below.
 
-The prompt and selected definitions' display metadata, setting schemas and ports are sent to the configured AI provider. Credential secrets, stored workflows and execution histories are not loaded into this request. Do not put secrets in your prompt or registered field defaults/descriptions. Total provider instruction/input is limited to 32768 bytes. The existing configured output-token limit, 6000-byte text response and 8192-byte decoded output budget still apply; large requests may need fewer nodes. Raw prompts and proposals are not added to the usage ledger.
+Set `semantic_review: true` on a draft or edit request to ask the selected model for an additional intent-alignment review. It checks missing steps, unsuitable nodes, ordering, connections and unsupported requirements against the original request and proposal. The review is advisory and costs another model call. If issues are found and `max_repairs` has remaining attempts, the generator makes a bounded correction and reviews the corrected result; unresolved issues with affected node IDs are returned in `semantic_review.issues` for the user to inspect. The existing deterministic graph and node-setting validation still runs after each generated proposal. A passed semantic review does not guarantee business correctness.
+
+Generation feedback is available through `POST /api/workspaces/{workspace_id}/ai/feedback`. Submit the `usage_id` returned by a successful workflow draft or edit, a rating from 1 to 5, and up to five distinct fixed tags: `wrong_nodes`, `missing_steps`, `incorrect_connections`, `incorrect_settings`, `ignored_instruction`, or `other`. The caller must have `credentials.use` or `credentials.manage` and must own that successful generation. Repeating feedback for the same usage ID updates the caller's existing rating. The record stores only the usage ID, actor, provider/model/purpose, rating, tags, and timestamps; it never stores prompts or generated proposals. `GET /api/workspaces/{workspace_id}/ai/feedback/summary?days=30` returns average rating, rating counts, and issue-tag counts grouped by provider, model, and purpose for 1–90 days. This summary requires `credentials.manage`.
+
+```powershell
+$feedbackBody = @{
+    usage_id = $preview.usage_id
+    rating = 2
+    tags = @('missing_steps', 'incorrect_connections')
+} | ConvertTo-Json -Compress
+Invoke-RestMethod "$base/api/workspaces/$workspaceId/ai/feedback" -Method Post -Headers $headers -ContentType 'application/json' -Body $feedbackBody
+Invoke-RestMethod "$base/api/workspaces/$workspaceId/ai/feedback/summary?days=30" -Headers $headers
+```
+
+The prompt and selected definitions' display metadata, setting schemas and ports are sent to the configured AI provider. Automatic catalog selection uses local keyword matching to reduce the catalog to at most 8 candidates; the model chooses the final nodes from those candidates. It does not send stored workflows or execution histories to the provider, and it is not a semantic search index. Credential secrets are never loaded into this request. Do not put secrets in your prompt or registered field defaults/descriptions. Total provider instruction/input is limited to 32768 bytes. The existing configured output-token limit, 6000-byte text response and 8192-byte decoded output budget still apply; large requests may need fewer nodes. Raw prompts and proposals are not added to the usage ledger.
 
 Draft generation supports 1–6 nodes, at most 12 edges, acyclic graphs, static settings and automatic data bindings. The catalog context includes declared data outputs. Generated bindings support workflow input, upstream node outputs, JSON Pointer selection and scalar string templates. Temporary model node keys are remapped to real node IDs, including template references. The backend rejects unknown references/outputs, static-setting conflicts, incompatible types, prohibited targets and sources without an upstream path, both during generation and confirmation. Existing canvas APIs remain available for editing. Unknown required values should be omitted, and generated credential/AI connection references are stripped. Backend validation rejects unknown types, invalid versions/ports/settings, duplicate nodes/edges and cycles. Full-validation issues such as missing required fields are returned in `issues`; unfinished drafts may still be saved. `valid` and `validation_scope: graph_and_node_settings` describe configuration checks only, not business correctness, publication authorization or external availability. Always review model-generated content and destinations.
 
@@ -201,10 +215,6 @@ $draftBody = @{
     request_key = [guid]::NewGuid().ToString('N')
     prompt = 'Create a manual workflow that asks AI to write a short welcome message.'
     connection_id = $null
-    node_types = @(
-        @{ node_type = 'manual_trigger'; version = 1 }
-        @{ node_type = 'ai_generate_text'; version = 1 }
-    )
 } | ConvertTo-Json -Depth 20
 $preview = (Invoke-RestMethod "$base/api/workspaces/$workspaceId/ai/workflow-drafts" -Method Post -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($draftBody))).data
 $preview | ConvertTo-Json -Depth 30
@@ -269,15 +279,15 @@ $saved = (Invoke-RestMethod "$base/api/workflows/$workflowId/ai/edits/confirm" -
 $saved.workflow
 ```
 
-## Bounded validation repair
+## Bounded validation repair and semantic review
 
-Both draft generation and existing-workflow edit generation accept `max_repairs` (0–2, default 0). Set it to 1 to allow one additional model call after a repairable validation failure. Each call reserves its own request/output allowance and concurrency slot and records usage/audit events. This is validation repair, not a retry of an uncertain transport request; it may consume up to three calls when set to 2.
+Both draft generation and existing-workflow edit generation accept `max_repairs` (0–2, default 0). Set it to 1 to allow one additional model call after a repairable validation failure. When `semantic_review` is enabled, remaining attempts can also correct issues reported by the optional intent review. Each generation and review call reserves its own request/output allowance and concurrency slot and records usage/audit events. This does not retry an uncertain transport request; with semantic review enabled and two repairs, a request can use up to six calls.
 
 Repairable failures include invalid JSON/schema, malformed draft output, invalid graph structure, settings or bindings. The model receives the original request/catalog/current draft, the previous structured response when available, and up to 32 validation issues. It must return a full corrected proposal. Issue node references are converted back to model keys. Every response goes through the same validators, ID conversion and protected-setting restoration. Prompts, prior responses and generated canvases are not stored in the usage ledger or audit events.
 
 Missing required values that are allowed in unfinished drafts remain preview issues and do not trigger additional paid calls. Unsupported requests, unavailable registered definitions/credentials, revoked permissions, stale revisions, limits, provider auth/rate failures, refusals, truncation, oversized responses and timeouts stop the operation. A rejected JSON/schema response may have no available raw response or reported token usage for the repair context.
 
-Successful previews include `attempts`, with each call's usage ID, reported usage and validation error. The existing top-level `usage` and `usage_id` describe the final successful call, not a sum. Null usage means unknown. Repair IDs append `:repair:1` or `:repair:2` to the original usage ID. The original request key remains reserved; resending it never resumes a partially completed sequence or makes another provider call. Use a new key for a deliberate new generation.
+Successful previews include `attempts`, with each call's usage ID, reported usage and validation or semantic-review findings. The existing top-level `usage` and `usage_id` describe the final successful generation call, not a sum. The optional `semantic_review` object includes its own usage ID and token usage. Null usage means unknown. Repair IDs append `:repair:1` or `:repair:2`; semantic review IDs append `:semantic:0`, `:semantic:1` or `:semantic:2`. The original request key remains reserved; resending it never resumes a partially completed sequence or makes another provider call. Use a new key for a deliberate new generation.
 
 If repairable errors remain after the configured limit, the API returns HTTP 422 `AI_REPAIR_FAILED`, with `error.details.attempts` and `last_error`. The same error is used when adding feedback would exceed the 32768-byte input budget, with last_error code `AI_REPAIR_CONTEXT_TOO_LARGE`; no oversized repair is dispatched. With max_repairs 0 the original validation error remains unchanged. Non-repairable errors keep their ordinary API status/code; use the usage endpoint to inspect already reserved attempts. No proposal is automatically saved, published or executed. Editing checks the original revision before each reservation and after generation.
 
@@ -286,6 +296,7 @@ $body = @{
     request_key = [guid]::NewGuid().ToString('N')
     prompt = 'Run manually, summarize workflow input source_text with AI, then rewrite that summary more briefly in another AI node.'
     max_repairs = 1
+    semantic_review = $true
     node_types = @(
         @{ node_type = 'manual_trigger'; version = 1 }
         @{ node_type = 'ai_generate_text'; version = 1 }
@@ -296,4 +307,4 @@ $preview.attempts | ConvertTo-Json -Depth 20
 $preview.proposal | ConvertTo-Json -Depth 30
 ```
 
-For existing-workflow edits, add the same `max_repairs` field to the edit generation request. Confirmation remains a separate model-free API call. Allow client timeouts for up to three sequential model deadlines when opting into two repairs.
+For existing-workflow edits, add the same `max_repairs` and optional `semantic_review` fields to the edit generation request. Confirmation remains a separate model-free API call. Allow client timeouts for up to six sequential model deadlines when using semantic review with two repairs.

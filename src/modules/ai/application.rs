@@ -55,6 +55,18 @@ pub trait AiStore: Send + Sync {
         before: Option<String>,
         limit: u32,
     ) -> Result<serde_json::Value, &'static str>;
+    async fn submit_feedback(
+        &self,
+        workspace: WorkspaceId,
+        actor: UserId,
+        input: AiFeedbackInput,
+    ) -> Result<serde_json::Value, &'static str>;
+    async fn feedback_summary(
+        &self,
+        workspace: WorkspaceId,
+        actor: UserId,
+        days: u32,
+    ) -> Result<serde_json::Value, &'static str>;
 }
 
 pub trait AiSecrets: Send + Sync {

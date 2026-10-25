@@ -192,7 +192,11 @@ impl MongoNodeTypeRepository {
             .map(|record| record.map(WorkspaceDocument::into_domain))
             .map_err(registry_error)?
             .ok_or(WorkflowRepositoryError::NotFound)?;
-        if workspace.owner_id != actor || definition.builtin {
+        if !workspace.can(
+            actor,
+            crate::modules::workspace::domain::WorkspacePermission::ManageNodeTypes,
+        ) || definition.builtin
+        {
             return Err(WorkflowRepositoryError::Forbidden);
         }
         let locked = workspaces

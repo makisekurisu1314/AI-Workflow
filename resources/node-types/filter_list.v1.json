@@ -1,0 +1,24 @@
+{
+  "node_type": "filter_list",
+  "version": 1,
+  "definition": {
+    "name": "Find matching rows",
+    "description": "Keep rows whose cell in a selected column matches a value.",
+    "category": "data",
+    "placement": "anywhere",
+    "fields": [
+      { "key": "items", "label": "Rows", "description": "Connect the /values array from Google Sheets: Read rows.", "kind": "array", "required": true, "nullable": false, "choices": [] },
+      { "key": "column_index", "label": "Column number", "description": "The first column is 0, the second is 1, and so on.", "kind": "integer", "required": true, "nullable": false, "minimum": 0, "maximum": 255, "choices": [] },
+      { "key": "operator", "label": "Match rule", "description": "Choose how the cell should match the value.", "kind": "string", "required": true, "nullable": false, "choices": ["equals", "contains"], "choice_labels": { "equals": "Is exactly", "contains": "Contains" } },
+      { "key": "value", "label": "Value to find", "description": "Matching is case-sensitive. Number cells are compared using their JSON text value.", "kind": "string", "required": true, "nullable": false, "max_length": 8192, "choices": [] }
+    ],
+    "inputs": [{ "id": "in", "label": "Start this step" }],
+    "outputs": [{ "id": "out", "label": "Matching rows found", "max_connections": 1 }],
+    "execution": { "kind": "filter_list" },
+    "data_outputs": [
+      { "key": "rows", "label": "Matching rows", "description": "The rows that matched the selected column and rule.", "kind": "array", "nullable": false },
+      { "key": "count", "label": "Number of matches", "description": "The number of matching rows.", "kind": "integer", "nullable": false }
+    ],
+    "duration_hint": { "min_ms": 1, "default_ms": 5, "max_ms": 100 }
+  }
+}

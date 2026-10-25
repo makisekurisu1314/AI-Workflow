@@ -624,7 +624,7 @@ async fn my_membership(
         is_owner,
         can_transfer_ownership: is_owner,
         can_delete_workspace: is_owner,
-        can_manage_roles: is_owner,
+        can_manage_roles: is_owner || workspace.can(user.id, WorkspacePermission::ManageRoles),
     })
     .into_response())
 }

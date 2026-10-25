@@ -6,6 +6,13 @@
 
 | 显示名称 | 标识 / 版本 | 用户填写 | 可供后续步骤使用的结果 |
 | --- | --- | --- | --- |
+| Send an email | email_send / 1 | 收件邮箱、主题、纯文本内容 | sent |
+| Get data from an API | http_get / 1 | HTTPS URL | JSON response object |
+| Send a request to an API | http_request / 1 | HTTPS URL、请求方法、JSON body | JSON response object |
+| Google Sheets: Read rows | google_sheets_read / 1 | Google Bearer 连接、表格 ID、范围 | ValueRange 数据 |
+| Google Sheets: Add a row | google_sheets_append_row / 1 | Google Bearer 连接、表格 ID、范围、行数据 | 更新范围、添加行数 |
+| Find matching rows | filter_list / 1 | 行列表、从 0 开始的列号、匹配规则和值 | 匹配行、数量 |
+| Format text | format_text / 1 | 文本、格式操作 | 格式化后的文本 |
 | Discord: Send a message | discord_send_message / 2 | Discord 连接、频道 ID、消息 | message_id、channel_id |
 | GitHub: Create a work item | github_create_issue / 2 | GitHub 连接、仓库所有者、仓库名、标题、可选详情 | issue_number、issue_url |
 | ntfy: Send a phone notification | ntfy_send_notification / 2 | ntfy 连接、订阅主题、可选标题、消息 | notification_id、topic |
@@ -15,11 +22,13 @@
 
 重启 API 后安装新增定义。使用 GET /api/workspaces/{workspace_id}/node-types 或 GET /api/workflows/{workflow_id}/node-types 查询。列表保留已发布版本；新节点选择器按 node_type 分组并优先展示最高 published version。已有画布仍按自己的 node_type_version 加载，condition v1 没有被覆盖或修改。
 
-执行域名配置已在 .env 和 .env.example 中加入以下域名，并保留原有域名：
+动态 API 节点只允许 HTTPS，并且目标主机必须精确列在 EXECUTION_HTTP_ALLOWED_HOSTS。当前示例配置包含 Google Sheets API 主机：
 
 ```dotenv
-EXECUTION_HTTP_ALLOWED_HOSTS=discord.com,api.github.com,ntfy.sh
+EXECUTION_HTTP_ALLOWED_HOSTS=discord.com,api.github.com,ntfy.sh,sheets.googleapis.com
 ```
+
+通用 HTTP 节点不会接受任意外部主机。部署者需把可信 API 的主机名加入服务器配置后重启服务；请求期间还会检查 DNS 解析地址并禁止访问非公网 IP。
 
 连接通过 POST /api/workspaces/{workspace_id}/credentials 创建，返回的 data.id 放到节点 setting.connection。前端可依据 execution.credential_field 展示已保存连接的选择器，并依据 credential_injection 筛选匹配的凭据 kind。当前 API 尚未提供 Discord 频道或 GitHub 仓库的可选列表，需要填写 ID／名称。
 
@@ -28,6 +37,7 @@ EXECUTION_HTTP_ALLOWED_HOSTS=discord.com,api.github.com,ntfy.sh
 | Discord | api_key | 原始 Bot Token，无需添加 Bot 前缀 |
 | GitHub | bearer_token | 可访问目标仓库且有 Issues 写入权限的令牌 |
 | ntfy | bearer_token | 可向目标 ntfy.sh topic 发布的 access token |
+| Google Sheets | bearer_token | 对目标表格有读取权限；追加行还需要编辑权限 |
 
 凭据使用现有加密存储。画布只保存连接 ID，不保存 token。创建／使用凭据及节点的权限继续使用已有 Workspace 权限。
 
@@ -115,3 +125,23 @@ github_create_issue 的 connection 可引用手动 Bearer 凭据或 GitHub OAuth
 The JSON-installed ai_generate_text v1 node provides Generate text with instruction/input bindings and text/model/usage outputs. Configure an AI provider before execution. See [AI](ai.md).
 
 `ai_extract_data` v1 (Extract information) adds strict, independently validated object output. Its schema is a literal setting; downstream nodes use the existing data output JSON pointers. See [AI](ai.md#extract-information-node).
+
+## Email and generic API
+
+Send an email uses the server's existing SMTP configuration to send plain-text email. Subject is limited to 200 characters and Message to 8192 characters. SMTP acceptance means the message was handed to the mail server; it does not guarantee inbox delivery.
+
+Get data from an API sends GET requests. Send a request to an API supports POST, PUT, PATCH and DELETE with a JSON object body. Both nodes expose the complete JSON object response and limit response size to 256 KiB. The node fails if the status is not accepted, the response is not a JSON object, or the destination is not allowed by the server.
+
+## Google Sheets append row
+
+Google Sheets: Add a row calls the Sheets API append endpoint. `values` should be an array of cell values in column order, such as `["Order 1042", "Ready", 18]`. The saved `connection` must be a `bearer_token` credential with edit access to the spreadsheet. Google access tokens can expire; the current connection management does not refresh Google tokens, so an expired token must be replaced.
+
+## Read and find spreadsheet rows
+
+Google Sheets: Read rows reads a selected range such as `Orders!A1:D200`. It returns the Google ValueRange object. Bind `value_range` with JSON pointer `/values` to the Rows setting of Find matching rows. Column numbering starts at 0, so the first spreadsheet column is 0. The matching rule is case-sensitive and currently supports exact match or contains.
+
+Execution outputs and resolved settings are currently limited to 8 KiB each. Use bounded sheet ranges; large result sets need pagination or a larger output storage design before they can be processed.
+
+## Format text
+
+Format text supports trim, uppercase, lowercase and case-sensitive replace. Replace requires a non-empty search value. The output is available as `result` for later nodes.

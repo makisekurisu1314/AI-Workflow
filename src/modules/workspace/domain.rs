@@ -59,10 +59,14 @@ pub enum WorkspacePermission {
     ReadMembers,
     #[serde(rename = "members.invite")]
     InviteMembers,
+    #[serde(rename = "node_types.manage")]
+    ManageNodeTypes,
+    #[serde(rename = "roles.manage")]
+    ManageRoles,
 }
 
 impl WorkspacePermission {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 19] = [
         Self::ExecuteWorkflows,
         Self::ManageTasks,
         Self::WorkTasks,
@@ -80,6 +84,8 @@ impl WorkspacePermission {
         Self::InviteMembers,
         Self::RemoveMembers,
         Self::AssignMemberRole,
+        Self::ManageNodeTypes,
+        Self::ManageRoles,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -101,6 +107,8 @@ impl WorkspacePermission {
             Self::AssignMemberRole => "members.assign_role",
             Self::ReadMembers => "members.read",
             Self::InviteMembers => "members.invite",
+            Self::ManageNodeTypes => "node_types.manage",
+            Self::ManageRoles => "roles.manage",
         }
     }
 }

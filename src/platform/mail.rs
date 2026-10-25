@@ -82,6 +82,12 @@ pub enum EmailTask {
 
 #[async_trait]
 pub trait Mailer: Send + Sync {
+    async fn send_workflow_email(
+        &self,
+        email: &str,
+        subject: &str,
+        body: &str,
+    ) -> Result<(), String>;
     async fn send_notification(
         &self,
         email: &str,
@@ -139,6 +145,34 @@ impl SmtpMailer {
 
 #[async_trait]
 impl Mailer for SmtpMailer {
+    async fn send_workflow_email(
+        &self,
+        email: &str,
+        subject: &str,
+        body: &str,
+    ) -> Result<(), String> {
+        use lettre::AsyncTransport;
+
+        if subject.trim().is_empty()
+            || subject.chars().count() > 200
+            || body.is_empty()
+            || body.chars().count() > 20000
+        {
+            return Err("Invalid workflow email content".to_owned());
+        }
+        let message = lettre::Message::builder()
+            .from(self.from.clone())
+            .to(email.parse().map_err(|_| "Invalid email")?)
+            .subject(subject)
+            .body(body.to_owned())
+            .map_err(|_| "Invalid workflow email message")?;
+        self.transport
+            .send(message)
+            .await
+            .map(|_| ())
+            .map_err(|_| "SMTP delivery failed".to_owned())
+    }
+
     async fn send_notification(
         &self,
         email: &str,

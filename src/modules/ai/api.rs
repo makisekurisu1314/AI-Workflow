@@ -1,6 +1,6 @@
 use super::{
     application::AiService,
-    domain::{AiDefaults, ConnectionInput, ValidationInput},
+    domain::{AiDefaults, AiFeedbackInput, ConnectionInput, ValidationInput},
 };
 use crate::{
     api::routes::{
@@ -49,6 +49,14 @@ pub fn router() -> Router<AppState> {
             get(defaults).put(set_defaults),
         )
         .route("/api/workspaces/{workspace_id}/ai/usage", get(usage))
+        .route(
+            "/api/workspaces/{workspace_id}/ai/feedback",
+            post(submit_feedback),
+        )
+        .route(
+            "/api/workspaces/{workspace_id}/ai/feedback/summary",
+            get(feedback_summary),
+        )
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(axum::middleware::from_fn(
             crate::api::routes::no_store::no_store,
@@ -275,6 +283,47 @@ async fn usage(
         service(&s)?
             .store
             .usage(workspace(w)?, actor, q.before, q.limit.unwrap_or(50))
+            .await
+            .map_err(error)?,
+    )
+    .into_response())
+}
+
+async fn submit_feedback(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(w): Path<String>,
+    ApiJson(input): ApiJson<AiFeedbackInput>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    Ok(success(
+        service(&s)?
+            .store
+            .submit_feedback(workspace(w)?, actor, input)
+            .await
+            .map_err(error)?,
+    )
+    .into_response())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FeedbackSummaryQuery {
+    days: Option<u32>,
+}
+
+async fn feedback_summary(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(w): Path<String>,
+    query: Result<Query<FeedbackSummaryQuery>, axum::extract::rejection::QueryRejection>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    let Query(q) = query.map_err(|_| error("AI_INVALID_INPUT"))?;
+    Ok(success(
+        service(&s)?
+            .store
+            .feedback_summary(workspace(w)?, actor, q.days.unwrap_or(30))
             .await
             .map_err(error)?,
     )

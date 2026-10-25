@@ -1,0 +1,21 @@
+{
+  "node_type": "format_text",
+  "version": 1,
+  "definition": {
+    "name": "Format text",
+    "description": "Clean up text, change its letter case, or replace a phrase.",
+    "category": "data",
+    "placement": "anywhere",
+    "fields": [
+      { "key": "input", "label": "Text", "description": "The text to format. Connect a value from an earlier step or enter text directly.", "kind": "string", "required": true, "nullable": false, "max_length": 8192, "choices": [] },
+      { "key": "operation", "label": "Action", "description": "Choose how to format the text.", "kind": "string", "required": true, "nullable": false, "choices": ["trim", "uppercase", "lowercase", "replace"], "choice_labels": { "trim": "Remove spaces at the start and end", "uppercase": "Make uppercase", "lowercase": "Make lowercase", "replace": "Replace text" } },
+      { "key": "search", "label": "Text to find", "description": "Required for Replace text. Matching is case-sensitive.", "kind": "string", "required": false, "nullable": false, "default": "", "max_length": 8192, "choices": [] },
+      { "key": "replacement", "label": "Replace with", "description": "Text to use in place of each match.", "kind": "string", "required": false, "nullable": false, "default": "", "max_length": 8192, "choices": [] }
+    ],
+    "inputs": [{ "id": "in", "label": "Start this step" }],
+    "outputs": [{ "id": "out", "label": "Text formatted", "max_connections": 1 }],
+    "execution": { "kind": "format_text" },
+    "data_outputs": [{ "key": "result", "label": "Formatted text", "description": "The resulting text.", "kind": "string", "nullable": false }],
+    "duration_hint": { "min_ms": 1, "default_ms": 2, "max_ms": 50 }
+  }
+}

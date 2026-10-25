@@ -160,27 +160,29 @@ impl HttpNodeExecutor for ReqwestNodeExecutor {
                 }
                 body.extend_from_slice(&chunk);
             }
-            let outputs = http::map_response(&job.definition, status, &headers, &body)
-                .map_err(|error| match error {
-                    "HTTP response status is not accepted" => match status {
-                        400 => "HTTP_RESPONSE_STATUS_400",
-                        401 => "HTTP_RESPONSE_STATUS_401",
-                        403 => "HTTP_RESPONSE_STATUS_403",
-                        404 => "HTTP_RESPONSE_STATUS_404",
-                        429 => "HTTP_RESPONSE_STATUS_429",
-                        500..=599 => "HTTP_RESPONSE_SERVER_ERROR",
-                        _ => "HTTP_RESPONSE_STATUS_REJECTED",
-                    },
-                    "Response is not valid JSON" => "HTTP_RESPONSE_INVALID_JSON",
-                    "Mapped response field is missing" => "HTTP_RESPONSE_FIELD_MISSING",
-                    "Mapped response header is missing" => "HTTP_RESPONSE_HEADER_MISSING",
-                    "Response header is not text" => "HTTP_RESPONSE_HEADER_INVALID",
-                    "Mapped response does not satisfy output type" => {
-                        "HTTP_RESPONSE_OUTPUT_TYPE_MISMATCH"
+            let outputs =
+                http::map_response(&job.definition, status, &headers, &body).map_err(|error| {
+                    match error {
+                        "HTTP response status is not accepted" => match status {
+                            400 => "HTTP_RESPONSE_STATUS_400",
+                            401 => "HTTP_RESPONSE_STATUS_401",
+                            403 => "HTTP_RESPONSE_STATUS_403",
+                            404 => "HTTP_RESPONSE_STATUS_404",
+                            429 => "HTTP_RESPONSE_STATUS_429",
+                            500..=599 => "HTTP_RESPONSE_SERVER_ERROR",
+                            _ => "HTTP_RESPONSE_STATUS_REJECTED",
+                        },
+                        "Response is not valid JSON" => "HTTP_RESPONSE_INVALID_JSON",
+                        "Mapped response field is missing" => "HTTP_RESPONSE_FIELD_MISSING",
+                        "Mapped response header is missing" => "HTTP_RESPONSE_HEADER_MISSING",
+                        "Response header is not text" => "HTTP_RESPONSE_HEADER_INVALID",
+                        "Mapped response does not satisfy output type" => {
+                            "HTTP_RESPONSE_OUTPUT_TYPE_MISMATCH"
+                        }
+                        "Unknown response output" => "HTTP_RESPONSE_OUTPUT_UNKNOWN",
+                        "HTTP response exceeds limit" => "HTTP_RESPONSE_TOO_LARGE",
+                        _ => "HTTP_RESPONSE_MAPPING_FAILED",
                     }
-                    "Unknown response output" => "HTTP_RESPONSE_OUTPUT_UNKNOWN",
-                    "HTTP response exceeds limit" => "HTTP_RESPONSE_TOO_LARGE",
-                    _ => "HTTP_RESPONSE_MAPPING_FAILED",
                 })?;
             if let Some(credential) = &credential {
                 if outputs.values().any(|value| {

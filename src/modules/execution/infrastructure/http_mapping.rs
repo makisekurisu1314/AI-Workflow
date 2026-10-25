@@ -84,6 +84,8 @@ pub fn prepare(
     let Some(ExecutionDefinition::Http {
         method,
         url,
+        url_field,
+        method_field,
         path,
         query,
         headers,
@@ -98,7 +100,22 @@ pub fn prepare(
     else {
         return Err("HTTP definition required");
     };
-    let mut url = url::Url::parse(url).map_err(|_| "Invalid HTTP URL")?;
+    let resolved_url = match url_field {
+        Some(field) => settings
+            .get(field)
+            .and_then(Value::as_str)
+            .ok_or("Dynamic HTTP URL setting is missing")?,
+        None => url,
+    };
+    let mut url = url::Url::parse(resolved_url).map_err(|_| "Invalid HTTP URL")?;
+    if url.scheme() != "https"
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+    {
+        return Err("HTTP URL must be HTTPS without credentials or fragment");
+    }
     if !path.is_empty() {
         let mut segments = url.path_segments_mut().map_err(|_| "Invalid HTTP path")?;
         segments.pop_if_empty();
@@ -119,13 +136,28 @@ pub fn prepare(
     if url.as_str().len() > 8192 {
         return Err("HTTP request URL exceeds limit");
     }
-    let method = match method {
-        HttpMethod::GET => reqwest::Method::GET,
-        HttpMethod::POST => reqwest::Method::POST,
-        HttpMethod::PUT => reqwest::Method::PUT,
-        HttpMethod::PATCH => reqwest::Method::PATCH,
-        HttpMethod::DELETE => reqwest::Method::DELETE,
+    let method = match method_field
+        .as_ref()
+        .and_then(|field| settings.get(field))
+        .and_then(Value::as_str)
+    {
+        Some("GET") => reqwest::Method::GET,
+        Some("POST") => reqwest::Method::POST,
+        Some("PUT") => reqwest::Method::PUT,
+        Some("PATCH") => reqwest::Method::PATCH,
+        Some("DELETE") => reqwest::Method::DELETE,
+        Some(_) => return Err("Invalid dynamic HTTP method"),
+        None => match method {
+            HttpMethod::GET => reqwest::Method::GET,
+            HttpMethod::POST => reqwest::Method::POST,
+            HttpMethod::PUT => reqwest::Method::PUT,
+            HttpMethod::PATCH => reqwest::Method::PATCH,
+            HttpMethod::DELETE => reqwest::Method::DELETE,
+        },
     };
+    if method == reqwest::Method::GET && body.is_some() {
+        return Err("GET requests cannot have a body");
+    }
     let mut request = reqwest::Request::new(method, url);
     *request.timeout_mut() = Some(std::time::Duration::from_secs(u64::from(*timeout_seconds)));
     for (key, binding) in headers {
@@ -216,10 +248,12 @@ pub fn map_response(
     if !success_statuses.contains(&status) {
         return Err("HTTP response status is not accepted");
     }
-    let json = if response
-        .values()
-        .any(|mapping| matches!(mapping, ResponseBinding::Json { .. }))
-    {
+    let json = if response.values().any(|mapping| {
+        matches!(
+            mapping,
+            ResponseBinding::Json { .. } | ResponseBinding::JsonBody
+        )
+    }) {
         Some(serde_json::from_slice::<Value>(body).map_err(|_| "Response is not valid JSON")?)
     } else {
         None
@@ -241,6 +275,9 @@ pub fn map_response(
                 .and_then(|value| value.pointer(pointer))
                 .cloned()
                 .ok_or("Mapped response field is missing")?,
+            ResponseBinding::JsonBody => {
+                json.as_ref().cloned().ok_or("Response body is missing")?
+            }
         };
         let output = definition
             .data_outputs

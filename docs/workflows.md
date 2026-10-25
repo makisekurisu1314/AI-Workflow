@@ -62,7 +62,7 @@ workflow.created、workflow.updated、workflow.deleted 和业务变更原子保�
 
 ## 节点注册表
 
-GET /api/workspaces/{workspace_id}/node-types 或 GET /api/workflows/{workflow_id}/node-types 返回当前系统节点定义。要求 workflows.read、有效成员身份及已验证邮箱。Workspace owner 可使用下述注册与管理接口；其他成员只能查询已发布定义。
+GET /api/workspaces/{workspace_id}/node-types 或 GET /api/workflows/{workflow_id}/node-types 返回当前系统节点定义。要求 workflows.read、有效成员身份及已验证邮箱。拥有 `node_types.manage` 的成员可使用下述注册与管理接口；普通列表只返回已发布定义。
 
 定义存入 node_types，以 workspace_id/node_type/version 为唯一键，系统类型 workspace_id=null。启动时从 NODE_TYPES_DIR 指定的 JSON 目录初始化系统节点（默认提供 task、condition 版本 1），已有同版本内容必须一致，否则启动失败。改变定义应发布新版本，不能修改已有版本；这是流程语义版本，不是旧结构兼容。程序不从数据库加载或执行用户代码。API 的 executable 表示已发布定义有执行器支持，HTTP 仍须通过运行时域名白名单。
 
@@ -95,12 +95,12 @@ validate 保持只读，errors 返回图结构问题，node_errors 返回未填�
 
 ## Workspace 自定义定义与生命周期
 
-注册和管理仅限 owner；不是任意成员。可选列表要求 workflows.read，只返回 published 版本；GET /api/workspaces/{workspace_id}/node-types?include_unpublished=true 为 owner 管理视图，包含 draft/published/disabled，最多 200 个自定义版本加系统定义。所有定义在 node_types 保存。
+注册和管理要求 `node_types.manage`。可选列表要求 workflows.read，只返回 published 版本；GET /api/workspaces/{workspace_id}/node-types?include_unpublished=true 要求 `node_types.manage`，包含 draft/published/disabled，最多 200 个自定义版本加系统定义。所有定义在 node_types 保存。
 
 | 方法 | 路径（前缀 /api/workspaces/{workspace_id}） | 行为 |
 | --- | --- | --- |
 | POST | /node-types | 注册指定名称/版本的草稿，revision=1 |
-| GET | /node-types/{node_type}/versions/{version} | owner 查询本 Workspace 的自定义版本 |
+| GET | /node-types/{node_type}/versions/{version} | 查询本 Workspace 的自定义版本，要求 node_types.manage |
 | PUT | /node-types/{node_type}/versions/{version} | 替换草稿定义，携带 revision |
 | POST | /node-types/{node_type}/versions/{version}/publish | draft → published，body 为 revision |
 | POST | /node-types/{node_type}/versions/{version}/disable | draft/published → disabled，body 为 revision |
@@ -113,7 +113,7 @@ validate 保持只读，errors 返回图结构问题，node_errors 返回未填�
 
 自定义 execution 支持 HTTP 请求/响应模板，包含静态 HTTPS base URL、path、query、headers、嵌套 JSON body、凭据 header 注入和响应映射。完整契约见 [HTTP 映射](http-mapping.md)。发布定义后可通过 Workflow 发布快照执行；HTTP 请求需要配置域名白名单并通过凭据使用权限检查。
 
-注册/修改/发布/停用使用 MongoDB 事务，在事务中复查 owner 并写入 Workspace，定义和审计 outbox 同时提交。停用和画布提交竞争 Workspace 写入，旧事务不会绕过停用。停用会导致既有引用验证失败，修复/删除对应节点后再保存图；不会自动迁移到另一个版本。审计记录 node_type.created/updated/published/disabled，不记录执行内容或设置值。
+注册/修改/发布/停用使用 MongoDB 事务，在事务中复查调用者当前的 `node_types.manage` 权限并写入 Workspace，定义和审计 outbox 同时提交。权限变化和画布提交竞争 Workspace 写入，旧事务不会绕过撤权或停用。停用会导致既有引用验证失败，修复/删除对应节点后再保存图；不会自动迁移到另一个版本。审计记录 node_type.created/updated/published/disabled，不记录执行内容或设置值。
 
 限制：每 Workspace 最多 200 个自定义定义（包含所有版本和状态），每定义最多 64 字段、每方向 16 端口、64 个 body 映射，定义序列化最多 49152 字节，请求最多 64 KiB。字段键和端口 ID 以小写字母开头，总长最多 64，仅字母/数字/下划线；字段描述最多 1000 字符，字符串长度约束最多 8192，整数边界不超过 JSON 安全整数范围。默认值合集还须满足节点 setting 的 8192 字节限制。
 

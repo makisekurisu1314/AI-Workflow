@@ -36,7 +36,7 @@ info:
     Invitation acceptance binds the token to the authenticated user's email. Role changes must not
     remove the last owner. Nested IDs must belong to the same workspace/workflow. Notifications and
     personal task lists are scoped to the authenticated user. Internal service tokens are distinct
-    from user JWTs. Workspace roles select implemented permissions; owner-only powers are not delegable.
+    from user JWTs. Workspace roles select implemented permissions; ownership transfer and workspace deletion remain owner-only.
 
     Notifications are stored transactionally with task, workspace membership and terminal execution
     changes. Workspace membership mutations require MongoDB replica set or mongos; standalone
@@ -2696,7 +2696,7 @@ paths:
       tags: [Membership]
       summary: List workspace roles
       description: >-
-        Any current member may list role definitions. Four protected built-in roles are owner, admin, member and viewer. Custom role IDs are opaque ULIDs. Role permissions do not include owner-only powers such as deleting the workspace or creating/editing role definitions.
+        Any current member may list role definitions. Four protected built-in roles are owner, admin, member and viewer. Custom role IDs are opaque ULIDs. roles.manage permits constrained custom role management; the caller cannot grant permissions they do not have. Built-in roles, ownership transfer and workspace deletion remain protected.
       x-implementation-status: implemented
       parameters:
       - name: workspace_id
@@ -2728,7 +2728,7 @@ paths:
       tags: [Membership]
       summary: Create custom workspace role
       description: >-
-        Owner only. Choose permissions from the workspace permissions endpoint; unknown permissions are rejected. Name is trimmed, 1-100 characters and case-insensitively unique within this workspace. At most 100 roles including built-ins. Permissions may be empty. Concurrent changes or duplicate names return 409 WORKSPACE_CONFLICT.
+        Requires roles.manage. Choose permissions from the workspace permissions endpoint; nonowners may grant only permissions they currently hold. Built-in roles cannot be created or edited. Name is trimmed, 1-100 characters and case-insensitively unique within this workspace. At most 100 roles including built-ins. Permissions may be empty. Concurrent changes or duplicate names return 409 WORKSPACE_CONFLICT.
       x-implementation-status: implemented
       parameters:
       - name: workspace_id
@@ -2775,7 +2775,7 @@ paths:
       tags: [Membership]
       summary: Update custom workspace role
       description: >-
-        Owner only. Both name and permissions are required. Existing members retain their role ID and use its updated permissions. Invalidates invitations assigning this role or issued by members assigned to it. Built-ins cannot be edited. Concurrent changes return 409 WORKSPACE_CONFLICT.
+        Requires roles.manage. Nonowners can edit only custom roles whose current permissions are a subset of their own, and the new permissions must also be a subset of their own. Both name and permissions are required. Existing members retain their role ID and use its updated permissions. Invalidates invitations assigning this role or issued by members assigned to it. Built-ins cannot be edited. Concurrent changes return 409 WORKSPACE_CONFLICT.
       x-implementation-status: implemented
       parameters:
       - name: workspace_id
@@ -2826,7 +2826,7 @@ paths:
       tags: [Membership]
       summary: Delete custom workspace role
       description: >-
-        Owner only. Built-ins cannot be deleted. Roles assigned to members or referenced by active invitations return 409 ROLE_IN_USE. Reassign members and revoke pending invitations or reissue them with another role first. Concurrent changes return 409 WORKSPACE_CONFLICT.
+        Requires roles.manage. Nonowners can delete only custom roles whose permissions are a subset of their own. Built-ins cannot be deleted. Roles assigned to members or referenced by active invitations return 409 ROLE_IN_USE. Reassign members and revoke pending invitations or reissue them with another role first. Concurrent changes return 409 WORKSPACE_CONFLICT.
       x-implementation-status: implemented
       parameters:
       - name: workspace_id
@@ -2907,7 +2907,7 @@ paths:
       tags: [Membership]
       summary: Get my role and effective workspace permissions
       description: >-
-        Any current verified member, including a custom role with no permissions, may query their own membership. Reads the current stored role and effective permission set on every request. Owner-only capability flags are separate because admin also has all ten assignable permissions. Permissions do not bypass target-specific member or role restrictions. Nonmembers and deleted workspaces return 404. The permissions registry endpoint continues to list supported permissions, not caller permissions.
+        Any current verified member, including a custom role with no permissions, may query their own membership. Reads the current stored role and effective permission set on every request. Ownership transfer and workspace deletion flags are owner-only; can_manage_roles is true for owner or a member with roles.manage. Permissions do not bypass target-specific member or role restrictions. Nonmembers and deleted workspaces return 404. The permissions registry endpoint continues to list supported permissions, not caller permissions.
       x-implementation-status: implemented
       parameters:
       - name: workspace_id
@@ -2940,7 +2940,7 @@ paths:
       tags: [Membership]
       summary: List supported workspace permissions
       description: >-
-        Any current member may inspect the permission registry. Current permissions are workspace.update, workspace.manage_join_code, members.read, members.invite, members.remove, members.assign_role, workflows.read, workflows.create, workflows.update, workflows.delete, credentials.manage, credentials.use, workflows.publish, workflows.execute and tasks.work, tasks.review and tasks.manage. Workspace deletion and role-definition management remain owner-only; only owner may manage admin members or assign admin. Owner/admin have all seventeen permissions; publishing is not granted to member/viewer by default. Member/viewer do not receive credential permissions by default. credentials.manage permits management; credentials.use permits workflow references. Management alone does not grant usage. Existing built-in definitions are normalized on read; custom role permissions are preserved. Member has workflows.read/create/update; viewer has workflows.read. Custom roles keep existing grants. workflows.execute permits starting/cancelling executions and is owner/admin only by default. tasks.work and tasks.review are granted to member; tasks.manage is owner/admin by default. Task execution does not grant general workflows.execute.
+        Any current member may inspect the permission registry. Available permissions include workspace.update, workspace.manage_join_code, members.read, members.invite, members.remove, members.assign_role, roles.manage, node_types.manage, workflows.read, workflows.create, workflows.update, workflows.delete, credentials.manage, credentials.use, workflows.publish, workflows.execute, tasks.work, tasks.review and tasks.manage. Workspace deletion and ownership transfer remain owner-only; only owner may manage admin members or assign admin. Owner/admin have all nineteen permissions; publishing, role management and node type management are not granted to member/viewer by default. credentials.manage permits management; credentials.use permits workflow references. Management alone does not grant usage. Existing built-in definitions are normalized on read; custom role permissions are preserved. Member has workflows.read/create/update; viewer has workflows.read. Custom roles keep existing grants. roles.manage permits bounded custom-role management and cannot grant permissions the caller lacks. node_types.manage permits workspace custom node definition management and import. workflows.execute permits starting/cancelling executions and is owner/admin only by default. tasks.work and tasks.review are granted to member; tasks.manage is owner/admin by default. Task execution does not grant general workflows.execute.
       x-implementation-status: implemented
       parameters:
       - name: workspace_id
@@ -2967,6 +2967,205 @@ paths:
           $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/ServerError'
+  "/api/workflows/{workflow_id}/export":
+    {
+      "get": {
+        "tags": [
+          "Workflows"
+        ],
+        "operationId": "exportWorkflow",
+        "summary": "Download a workflow package as JSON",
+        "description": "Requires workflows.read. Returns a raw JSON attachment, not the standard success envelope. Package format is ai_workflow.workflow version 1. Node IDs are retained as package-local references and remapped on import. Referenced published custom node definitions are bundled; system definitions are not. Protected credential and AI connection settings are omitted and listed in reconfigure_required. Variables and other literal workflow settings are included. Does not export attachments, Workspace credentials, trigger activation/configuration, executions or published history. Maximum package size 8 MiB.",
+        "x-implementation-status": "implemented",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workflow_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "JSON workflow package",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowPackage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    }
+  "/api/workspaces/{workspace_id}/workflows/import":
+    {
+      "post": {
+        "tags": [
+          "Workflows"
+        ],
+        "operationId": "importWorkflow",
+        "summary": "Create a draft from a workflow JSON package",
+        "description": "Requires workflows.create and workflows.read. Accepts the JSON package returned by workflow export. Supports format version 1, up to 200 nodes, 1000 edges and an 8 MiB body. Generates a new workflow ID, node IDs and edge IDs and remaps data bindings. Never publishes, activates or executes the result. Missing referenced published custom node definitions are installed from the package; this requires node_types.manage in the target Workspace. Existing definitions are never overwritten, and conflicting definitions fail. Other package members may supply configuration_mappings by source node_id and protected field to select a target Workspace credential or enabled AI connection. Unmapped fields are returned as reconfigure_required. Workspace secrets, attachments, trigger configurations, execution history, published snapshots and task links are not migrated. The workflow draft and audit event are written after graph, settings, bindings, credential and permission validation.",
+        "x-implementation-status": "implemented",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowPackage"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Draft created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/WorkflowImportResult"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "422": {
+            "description": "Invalid graph, node settings or definition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          },
+          "503": {
+            "description": "MongoDB transactions required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  "/api/workspaces/{workspace_id}/workflows/import/preview":
+    {
+      "post": {
+        "tags": ["Workflows"],
+        "operationId": "previewWorkflowImport",
+        "summary": "Preview a workflow JSON package import",
+        "description": "Requires workflows.create and workflows.read. Performs read-only validation against the target Workspace. Reports workflow name, node and edge counts, bundled node definitions to reuse or install, whether the caller may install missing definitions, protected fields requiring reconfiguration, blocking node validation issues, ordinary required settings still missing from the draft and can_import. Missing ordinary settings do not block draft import. Does not create a workflow, install definitions or write audit events. Conflicting definitions and malformed graph/package data return errors. Import revalidates all data and permissions when submitted.",
+        "x-implementation-status": "implemented",
+        "security": [{"bearerAuth": []}],
+        "parameters": [{"name": "workspace_id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/Id"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowPackage"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Read-only import assessment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {"type": "boolean", "enum": [true]},
+                    "data": {"$ref": "#/components/schemas/WorkflowImportPreview"}
+                  }
+                }
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "413": {"$ref": "#/components/responses/BadRequest"},
+          "422": {"description": "Invalid graph, node settings or definition", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "500": {"$ref": "#/components/responses/ServerError"}
+        }
+      }
+    }
   /api/workspaces/{workspace_id}/workflows:
     post:
       operationId: createWorkflow
@@ -3353,7 +3552,7 @@ paths:
       tags: [Nodes and edges]
       summary: List available versioned node definitions
       description: >-
-        Requires verified email, current workspace membership and workflows.read. Returns published system and workspace-local definitions stored in node_types, including field metadata, JSON Schema 2020-12 setting_schema, default_setting and connection ports. The initial system type is condition, version 1. Entry nodes have no incoming edges; terminal nodes have no outgoing edges. Dedicated start/end types are not used. executable indicates registered executor availability for published definitions; runtime authorization and HTTP destination policy are checked separately. Workspace owners can register custom_ prefixed types using the workspace registry APIs. The workspace list accepts include_unpublished=true for owner-only management of drafts and disabled versions; ordinary lists expose published versions only. Use node_type and version when creating a canvas node. System definitions are shared; custom definitions are isolated by workspace_id. Maximum 200 custom definitions including all versions and states per workspace.
+        Requires verified email, current workspace membership and workflows.read. Returns published system and workspace-local definitions stored in node_types, including field metadata, JSON Schema 2020-12 setting_schema, default_setting and connection ports. The initial system type is condition, version 1. Entry nodes have no incoming edges; terminal nodes have no outgoing edges. Dedicated start/end types are not used. executable indicates registered executor availability for published definitions; runtime authorization and HTTP destination policy are checked separately. Members with node_types.manage can register custom_ prefixed types. The workspace list accepts include_unpublished=true for node_types.manage holders; ordinary lists expose published versions only. Use node_type and version when creating a canvas node. System definitions are shared; custom definitions are isolated by workspace_id. Maximum 200 custom definitions including all versions and states per workspace.
       x-implementation-status: implemented
       parameters:
       - name: workspace_id
@@ -3388,7 +3587,7 @@ paths:
       tags: [Nodes and edges]
       summary: Register a workspace node definition draft
       description: >-
-        Owner only. Name must start with custom_ and use lowercase letters, digits and underscores; 8-64 characters. Positive version is supplied explicitly. Each workspace/name/version is unique; duplicate requests return 409 and are not idempotent. Creates status draft and revision 1. Draft execution may be null. Published definitions can only evolve through a new version. Definitions support flat string/integer/boolean fields, no executable code. Requires MongoDB transactions; limits 64 fields, 16 ports per direction, 200 definitions per workspace, 49152 serialized definition bytes and 65536 request bytes. Writes atomically check owner identity, update workspace fence and append audit. No HTTP requests are sent.
+        Requires node_types.manage. Name must start with custom_ and use lowercase letters, digits and underscores; 8-64 characters. Positive version is supplied explicitly. Each workspace/name/version is unique; duplicate requests return 409 and are not idempotent. Creates status draft and revision 1. Draft execution may be null. Published definitions can only evolve through a new version. Definitions support declarative execution, not arbitrary executable code. Requires MongoDB transactions; limits 64 fields, 16 ports per direction, 200 definitions per workspace, 49152 serialized definition bytes and 65536 request bytes. Writes atomically check the caller permission, update the workspace fence and append audit. No HTTP requests are sent.
       x-implementation-status: implemented
       parameters:
       - name: workspace_id
@@ -3439,7 +3638,7 @@ paths:
       tags: [Nodes and edges]
       summary: List available versioned node definitions
       description: >-
-        Requires verified email, current workspace membership and workflows.read. Returns published system and workspace-local definitions stored in node_types, including field metadata, JSON Schema 2020-12 setting_schema, default_setting and connection ports. The initial system type is condition, version 1. Entry nodes have no incoming edges; terminal nodes have no outgoing edges. Dedicated start/end types are not used. executable indicates registered executor availability for published definitions; runtime authorization and HTTP destination policy are checked separately. Workspace owners can register custom_ prefixed types using the workspace registry APIs. The workspace list accepts include_unpublished=true for owner-only management of drafts and disabled versions; ordinary lists expose published versions only. Use node_type and version when creating a canvas node. System definitions are shared; custom definitions are isolated by workspace_id. Maximum 200 custom definitions including all versions and states per workspace.
+        Requires verified email, current workspace membership and workflows.read. Returns published system and workspace-local definitions stored in node_types, including field metadata, JSON Schema 2020-12 setting_schema, default_setting and connection ports. The initial system type is condition, version 1. Entry nodes have no incoming edges; terminal nodes have no outgoing edges. Dedicated start/end types are not used. executable indicates registered executor availability for published definitions; runtime authorization and HTTP destination policy are checked separately. Members with node_types.manage can register custom_ prefixed types. The workspace list accepts include_unpublished=true for node_types.manage holders; ordinary lists expose published versions only. Use node_type and version when creating a canvas node. System definitions are shared; custom definitions are isolated by workspace_id. Maximum 200 custom definitions including all versions and states per workspace.
       x-implementation-status: implemented
       parameters:
       - name: workflow_id
@@ -3470,7 +3669,7 @@ paths:
       tags: [Nodes and edges]
       summary: getNodeTypeDefinition
       description: >-
-        Owner-only management of a workspace custom definition. System definitions cannot be modified. Stale revision returns 409 WORKFLOW_CONFLICT. PUT replaces all editable definition fields and is allowed only for draft. Publish requires draft and a valid execution definition; changes status to published without enabling execution. Disable accepts draft or published and is terminal. Disabled definitions disappear from available lists; referencing canvas nodes must be replaced or removed before validation or graph writes succeed. Publish/disable/PUT increment revision. Definition changes and audit use the same transaction; owner changes and canvas writes participate in the workspace document conflict check.
+        Requires node_types.manage for workspace custom definitions. System definitions cannot be modified. Stale revision returns 409 WORKFLOW_CONFLICT. PUT replaces all editable definition fields and is allowed only for draft. Publish requires draft and a valid execution definition; changes status to published without enabling execution. Disable accepts draft or published and is terminal. Disabled definitions disappear from available lists; referencing canvas nodes must be replaced or removed before validation or graph writes succeed. Publish/disable/PUT increment revision. Definition changes and audit use the same transaction; permission changes and canvas writes participate in the workspace document conflict check.
       x-implementation-status: implemented
       parameters:
       - name: workspace_id
@@ -3526,7 +3725,7 @@ paths:
       tags: [Nodes and edges]
       summary: updateNodeTypeDraft
       description: >-
-        Owner-only management of a workspace custom definition. System definitions cannot be modified. Stale revision returns 409 WORKFLOW_CONFLICT. PUT replaces all editable definition fields and is allowed only for draft. Publish requires draft and a valid execution definition; changes status to published without enabling execution. Disable accepts draft or published and is terminal. Disabled definitions disappear from available lists; referencing canvas nodes must be replaced or removed before validation or graph writes succeed. Publish/disable/PUT increment revision. Definition changes and audit use the same transaction; owner changes and canvas writes participate in the workspace document conflict check.
+        Requires node_types.manage for workspace custom definitions. System definitions cannot be modified. Stale revision returns 409 WORKFLOW_CONFLICT. PUT replaces all editable definition fields and is allowed only for draft. Publish requires draft and a valid execution definition; changes status to published without enabling execution. Disable accepts draft or published and is terminal. Disabled definitions disappear from available lists; referencing canvas nodes must be replaced or removed before validation or graph writes succeed. Publish/disable/PUT increment revision. Definition changes and audit use the same transaction; permission changes and canvas writes participate in the workspace document conflict check.
       x-implementation-status: implemented
       parameters:
       - name: workspace_id
@@ -3589,7 +3788,7 @@ paths:
       tags: [Nodes and edges]
       summary: publishNodeTypeVersion
       description: >-
-        Owner-only management of a workspace custom definition. System definitions cannot be modified. Stale revision returns 409 WORKFLOW_CONFLICT. PUT replaces all editable definition fields and is allowed only for draft. Publish requires draft and a valid execution definition; changes status to published without enabling execution. Disable accepts draft or published and is terminal. Disabled definitions disappear from available lists; referencing canvas nodes must be replaced or removed before validation or graph writes succeed. Publish/disable/PUT increment revision. Definition changes and audit use the same transaction; owner changes and canvas writes participate in the workspace document conflict check.
+        Requires node_types.manage for workspace custom definitions. System definitions cannot be modified. Stale revision returns 409 WORKFLOW_CONFLICT. PUT replaces all editable definition fields and is allowed only for draft. Publish requires draft and a valid execution definition; changes status to published without enabling execution. Disable accepts draft or published and is terminal. Disabled definitions disappear from available lists; referencing canvas nodes must be replaced or removed before validation or graph writes succeed. Publish/disable/PUT increment revision. Definition changes and audit use the same transaction; permission changes and canvas writes participate in the workspace document conflict check.
       x-implementation-status: implemented
       parameters:
       - name: workspace_id
@@ -3652,7 +3851,7 @@ paths:
       tags: [Nodes and edges]
       summary: disableNodeTypeVersion
       description: >-
-        Owner-only management of a workspace custom definition. System definitions cannot be modified. Stale revision returns 409 WORKFLOW_CONFLICT. PUT replaces all editable definition fields and is allowed only for draft. Publish requires draft and a valid execution definition; changes status to published without enabling execution. Disable accepts draft or published and is terminal. Disabled definitions disappear from available lists; referencing canvas nodes must be replaced or removed before validation or graph writes succeed. Publish/disable/PUT increment revision. Definition changes and audit use the same transaction; owner changes and canvas writes participate in the workspace document conflict check.
+        Requires node_types.manage for workspace custom definitions. System definitions cannot be modified. Stale revision returns 409 WORKFLOW_CONFLICT. PUT replaces all editable definition fields and is allowed only for draft. Publish requires draft and a valid execution definition; changes status to published without enabling execution. Disable accepts draft or published and is terminal. Disabled definitions disappear from available lists; referencing canvas nodes must be replaced or removed before validation or graph writes succeed. Publish/disable/PUT increment revision. Definition changes and audit use the same transaction; permission changes and canvas writes participate in the workspace document conflict check.
       x-implementation-status: implemented
       parameters:
       - name: workspace_id
@@ -8340,6 +8539,45 @@ paths:
         ]
       }
     }
+  "/api/workspaces/{workspace_id}/ai/feedback":
+    {
+      "post": {
+        "tags": ["AI"],
+        "operationId": "submitAiFeedback",
+        "summary": "Rate a successful workflow draft or edit generation",
+        "x-implementation-status": "implemented",
+        "security": [{"bearerAuth": []}],
+        "parameters": [{"name":"workspace_id","in":"path","required":true,"schema":{"type":"string"}}],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/AiFeedbackInput"}}}},
+        "responses": {
+          "200": {"description":"Feedback saved","content":{"application/json":{"schema":{"type":"object","required":["success","data"],"properties":{"success":{"type":"boolean","enum":[true]},"data":{"$ref":"#/components/schemas/AiFeedbackResult"}}}}}},
+          "400": {"description":"Invalid feedback","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "401": {"description":"Authentication required","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "403": {"description":"Workspace AI usage permission required","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "404": {"description":"Generation not found or not owned by caller","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+        }
+      }
+    }
+  "/api/workspaces/{workspace_id}/ai/feedback/summary":
+    {
+      "get": {
+        "tags": ["AI"],
+        "operationId": "getAiFeedbackSummary",
+        "summary": "Summarize AI generation ratings; credentials.manage required",
+        "x-implementation-status": "implemented",
+        "security": [{"bearerAuth": []}],
+        "parameters": [
+          {"name":"workspace_id","in":"path","required":true,"schema":{"type":"string"}},
+          {"name":"days","in":"query","required":false,"schema":{"type":"integer","minimum":1,"maximum":90,"default":30}}
+        ],
+        "responses": {
+          "200": {"description":"Feedback metrics grouped by provider, model, and generation purpose","content":{"application/json":{"schema":{"type":"object","required":["success","data"],"properties":{"success":{"type":"boolean","enum":[true]},"data":{"$ref":"#/components/schemas/AiFeedbackSummary"}}}}}},
+          "400": {"description":"Invalid period","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "401": {"description":"Authentication required","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "403": {"description":"credentials.manage required","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+        }
+      }
+    }
   "/api/workflows/{workflow_id}/ai/edits":
     {
       "post": {
@@ -9234,6 +9472,193 @@ components:
       description: Dedicated internal credential. User JWTs must not be accepted here; credential provisioning
         is an implementation decision.
   schemas:
+    "WorkflowPackage":
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "format",
+          "format_version",
+          "workflow"
+        ],
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "ai_workflow.workflow"
+            ]
+          },
+          "format_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ]
+          },
+          "workflow": {
+            "$ref": "#/components/schemas/WorkflowPackageContent"
+          },
+          "node_definitions": {
+            "type": "array",
+            "maxItems": 200,
+            "items": { "$ref": "#/components/schemas/WorkflowTransferNodeDefinition" }
+          },
+          "configuration_mappings": {
+            "type": "array",
+            "maxItems": 400,
+            "items": { "$ref": "#/components/schemas/WorkflowConfigurationMapping" }
+          },
+          "reconfigure_required": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowReconfigureRequired"
+            }
+          }
+        }
+      }
+    "WorkflowPackageContent":
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "nodes",
+          "edges"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500
+          },
+          "variables": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "nodes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/Node"
+            }
+          },
+          "edges": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "$ref": "#/components/schemas/Edge"
+            }
+          }
+        }
+      }
+    "WorkflowReconfigureRequired":
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "node_id",
+          "field"
+        ],
+        "properties": {
+          "node_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "field": {
+            "type": "string"
+          }
+        }
+      }
+    "WorkflowConfigurationMapping":
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["node_id", "field", "target_id"],
+        "properties": {
+          "node_id": { "$ref": "#/components/schemas/Id", "description": "Node ID from the exported package, before import remaps node IDs." },
+          "field": { "type": "string", "maxLength": 64, "description": "Protected field name, such as the HTTP credential field or connection." },
+          "target_id": { "type": "string", "description": "Credential ID or enabled AI connection ID in the target Workspace." }
+        }
+      }
+    "WorkflowTransferNodeDefinition":
+      {
+        "type": "object",
+        "description": "Published custom NodeType definition included in a transfer package.",
+        "additionalProperties": true,
+        "required": ["workspace_id", "status", "revision", "placement", "execution", "node_type", "version", "name", "description", "category", "builtin", "fields", "data_outputs", "inputs", "outputs"],
+        "properties": {
+          "workspace_id": { "type": "string", "nullable": true },
+          "status": { "type": "string", "enum": ["published"] },
+          "revision": { "type": "integer", "minimum": 1 },
+          "placement": { "$ref": "#/components/schemas/NodePlacement" },
+          "execution": { "$ref": "#/components/schemas/NodeExecution", "nullable": true },
+          "node_type": { "type": "string" },
+          "version": { "type": "integer", "minimum": 1 },
+          "name": { "type": "string" },
+          "description": { "type": "string" },
+          "category": { "type": "string" },
+          "builtin": { "type": "boolean", "enum": [false] },
+          "fields": { "type": "array", "items": { "$ref": "#/components/schemas/NodeSettingField" } },
+          "data_outputs": { "type": "array", "items": { "$ref": "#/components/schemas/NodeDataOutput" } },
+          "inputs": { "type": "array", "items": { "$ref": "#/components/schemas/NodePort" } },
+          "outputs": { "type": "array", "items": { "$ref": "#/components/schemas/NodePort" } }
+        }
+      }
+    "WorkflowImportResult":
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "canvas",
+          "reconfigure_required"
+        ],
+        "properties": {
+          "canvas": {
+            "$ref": "#/components/schemas/Canvas"
+          },
+          "reconfigure_required": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowReconfigureRequired"
+            }
+          }
+        }
+      }
+    "WorkflowImportPreview":
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["workflow", "nodes", "edges", "node_definitions", "reconfigure_required", "issues", "required_settings", "can_import"],
+        "properties": {
+          "workflow": {
+            "type": "object",
+            "required": ["name", "description"],
+            "properties": {
+              "name": {"type": "string"},
+              "description": {"type": "string", "nullable": true}
+            }
+          },
+          "nodes": {"type": "integer", "minimum": 1},
+          "edges": {"type": "integer", "minimum": 0},
+          "node_definitions": {
+            "type": "object",
+            "required": ["reused", "to_install", "installation_allowed"],
+            "properties": {
+              "reused": {"type": "array", "items": {"type": "string"}},
+              "to_install": {"type": "array", "items": {"type": "string"}},
+              "installation_allowed": {"type": "boolean"}
+            }
+          },
+          "reconfigure_required": {"type": "array", "items": {"$ref": "#/components/schemas/WorkflowReconfigureRequired"}},
+          "issues": {"type": "array", "items": {"$ref": "#/components/schemas/NodeSettingIssue"}},
+          "required_settings": {"type": "array", "items": {"$ref": "#/components/schemas/NodeSettingIssue"}, "description": "Required ordinary settings still missing from the draft. These do not block importing a draft; protected settings are listed in reconfigure_required."},
+          "can_import": {"type": "boolean"}
+        }
+      }
     "AiDraftAttempt":
       {
         "type": "object",
@@ -9259,7 +9684,7 @@ components:
             "type": "object",
             "additionalProperties": true,
             "nullable": true,
-            "description": "Fixed validation code and bounded issues, or null for successful output. Node IDs in repair issues use model node keys."
+            "description": "Fixed validation or semantic review code and bounded issues, or null for a successful call. Node references use temporary model node keys."
           }
         }
       }
@@ -9306,7 +9731,7 @@ components:
                 }
               }
             },
-            "description": "Additional published node versions. Existing versions automatically included; combined catalog max 8 distinct versions."
+            "description": "Optional exact published node versions. Omit or pass an empty array for automatic prompt-keyword matching; existing canvas types remain available. Combined model catalog max 8 distinct versions."
           },
           "revision": {
             "type": "integer",
@@ -9318,7 +9743,12 @@ components:
             "minimum": 0,
             "maximum": 2,
             "default": 0,
-            "description": "Optional additional validation-repair model calls. Each consumes shared AI quotas. Does not retry timeouts, permission/revision conflicts or provider rate/auth failures."
+            "description": "Optional additional model calls for deterministic validation repair. With semantic_review enabled, remaining attempts may correct model-reviewed intent issues. Each call consumes shared AI quotas. Does not retry timeouts, permission/revision conflicts or provider rate/auth failures."
+          },
+          "semantic_review": {
+            "type": "boolean",
+            "default": false,
+            "description": "Request an additional intent-alignment review call. If max_repairs permits, reported semantic issues can trigger a bounded generation correction. Review is advisory and consumes shared AI quotas."
           }
         },
         "description": "Only drafts of up to 6 nodes and 12 edges. Combined instruction/catalog/current draft input limit remains 32768 bytes; output limits unchanged."
@@ -9338,7 +9768,8 @@ components:
           "usage_id",
           "base_revision",
           "changes",
-          "attempts"
+          "attempts",
+          "semantic_review"
         ],
         "properties": {
           "proposal": {
@@ -9424,10 +9855,14 @@ components:
           "attempts": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 3,
+            "maxItems": 6,
             "items": {
               "$ref": "#/components/schemas/AiDraftAttempt"
             }
+          },
+          "semantic_review": {
+            "allOf": [{"$ref":"#/components/schemas/AiSemanticReview"}],
+            "nullable": true
           }
         }
       }
@@ -9457,8 +9892,7 @@ components:
         "additionalProperties": false,
         "required": [
           "request_key",
-          "prompt",
-          "node_types"
+          "prompt"
         ],
         "properties": {
           "request_key": {
@@ -9476,7 +9910,6 @@ components:
           },
           "node_types": {
             "type": "array",
-            "minItems": 1,
             "maxItems": 8,
             "items": {
               "type": "object",
@@ -9494,17 +9927,23 @@ components:
                   "minimum": 1
                 }
               }
-            }
+            },
+            "description": "Optional exact published node versions. Omit or pass an empty array to automatically select up to 8 relevant executable definitions by matching prompt terms against catalog metadata."
           },
           "max_repairs": {
             "type": "integer",
             "minimum": 0,
             "maximum": 2,
             "default": 0,
-            "description": "Optional additional validation-repair model calls. Each consumes shared AI quotas. Does not retry timeouts, permission/revision conflicts or provider rate/auth failures."
+            "description": "Optional additional model calls for deterministic validation repair. With semantic_review enabled, remaining attempts may correct model-reviewed intent issues. Each call consumes shared AI quotas. Does not retry timeouts, permission/revision conflicts or provider rate/auth failures."
+          },
+          "semantic_review": {
+            "type": "boolean",
+            "default": false,
+            "description": "Request an additional intent-alignment review call. If max_repairs permits, reported semantic issues can trigger a bounded generation correction. Review is advisory and consumes shared AI quotas."
           }
         },
-        "description": "Select exact published node versions from the node catalog. Combined instruction and catalog input is limited to 32768 bytes. Uses strict structured output and the configured max output token allowance. Ten attempts per actor per process per 15 minutes, plus shared workspace AI quotas. Reusing request_key returns 409 without another model call. No transport retries; optional bounded validation-repair calls."
+        "description": "node_types may be omitted or empty to select up to 8 executable definitions by prompt/catalog keyword matching, or may explicitly restrict the model to 1-8 exact published versions. For edits, existing canvas types remain included in the catalog. Combined instruction and catalog input is limited to 32768 bytes. Uses strict structured output and the configured max output token allowance. Ten attempts per actor per process per 15 minutes, plus shared workspace AI quotas. Reusing request_key returns 409 without another model call. No transport retries; optional bounded validation and semantic review correction calls."
       }
     "AiWorkflowDraftProposal":
       {
@@ -9561,7 +10000,8 @@ components:
           "model",
           "usage",
           "usage_id",
-          "attempts"
+          "attempts",
+          "semantic_review"
         ],
         "properties": {
           "proposal": {
@@ -9602,10 +10042,14 @@ components:
           "attempts": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 3,
+            "maxItems": 6,
             "items": {
               "$ref": "#/components/schemas/AiDraftAttempt"
             }
+          },
+          "semantic_review": {
+            "allOf": [{"$ref":"#/components/schemas/AiSemanticReview"}],
+            "nullable": true
           }
         }
       }
@@ -10003,6 +10447,83 @@ components:
           "limits",
           "capabilities"
         ]
+      }
+    "AiSemanticReview":
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["passed", "issues", "model", "usage", "usage_id"],
+        "properties": {
+          "passed": {"type": "boolean", "description": "Advisory model assessment. It does not prove business correctness."},
+          "issues": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["code", "summary", "node_ids"],
+              "properties": {
+                "code": {"type": "string", "enum": ["missing_step", "wrong_node", "incorrect_order", "missing_connection", "unsupported_requirement", "other"]},
+                "summary": {"type": "string", "maxLength": 500},
+                "node_ids": {"type": "array", "maxItems": 6, "items": {"$ref": "#/components/schemas/Id"}}
+              }
+            }
+          },
+          "model": {"type": "string"},
+          "usage": {"$ref": "#/components/schemas/AiTokenUsage"},
+          "usage_id": {"type": "string"}
+        },
+        "description": "Optional semantic review. A failed review can produce bounded draft corrections when max_repairs is greater than zero."
+      }
+    "AiFeedbackInput":
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["usage_id", "rating"],
+        "properties": {
+          "usage_id": {"type": "string", "minLength": 1, "maxLength": 160},
+          "rating": {"type": "integer", "minimum": 1, "maximum": 5},
+          "tags": {
+            "type": "array",
+            "maxItems": 5,
+            "uniqueItems": true,
+            "items": {"type": "string", "enum": ["wrong_nodes", "missing_steps", "incorrect_connections", "incorrect_settings", "ignored_instruction", "other"]}
+          }
+        }
+      }
+    "AiFeedbackResult":
+      {
+        "type": "object",
+        "required": ["usage_id", "rating", "tags"],
+        "properties": {
+          "usage_id": {"type": "string"},
+          "rating": {"type": "integer", "minimum": 1, "maximum": 5},
+          "tags": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    "AiFeedbackSummary":
+      {
+        "type": "object",
+        "required": ["period_days", "groups"],
+        "properties": {
+          "period_days": {"type": "integer", "minimum": 1, "maximum": 90},
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["provider", "model", "purpose", "feedback_count", "average_rating", "ratings", "issue_counts"],
+              "properties": {
+                "provider": {"type": "string"},
+                "model": {"type": "string"},
+                "purpose": {"type": "string", "enum": ["workflow_draft", "workflow_edit"]},
+                "feedback_count": {"type": "integer"},
+                "average_rating": {"type": "number", "minimum": 0, "maximum": 5},
+                "ratings": {"type": "object", "additionalProperties": {"type": "integer"}},
+                "issue_counts": {"type": "object", "additionalProperties": {"type": "integer"}}
+              }
+            }
+          }
+        }
       }
     "AiUsage":
       {
@@ -11330,6 +11851,8 @@ components:
       - tasks.manage
       - tasks.work
       - tasks.review
+      - node_types.manage
+      - roles.manage
     TransferOwnershipRequest:
       type: object
       additionalProperties: false
@@ -11401,7 +11924,7 @@ components:
           maxLength: 100
         permissions:
           type: array
-          maxItems: 10
+          maxItems: 19
           items:
             $ref: '#/components/schemas/WorkspacePermission'
     WorkspaceRoleResponse:
@@ -15194,7 +15717,7 @@ x-error-codes:
 x-open-decisions:
   password-policy: Pending; do not infer final complexity rules from PDF or current byte-length check.
   pagination: Session, workspace and workflow listing use after/limit; other business list pagination remains pending.
-  rbac-matrix: Seventeen workspace/member/workflow/credential/task permissions are implemented with subset checks; workspace deletion, role-definition management and admin management remain owner-only. Workflow publication/execution and independent task submission and review permissions are implemented.
+  rbac-matrix: Nineteen workspace/member/workflow/credential/task/node-type/role permissions are implemented with subset checks. Workspace deletion and ownership transfer remain owner-only; role-definition and node-type management are delegable through roles.manage and node_types.manage, while built-in role changes and admin management remain owner-only. Workflow publication/execution and independent task submission and review permissions are implemented.
   state-transitions: Tasks use explicit assignment, execution, submission, review and cancellation actions; generic status updates are not supported.
   registries: System node definitions implemented; workspace custom node registration and lifecycle implemented; HTTP and condition execution handlers implemented; task, workspace and execution notifications, deadline reminders and private inbox implemented; notification preferences, durable SMTP delivery, SSE refresh stream and retention cleanup implemented; current workspace role and permission registry is implemented.
 x-implementation-notes:

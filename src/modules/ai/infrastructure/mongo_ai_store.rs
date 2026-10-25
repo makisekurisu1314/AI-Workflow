@@ -67,6 +67,23 @@ impl MongoAiStore {
                     .build(),
             )
             .await?;
+        self.database
+            .collection::<Document>("ai_feedback")
+            .create_index(
+                IndexModel::builder()
+                    .keys(doc! {"workspace_id":1,"usage_id":1,"actor_id":1})
+                    .options(IndexOptions::builder().unique(true).build())
+                    .build(),
+            )
+            .await?;
+        self.database
+            .collection::<Document>("ai_feedback")
+            .create_index(
+                IndexModel::builder()
+                    .keys(doc! {"workspace_id":1,"created_at":-1})
+                    .build(),
+            )
+            .await?;
         Ok(())
     }
 
@@ -679,5 +696,183 @@ impl AiStore for MongoAiStore {
         }
         Self::commit(&mut session).await?;
         Ok(serde_json::json!(items))
+    }
+
+    async fn submit_feedback(
+        &self,
+        workspace: WorkspaceId,
+        actor: UserId,
+        input: AiFeedbackInput,
+    ) -> Result<serde_json::Value, &'static str> {
+        if input.usage_id.is_empty()
+            || input.usage_id.len() > 160
+            || !(1..=5).contains(&input.rating)
+            || input.tags.len() > 5
+            || input
+                .tags
+                .iter()
+                .map(AiFeedbackTag::as_str)
+                .collect::<std::collections::HashSet<_>>()
+                .len()
+                != input.tags.len()
+        {
+            return Err("AI_INVALID_INPUT");
+        }
+        let mut session = self.begin().await?;
+        self.authorize(workspace, actor, false, false, &mut session)
+            .await?;
+        let usage = self.database.collection::<Document>("ai_usage");
+        let request = usage
+            .find_one(doc! {
+                "id": &input.usage_id,
+                "workspace_id": workspace.to_string(),
+                "actor_id": actor.to_string(),
+                "status": "succeeded",
+                "purpose": {"$in": ["workflow_draft", "workflow_edit"]}
+            })
+            .session(&mut session)
+            .await
+            .map_err(|_| "AI_STORAGE_UNAVAILABLE")?
+            .ok_or("AI_NOT_FOUND")?;
+        let provider = request
+            .get_str("provider")
+            .map_err(|_| "AI_STORAGE_UNAVAILABLE")?;
+        let model = request
+            .get_str("model")
+            .map_err(|_| "AI_STORAGE_UNAVAILABLE")?;
+        let purpose = request
+            .get_str("purpose")
+            .map_err(|_| "AI_STORAGE_UNAVAILABLE")?;
+        let now = bson::DateTime::now();
+        let tags = input
+            .tags
+            .iter()
+            .map(AiFeedbackTag::as_str)
+            .collect::<Vec<_>>();
+        let collection = self.database.collection::<Document>("ai_feedback");
+        collection
+            .replace_one(
+                doc! {"workspace_id":workspace.to_string(),"usage_id":&input.usage_id,"actor_id":actor.to_string()},
+                doc! {
+                    "workspace_id": workspace.to_string(),
+                    "usage_id": &input.usage_id,
+                    "actor_id": actor.to_string(),
+                    "provider": provider,
+                    "model": model,
+                    "purpose": purpose,
+                    "rating": i64::from(input.rating),
+                    "tags": &tags,
+                    "created_at": now,
+                    "updated_at": now
+                },
+            )
+            .upsert(true)
+            .session(&mut session)
+            .await
+            .map_err(|_| "AI_CONFLICT")?;
+        Self::commit(&mut session).await?;
+        Ok(serde_json::json!({"usage_id":input.usage_id,"rating":input.rating,"tags":tags}))
+    }
+
+    async fn feedback_summary(
+        &self,
+        workspace: WorkspaceId,
+        actor: UserId,
+        days: u32,
+    ) -> Result<serde_json::Value, &'static str> {
+        if !(1..=90).contains(&days) {
+            return Err("AI_INVALID_INPUT");
+        }
+        let mut session = self.begin().await?;
+        self.authorize(workspace, actor, true, false, &mut session)
+            .await?;
+        let since = chrono::Utc::now() - chrono::Duration::days(i64::from(days));
+        let filter = doc! {
+            "workspace_id": workspace.to_string(),
+            "created_at": {"$gte": bson::DateTime::from_chrono(since)}
+        };
+        let feedback = self.database.collection::<Document>("ai_feedback");
+        let mut pipeline = vec![doc! {"$match":filter.clone()}];
+        let mut group = doc! {
+            "_id": {"provider":"$provider","model":"$model","purpose":"$purpose"},
+            "count": {"$sum":1_i64},
+            "rating_sum": {"$sum":"$rating"}
+        };
+        for rating in 1..=5 {
+            group.insert(
+                format!("rating_{rating}"),
+                doc! {"$sum": {"$cond": [{"$eq":["$rating",rating]},1_i64,0_i64]}},
+            );
+        }
+        pipeline.push(doc! {"$group":group});
+        pipeline.push(doc! {"$sort":{"_id.provider":1,"_id.model":1,"_id.purpose":1}});
+        let mut cursor = feedback
+            .aggregate(pipeline)
+            .session(&mut session)
+            .await
+            .map_err(|_| "AI_STORAGE_UNAVAILABLE")?;
+        let mut groups = Vec::new();
+        while let Some(row) = cursor
+            .next(&mut session)
+            .await
+            .transpose()
+            .map_err(|_| "AI_STORAGE_UNAVAILABLE")?
+        {
+            let key = row
+                .get_document("_id")
+                .map_err(|_| "AI_STORAGE_UNAVAILABLE")?;
+            let count = row.get_i64("count").unwrap_or(0);
+            let rating_sum = row.get_i64("rating_sum").unwrap_or(0);
+            let breakdown = (1..=5)
+                .map(|rating| {
+                    (
+                        rating.to_string(),
+                        serde_json::json!(row.get_i64(&format!("rating_{rating}")).unwrap_or(0)),
+                    )
+                })
+                .collect::<serde_json::Map<_, _>>();
+            groups.push(serde_json::json!({
+                "provider": key.get_str("provider").unwrap_or_default(),
+                "model": key.get_str("model").unwrap_or_default(),
+                "purpose": key.get_str("purpose").unwrap_or_default(),
+                "feedback_count": count,
+                "average_rating": if count == 0 { 0.0 } else { rating_sum as f64 / count as f64 },
+                "ratings": breakdown,
+                "issue_counts": {}
+            }));
+        }
+        let tags_pipeline = vec![
+            doc! {"$match":filter},
+            doc! {"$unwind":"$tags"},
+            doc! {"$group":{"_id":{"provider":"$provider","model":"$model","purpose":"$purpose","tag":"$tags"},"count":{"$sum":1_i64}}},
+        ];
+        let mut tags_cursor = feedback
+            .aggregate(tags_pipeline)
+            .session(&mut session)
+            .await
+            .map_err(|_| "AI_STORAGE_UNAVAILABLE")?;
+        while let Some(row) = tags_cursor
+            .next(&mut session)
+            .await
+            .transpose()
+            .map_err(|_| "AI_STORAGE_UNAVAILABLE")?
+        {
+            let key = row
+                .get_document("_id")
+                .map_err(|_| "AI_STORAGE_UNAVAILABLE")?;
+            let provider = key.get_str("provider").unwrap_or_default();
+            let model = key.get_str("model").unwrap_or_default();
+            let purpose = key.get_str("purpose").unwrap_or_default();
+            if let Some(group) = groups.iter_mut().find(|group| {
+                group["provider"] == provider
+                    && group["model"] == model
+                    && group["purpose"] == purpose
+            }) {
+                group["issue_counts"][key.get_str("tag").unwrap_or_default()] =
+                    serde_json::json!(row.get_i64("count").unwrap_or(0));
+            }
+        }
+        Self::commit(&mut session).await?;
+        Ok(serde_json::json!({"period_days":days,"groups":groups}))
     }
 }

@@ -29,6 +29,8 @@ use serde_json::{Map, Value, json};
 pub struct EditInput {
     #[serde(default)]
     pub max_repairs: u8,
+    #[serde(default)]
+    pub semantic_review: bool,
     pub revision: i64,
     pub request_key: String,
     pub prompt: String,
@@ -130,16 +132,18 @@ pub async fn generate(
     if base.nodes.len() > 6 || base.edges.len() > 12 {
         return Err(DraftError::Ai("AI_INVALID_INPUT"));
     }
+    let auto_select = input.node_types.is_empty();
     let mut types = input.node_types;
-    for node in &base.nodes {
-        if !types
-            .iter()
-            .any(|item| item.node_type == node.node_type && item.version == node.node_type_version)
-        {
-            types.push(NodeSelection {
-                node_type: node.node_type.clone(),
-                version: node.node_type_version,
-            });
+    if !auto_select {
+        for node in &base.nodes {
+            if !types.iter().any(|item| {
+                item.node_type == node.node_type && item.version == node.node_type_version
+            }) {
+                types.push(NodeSelection {
+                    node_type: node.node_type.clone(),
+                    version: node.node_type_version,
+                });
+            }
         }
     }
     let preview = workflow_draft::generate_for(
@@ -149,6 +153,7 @@ pub async fn generate(
         actor,
         GenerateInput {
             max_repairs: input.max_repairs,
+            semantic_review: input.semantic_review,
             request_key: input.request_key,
             prompt: input.prompt,
             connection_id: input.connection_id,

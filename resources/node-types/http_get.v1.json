@@ -1,0 +1,31 @@
+{
+  "node_type": "http_get",
+  "version": 1,
+  "definition": {
+    "name": "Get data from an API",
+    "description": "Read JSON from an HTTPS API that is included in the server's allowed host list.",
+    "category": "utilities",
+    "placement": "anywhere",
+    "fields": [
+      { "key": "url", "label": "API URL", "description": "The complete HTTPS endpoint URL. Its host must be listed in EXECUTION_HTTP_ALLOWED_HOSTS.", "kind": "string", "required": true, "nullable": false, "min_length": 8, "max_length": 2048, "choices": [] }
+    ],
+    "inputs": [{ "id": "in", "label": "Start this step" }],
+    "outputs": [{ "id": "out", "label": "Data received", "max_connections": 1 }],
+    "execution": {
+      "kind": "http",
+      "method": "GET",
+      "url": "https://example.invalid",
+      "url_field": "url",
+      "path": [],
+      "query": {},
+      "headers": {},
+      "response": { "response": { "source": "json_body" } },
+      "success_statuses": [200],
+      "max_response_bytes": 262144,
+      "timeout_seconds": 30,
+      "max_retries": 2
+    },
+    "data_outputs": [{ "key": "response", "label": "API response", "description": "The JSON object returned by the API.", "kind": "object", "nullable": false }],
+    "duration_hint": { "min_ms": 150, "default_ms": 1000, "max_ms": 8000 }
+  }
+}

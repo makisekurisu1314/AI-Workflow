@@ -50,6 +50,7 @@ impl AppState {
         ExecutionWorkerDependencies {
             ai_executor: self.ai_executor.clone(),
             http_executor: self.http_executor.clone(),
+            mailer: self.mailer.clone(),
             execution_repository: self.execution_repository.clone(),
         }
     }
@@ -99,6 +100,7 @@ impl AppState {
     }
     pub fn canvas_service(&self) -> CanvasServiceDependencies {
         CanvasServiceDependencies {
+            ai_service: self.ai.clone(),
             credential_repository: self.credential_repository.clone(),
             node_type_repository: self.node_type_repository.clone(),
             workflow_repository: self.workflow_repository.clone(),

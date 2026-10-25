@@ -24,11 +24,11 @@
 
 ## 系统角色与自定义角色
 
-owner 是受保护的当前所有者身份，初始为创建者。预设 owner、admin、member、viewer 四个不可编辑、不可删除的系统角色。owner 可以创建最多 96 个自定义角色，Workspace 内角色总数最多 100。自定义角色 ID 是服务器生成的 ULID，名称 trim 后为 1–100 字符，大小写不敏感且不可重名。
+owner 是受保护的当前所有者身份，初始为创建者。预设 owner、admin、member、viewer 四个不可编辑、不可删除的系统角色。拥有 `roles.manage` 的成员可创建最多 96 个自定义角色，Workspace 内角色总数最多 100。自定义角色 ID 是服务器生成的 ULID，名称 trim 后为 1–100 字符，大小写不敏感且不可重名。
 
-每位成员只分配一个 role_id。owner 独占 Workspace 删除、角色定义管理及 admin 成员管理；Workspace 修改和普通成员管理可以通过权限委派。owner 不能被移除、降级，不能通过邀请或角色分配把别人设为 owner。当前支持非 owner 主动退出，owner 可通过专用接口转移所有权。
+每位成员只分配一个 role_id。Workspace 删除、所有权转移、内置角色管理及 admin 成员管理由 owner 控制；角色定义和自定义节点定义可通过 `roles.manage` 与 `node_types.manage` 委派。owner 不能被移除、降级，不能通过邀请或角色分配把别人设为 owner。当前支持非 owner 主动退出，owner 可通过专用接口转移所有权。
 
-当前权限注册表包含十五项已实现能力，owner/admin 默认全部拥有，自定义角色可以勾选：
+当前权限注册表包含十九项已实现能力，owner/admin 默认全部拥有，自定义角色可配置其中的权限：
 
 | 权限 | 用途 | 默认角色 |
 | --- | --- | --- |
@@ -38,6 +38,8 @@ owner 是受保护的当前所有者身份，初始为创建者。预设 owner�
 | members.invite | 邀请其他用户 | owner/admin |
 | members.remove | 移除普通成员 | owner/admin |
 | members.assign_role | 给普通成员分配角色 | owner/admin |
+| roles.manage | 创建、编辑、删除自定义角色 | owner/admin |
+| node_types.manage | 管理 Workspace 自定义节点定义及导入安装 | owner/admin |
 | workflows.read | 查看 Workflow 列表和详情 | owner/admin/member/viewer |
 | workflows.create | 创建 Workflow | owner/admin/member |
 | workflows.update | 修改 Workflow 基础资料 | owner/admin/member |
@@ -50,11 +52,11 @@ owner 是受保护的当前所有者身份，初始为创建者。预设 owner�
 | credentials.manage | 管理 Workspace 凭据 | owner/admin |
 | credentials.use | 在 Workflow 中引用凭据 | owner/admin |
 
-权限名称由系统定义，未知值返回 422。自定义角色可以选择任意子集，包含空权限。所有成员仍可读 Workspace 基础资料、角色和权限列表；加入码只向具有 workspace.manage_join_code 的成员返回。member 默认有 Workflow 查看、创建和修改权限，viewer 默认只有 Workflow 查看权限；发布、自动执行、凭据和独立任务分配/提交/验收权限已实现，详见 [任务](tasks.md)。
+权限名称由系统定义，未知值返回 422。自定义角色可以选择任意子集，包含空权限。非 owner 的角色管理员只能创建权限不超过自身的角色，只能编辑或删除权限集合属于自身子集的自定义角色；不能管理内置角色或 admin 成员，也不能授予自己没有的权限。所有成员仍可读 Workspace 基础资料、角色和权限列表；加入码只向具有 workspace.manage_join_code 的成员返回。member 默认有 Workflow 查看、创建和修改权限，viewer 默认只有 Workflow 查看权限；发布、自动执行、凭据和独立任务分配/提交/验收权限已实现，详见 [任务](tasks.md)。
 
 邀请者需具有 members.invite。owner 可以邀请 admin/member/viewer 或自定义角色；其他邀请者不能邀请 admin，且目标角色权限必须是自身权限的子集。单凭角色名称不能绕过权限判断。
 
-PUT 角色请求必须同时提供 name 和 permissions，更新会立即影响分配到该角色的成员后续请求，不依赖 JWT 内的旧角色。修改角色会取消分配此角色的待接受邀请，以及该角色成员发出的邀请。删除角色前必须先重新分配所有成员，并处理有效邀请；仍在使用返回 409 ROLE_IN_USE。可重新邀请同一邮箱并指定别的角色，或由管理员撤销旧邀请。
+PUT 角色请求必须同时提供 name 和 permissions，更新会立即影响分配到该角色的成员后续请求，不依赖 JWT 内的旧角色。角色创建、修改和删除要求 roles.manage；修改角色会取消分配此角色的待接受邀请，以及该角色成员发出的邀请。删除角色前必须先重新分配所有成员，并处理有效邀请；仍在使用返回 409 ROLE_IN_USE。可重新邀请同一邮箱并指定别的角色，或由管理员撤销旧邀请。
 
 ## 邀请与加入
 
@@ -140,7 +142,9 @@ POST /api/workspaces/{workspace_id}/transfer-ownership 接收 {"user_id":"目标
 
 转移后目标成为唯一 owner，原 owner 保留为 admin，可随后主动退出。双方发出的 pending 邀请按照角色变更规则撤销。owner_id、双方角色、邀请状态和 workspace.ownership_transferred 审计事件原子保存；审计 actor 为原 owner，target 为新 owner。并发转移或成员/角色变化通过 membership_version 检查，旧写入返回 409。后续请求立即使用新权限，无需重新登录。
 
-GET /api/workspaces/{workspace_id}/members/me 返回 workspace_id、user_id、role_id、role（当前名称）、permissions（有效权限），以及 is_owner、can_transfer_ownership、can_delete_workspace、can_manage_roles。任何当前成员都可查询自己，包括空权限自定义角色；非成员返回 404。权限从当前 Workspace 读取，owner 专属能力独立返回；成员操作仍须满足目标角色层级等限制。
+GET /api/workspaces/{workspace_id}/members/me 返回 workspace_id、user_id、role_id、role（当前名称）、permissions（有效权限），以及 is_owner、can_transfer_ownership、can_delete_workspace、can_manage_roles。任何当前成员都可查询自己，包括空权限自定义角色；非成员返回 404。can_manage_roles 对 owner 或拥有 roles.manage 的成员为 true。权限从当前 Workspace 读取，owner 专属能力独立返回；成员操作仍须满足目标角色层级等限制。
+
+`roles.manage` 允许管理自定义角色。非 owner 只能修改当前权限属于自己权限子集的角色，且新角色权限不能超出自己已有权限；内置角色、admin 角色成员管理和 owner 操作仍受保护。`node_types.manage` 允许管理 Workspace 自定义节点定义，也可在导入 Workflow 时安装包内缺少的节点定义。owner/admin 默认拥有这两项权限；其他角色可由有权管理角色的成员配置，且不得超出操作者自身权限。
 
 GET /api/workspaces/{workspace_id}/permissions 仍为可选权限注册表，不代表调用者拥有全部权限。2026-09-11 的运行时验证早于这两个新增接口，不包含本节功能。
 

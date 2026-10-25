@@ -1,0 +1,35 @@
+{
+  "node_type": "http_request",
+  "version": 1,
+  "definition": {
+    "name": "Send a request to an API",
+    "description": "Send JSON to an HTTPS API that is included in the server's allowed host list.",
+    "category": "utilities",
+    "placement": "anywhere",
+    "fields": [
+      { "key": "url", "label": "API URL", "description": "The complete HTTPS endpoint URL. Its host must be listed in EXECUTION_HTTP_ALLOWED_HOSTS.", "kind": "string", "required": true, "nullable": false, "min_length": 8, "max_length": 2048, "choices": [] },
+      { "key": "method", "label": "Method", "description": "Choose a method that can send a JSON body.", "kind": "string", "required": true, "nullable": false, "choices": ["POST", "PUT", "PATCH", "DELETE"], "choice_labels": {"POST": "Create (POST)", "PUT": "Replace (PUT)", "PATCH": "Update (PATCH)", "DELETE": "Delete (DELETE)"} },
+      { "key": "body", "label": "JSON body", "description": "The JSON object to send to the API.", "kind": "object", "required": true, "nullable": false, "choices": [] }
+    ],
+    "inputs": [{ "id": "in", "label": "Start this step" }],
+    "outputs": [{ "id": "out", "label": "Request complete", "max_connections": 1 }],
+    "execution": {
+      "kind": "http",
+      "method": "POST",
+      "url": "https://example.invalid",
+      "url_field": "url",
+      "method_field": "method",
+      "path": [],
+      "query": {},
+      "headers": {},
+      "body": { "source": "setting", "field": "body" },
+      "response": { "response": { "source": "json_body" } },
+      "success_statuses": [200, 201, 202],
+      "max_response_bytes": 262144,
+      "timeout_seconds": 30,
+      "max_retries": 0
+    },
+    "data_outputs": [{ "key": "response", "label": "API response", "description": "The JSON object returned by the API.", "kind": "object", "nullable": false }],
+    "duration_hint": { "min_ms": 200, "default_ms": 1500, "max_ms": 10000 }
+  }
+}

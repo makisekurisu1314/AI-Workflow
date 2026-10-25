@@ -4,6 +4,39 @@ use crate::shared::types::id::{
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AiFeedbackTag {
+    WrongNodes,
+    MissingSteps,
+    IncorrectConnections,
+    IncorrectSettings,
+    IgnoredInstruction,
+    Other,
+}
+
+impl AiFeedbackTag {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::WrongNodes => "wrong_nodes",
+            Self::MissingSteps => "missing_steps",
+            Self::IncorrectConnections => "incorrect_connections",
+            Self::IncorrectSettings => "incorrect_settings",
+            Self::IgnoredInstruction => "ignored_instruction",
+            Self::Other => "other",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AiFeedbackInput {
+    pub usage_id: String,
+    pub rating: u8,
+    #[serde(default)]
+    pub tags: Vec<AiFeedbackTag>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 pub struct AiConnection {
     pub id: AiConnectionId,
     pub workspace_id: WorkspaceId,

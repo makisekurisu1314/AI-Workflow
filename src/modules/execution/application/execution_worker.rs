@@ -101,6 +101,124 @@ async fn execute(
                 ports: vec![if matched { "true" } else { "false" }.into()],
             }
         }
+        Some(ExecutionDefinition::FilterList) => {
+            let Some(items) = job.settings.get("items").and_then(Value::as_array) else {
+                return NodeResult::Failed("FILTER_LIST_INPUT_INVALID");
+            };
+            let Some(column_index) = job
+                .settings
+                .get("column_index")
+                .and_then(Value::as_u64)
+                .and_then(|value| usize::try_from(value).ok())
+            else {
+                return NodeResult::Failed("FILTER_LIST_COLUMN_INVALID");
+            };
+            let Some(expected) = job.settings.get("value").and_then(Value::as_str) else {
+                return NodeResult::Failed("FILTER_LIST_VALUE_INVALID");
+            };
+            let Some(operator) = job.settings.get("operator").and_then(Value::as_str) else {
+                return NodeResult::Failed("FILTER_LIST_OPERATOR_INVALID");
+            };
+            if items.len() > 10000 || !matches!(operator, "equals" | "contains") {
+                return NodeResult::Failed("FILTER_LIST_OPTIONS_INVALID");
+            }
+            let mut rows = Vec::new();
+            for item in items {
+                let Some(row) = item.as_array() else {
+                    return NodeResult::Failed("FILTER_LIST_ROW_INVALID");
+                };
+                let Some(value) = row.get(column_index) else {
+                    continue;
+                };
+                let text = match value {
+                    Value::String(text) => text.clone(),
+                    Value::Null => String::new(),
+                    Value::Bool(_) | Value::Number(_) => value.to_string(),
+                    _ => return NodeResult::Failed("FILTER_LIST_CELL_INVALID"),
+                };
+                let matched = match operator {
+                    "equals" => text == expected,
+                    "contains" => text.contains(expected),
+                    _ => false,
+                };
+                if matched {
+                    rows.push(item.clone());
+                }
+            }
+            let count = rows.len();
+            NodeResult::Completed {
+                outputs: Map::from_iter([
+                    ("rows".into(), Value::Array(rows)),
+                    ("count".into(), json!(count)),
+                ]),
+                ports: job
+                    .definition
+                    .outputs
+                    .iter()
+                    .map(|port| port.id.clone())
+                    .collect(),
+            }
+        }
+        Some(ExecutionDefinition::FormatText) => {
+            let Some(input) = job.settings.get("input").and_then(Value::as_str) else {
+                return NodeResult::Failed("FORMAT_TEXT_INPUT_INVALID");
+            };
+            let result = match job.settings.get("operation").and_then(Value::as_str) {
+                Some("trim") => input.trim().to_owned(),
+                Some("uppercase") => input.to_uppercase(),
+                Some("lowercase") => input.to_lowercase(),
+                Some("replace") => {
+                    let search = job
+                        .settings
+                        .get("search")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    let replacement = job
+                        .settings
+                        .get("replacement")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    if search.is_empty() {
+                        return NodeResult::Failed("FORMAT_TEXT_SEARCH_EMPTY");
+                    }
+                    input.replace(search, replacement)
+                }
+                _ => return NodeResult::Failed("FORMAT_TEXT_OPERATION_INVALID"),
+            };
+            if result.len() > 8192 {
+                return NodeResult::Failed("FORMAT_TEXT_OUTPUT_TOO_LARGE");
+            }
+            NodeResult::Completed {
+                outputs: Map::from_iter([("result".into(), Value::String(result))]),
+                ports: job
+                    .definition
+                    .outputs
+                    .iter()
+                    .map(|port| port.id.clone())
+                    .collect(),
+            }
+        }
+        Some(ExecutionDefinition::Email) => {
+            let (Some(to), Some(subject), Some(body)) = (
+                job.settings.get("to").and_then(Value::as_str),
+                job.settings.get("subject").and_then(Value::as_str),
+                job.settings.get("body").and_then(Value::as_str),
+            ) else {
+                return NodeResult::Failed("EMAIL_SETTINGS_INVALID");
+            };
+            match state.mailer.send_workflow_email(to, subject, body).await {
+                Ok(()) => NodeResult::Completed {
+                    outputs: Map::from_iter([("sent".into(), json!(true))]),
+                    ports: job
+                        .definition
+                        .outputs
+                        .iter()
+                        .map(|port| port.id.clone())
+                        .collect(),
+                },
+                Err(_) => NodeResult::Failed("EMAIL_DELIVERY_FAILED"),
+            }
+        }
         Some(ExecutionDefinition::Http { .. }) => {
             match state.http_executor.execute(config, job).await {
                 Ok(outputs) => NodeResult::Completed {
@@ -140,6 +258,7 @@ async fn execute(
 pub struct ExecutionWorkerDependencies {
     pub(crate) ai_executor: Option<std::sync::Arc<dyn super::ai_executor::AiNodeExecutor>>,
     pub(crate) http_executor: std::sync::Arc<dyn super::http_executor::HttpNodeExecutor>,
+    pub(crate) mailer: std::sync::Arc<dyn crate::platform::mail::Mailer>,
     pub(crate) execution_repository: std::sync::Arc<
         dyn crate::modules::execution::application::execution_repository::ExecutionRepository,
     >,

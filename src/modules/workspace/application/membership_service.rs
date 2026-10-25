@@ -383,7 +383,7 @@ impl MembershipService {
         mut permissions: Vec<WorkspacePermission>,
     ) -> Result<WorkspaceRole, WorkspaceError> {
         let mut workspace = Self::workspace(s, id, actor).await?;
-        if actor != workspace.owner_id {
+        if !workspace.can(actor, WorkspacePermission::ManageRoles) {
             return Err(WorkspaceError::Forbidden);
         }
         let name = name.trim();
@@ -426,6 +426,14 @@ impl MembershipService {
             if previous.builtin {
                 return Err(WorkspaceError::OwnerProtected);
             }
+            if actor != workspace.owner_id
+                && previous
+                    .permissions
+                    .iter()
+                    .any(|permission| !workspace.can(actor, *permission))
+            {
+                return Err(WorkspaceError::Forbidden);
+            }
         } else if workspace.role_definitions.len() >= MAX_ROLES {
             return Err(WorkspaceError::Capacity);
         }
@@ -452,6 +460,14 @@ impl MembershipService {
             permissions: unique,
             builtin: false,
         };
+        if actor != workspace.owner_id
+            && role
+                .permissions
+                .iter()
+                .any(|permission| !workspace.can(actor, *permission))
+        {
+            return Err(WorkspaceError::Forbidden);
+        }
         workspace.role_definitions.retain(|item| item.id != role_id);
         workspace.role_definitions.push(role.clone());
         for invitation in &mut workspace.invitations {
@@ -487,7 +503,7 @@ impl MembershipService {
         role_id: String,
     ) -> Result<(), WorkspaceError> {
         let mut workspace = Self::workspace(s, id, actor).await?;
-        if actor != workspace.owner_id {
+        if !workspace.can(actor, WorkspacePermission::ManageRoles) {
             return Err(WorkspaceError::Forbidden);
         }
         let role = workspace
@@ -497,6 +513,14 @@ impl MembershipService {
             .ok_or(WorkspaceError::RoleNotFound)?;
         if role.builtin {
             return Err(WorkspaceError::OwnerProtected);
+        }
+        if actor != workspace.owner_id
+            && role
+                .permissions
+                .iter()
+                .any(|permission| !workspace.can(actor, *permission))
+        {
+            return Err(WorkspaceError::Forbidden);
         }
         if workspace.roles.values().any(|value| value == &role_id)
             || workspace.invitations.iter().any(|invite| {

@@ -92,7 +92,7 @@ impl NodeTypeService {
 }
 
 impl NodeTypeService {
-    async fn owner(
+    async fn manager(
         s: &NodeTypeServiceDependencies,
         workspace: WorkspaceId,
         actor: UserId,
@@ -103,7 +103,7 @@ impl NodeTypeService {
             .await
             .map_err(|_| Error::Storage)?
             .ok_or(Error::NotFound)?;
-        if workspace.owner_id != actor {
+        if !workspace.can(actor, WorkspacePermission::ManageNodeTypes) {
             return Err(Error::Forbidden);
         }
         Ok(())
@@ -114,7 +114,7 @@ impl NodeTypeService {
         workspace: WorkspaceId,
         actor: UserId,
     ) -> Result<Vec<NodeType>, Error> {
-        Self::owner(s, workspace, actor).await?;
+        Self::manager(s, workspace, actor).await?;
         s.node_type_repository.list(workspace, true).await
     }
 
@@ -125,7 +125,7 @@ impl NodeTypeService {
         name: &str,
         version: u32,
     ) -> Result<NodeType, Error> {
-        Self::owner(s, workspace, actor).await?;
+        Self::manager(s, workspace, actor).await?;
         s.node_type_repository
             .get(workspace, name, version)
             .await?
@@ -164,7 +164,7 @@ impl NodeTypeService {
         use crate::modules::node_catalog::domain::node_type::{
             DefinitionStatus, Placement, identifier,
         };
-        Self::owner(s, workspace, actor).await?;
+        Self::manager(s, workspace, actor).await?;
         if !identifier(&name) || !name.starts_with("custom_") || name.len() <= 7 || version == 0 {
             return Err(Error::DefinitionInvalid(
                 "Custom identifiers must start with custom_ and version must be positive",

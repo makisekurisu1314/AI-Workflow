@@ -53,6 +53,7 @@ impl CredentialInjection {
 #[serde(tag = "source", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ResponseBinding {
     Json { pointer: String },
+    JsonBody,
     Header { name: String },
     StatusCode,
 }
@@ -166,6 +167,8 @@ pub fn validate(
     let ExecutionDefinition::Http {
         method,
         url,
+        url_field,
+        method_field,
         path,
         query,
         headers,
@@ -181,16 +184,46 @@ pub fn validate(
     else {
         return Err("HTTP definition required");
     };
-    let parsed = url::Url::parse(url).map_err(|_| "Invalid HTTP URL")?;
-    if url.len() > 2048
-        || parsed.scheme() != "https"
-        || parsed.host_str().is_none()
-        || !parsed.username().is_empty()
-        || parsed.password().is_some()
-        || parsed.fragment().is_some()
-        || parsed.query().is_some()
-    {
-        return Err("HTTP URL must be HTTPS without credentials, query or fragment");
+    if let Some(field) = url_field {
+        if !definition.fields.iter().any(|item| {
+            item.key == *field
+                && item.kind == SettingKind::String
+                && item.required
+                && !item.nullable
+                && item.default.is_none()
+        }) {
+            return Err("Dynamic URL field must be a required string without a default");
+        }
+    } else {
+        let parsed = url::Url::parse(url).map_err(|_| "Invalid HTTP URL")?;
+        if url.len() > 2048
+            || parsed.scheme() != "https"
+            || parsed.host_str().is_none()
+            || !parsed.username().is_empty()
+            || parsed.password().is_some()
+            || parsed.fragment().is_some()
+            || parsed.query().is_some()
+        {
+            return Err("HTTP URL must be HTTPS without credentials, query or fragment");
+        }
+    }
+    if let Some(field) = method_field {
+        if !definition.fields.iter().any(|item| {
+            item.key == *field
+                && item.kind == SettingKind::String
+                && item.required
+                && !item.nullable
+                && item.default.is_none()
+                && !item.choices.is_empty()
+                && item.choices.iter().all(|choice| {
+                    matches!(choice.as_str(), "GET" | "POST" | "PUT" | "PATCH" | "DELETE")
+                })
+        }) {
+            return Err("Dynamic method field must be a constrained required string");
+        }
+    }
+    if method_field.is_some() && url_field.is_none() {
+        return Err("A dynamic method requires a dynamic URL");
     }
     if !(1..=120).contains(timeout_seconds)
         || *max_retries > 5
@@ -210,11 +243,18 @@ pub fn validate(
     {
         return Err("Invalid HTTP success statuses");
     }
-    if matches!(method, HttpMethod::GET) && body.is_some() {
+    if method_field.is_none() && matches!(method, HttpMethod::GET) && body.is_some() {
         return Err("GET requests cannot have a body");
     }
     if credential_field.is_some() != credential_injection.is_some() {
         return Err("Credential field and injection must be configured together");
+    }
+    if [url_field.as_deref(), method_field.as_deref()]
+        .into_iter()
+        .flatten()
+        .any(|field| credential_field.as_deref() == Some(field))
+    {
+        return Err("URL and method fields cannot be credentials");
     }
     if let Some(field) = credential_field {
         if !definition.fields.iter().any(|item| {
@@ -289,6 +329,11 @@ pub fn validate(
         match mapping {
             ResponseBinding::Json { pointer } if !pointer_valid(pointer) => {
                 return Err("Invalid response JSON pointer");
+            }
+            ResponseBinding::JsonBody
+                if !matches!(output.kind, SettingKind::Object | SettingKind::Array) =>
+            {
+                return Err("JSON body output must be object or array");
             }
             ResponseBinding::StatusCode if output.kind != SettingKind::Integer => {
                 return Err("Status output must be integer");
