@@ -50,6 +50,16 @@ const roleSections = [
       ['members.remove', 'Remove members'],
     ],
   },
+  {
+    title: 'Node types',
+    description: 'Manage the node types available to workflows.',
+    permissions: [['node_types.manage', 'Manage node types']],
+  },
+  {
+    title: 'Roles',
+    description: 'Create and manage workspace roles and permissions.',
+    permissions: [['roles.manage', 'Manage roles']],
+  },
 ]
 
 const editablePermissions = new Set(

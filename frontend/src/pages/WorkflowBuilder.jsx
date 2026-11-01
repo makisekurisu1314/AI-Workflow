@@ -63,6 +63,38 @@ function edgeIdentity(edge) {
   ].join('|')
 }
 
+function edgePathBetween(sourcePoint, targetPoint, obstacles) {
+  const candidates = [0, -72, 72, -132, 132, -210, 210]
+  const paths = candidates.map((offset) => {
+    const controlY = (sourcePoint.y + targetPoint.y) / 2 + offset
+    const path = `M ${sourcePoint.x} ${sourcePoint.y} C ${sourcePoint.x} ${controlY}, ${targetPoint.x} ${controlY}, ${targetPoint.x} ${targetPoint.y}`
+    let blocked = false
+    for (let step = 1; step < 24 && !blocked; step += 1) {
+      const t = step / 24
+      const inverse = 1 - t
+      const x =
+        inverse ** 3 * sourcePoint.x +
+        3 * inverse ** 2 * t * sourcePoint.x +
+        3 * inverse * t ** 2 * targetPoint.x +
+        t ** 3 * targetPoint.x
+      const y =
+        inverse ** 3 * sourcePoint.y +
+        3 * inverse ** 2 * t * controlY +
+        3 * inverse * t ** 2 * controlY +
+        t ** 3 * targetPoint.y
+      blocked = obstacles.some(
+        (box) =>
+          x > box.left &&
+          x < box.right &&
+          y > box.top &&
+          y < box.bottom,
+      )
+    }
+    return { path, blocked }
+  })
+  return paths.find((candidate) => !candidate.blocked)?.path || paths[3].path
+}
+
 function sameNodeContent(left, right) {
   return (
     left.name === right.name &&
@@ -996,22 +1028,27 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
               `${source.node_type}:${source.node_type_version}`,
             )
             const sourcePorts = sourceDefinition?.outputs || []
-            const sourcePortIndex = Math.max(
-              0,
-              sourcePorts.findIndex((port) => port.id === edge.source_port),
-            )
-            const sourceX =
-              sourcePosition.x +
-              (cardWidth * (sourcePortIndex + 0.5)) /
-                Math.max(sourcePorts.length, 1)
-            const sx = ((sourceX * zoom + pan.x) / bounds.width) * 100
-            const sy =
-              (((sourcePosition.y + 130) * zoom + pan.y) / bounds.height) * 100
-            const tx = ((targetPosition.x * zoom + pan.x) / bounds.width) * 100
-            const ty =
-              (((targetPosition.y + 58) * zoom + pan.y) / bounds.height) * 100
-            const curve = Math.max(3, Math.abs(tx - sx) / 2)
-            const path = `M ${sx} ${sy} C ${sx + curve} ${sy}, ${tx - curve} ${ty}, ${tx} ${ty}`
+            const sourceX = sourcePosition.x + cardWidth / 2
+            const sourcePoint = {
+              x: ((sourceX * zoom + pan.x) / bounds.width) * 100,
+              y: (((sourcePosition.y + 132) * zoom + pan.y) / bounds.height) * 100,
+            }
+            const targetPoint = {
+              x: ((targetPosition.x * zoom + pan.x) / bounds.width) * 100,
+              y: (((targetPosition.y + 58) * zoom + pan.y) / bounds.height) * 100,
+            }
+            const obstacles = nodes
+              .filter((node) => node.id !== source.id && node.id !== target.id)
+              .map((node) => {
+                const position = nodeCanvasPosition(node)
+                return {
+                  left: ((position.x - 12) * zoom + pan.x) / bounds.width * 100,
+                  right: ((position.x + cardWidth + 12) * zoom + pan.x) / bounds.width * 100,
+                  top: ((position.y - 12) * zoom + pan.y) / bounds.height * 100,
+                  bottom: ((position.y + 144) * zoom + pan.y) / bounds.height * 100,
+                }
+              })
+            const path = edgePathBetween(sourcePoint, targetPoint, obstacles)
             const sourceName =
               source.name || sourceDefinition?.name || source.node_type
             const targetName = target.name || target.node_type

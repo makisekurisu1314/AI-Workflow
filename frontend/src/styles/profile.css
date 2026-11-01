@@ -13,6 +13,7 @@
 
 .profile-card {
   display: grid;
+  align-self: start;
   gap: 20px;
   width: 100%;
   padding: 24px 28px;

@@ -18,7 +18,6 @@ export default function WorkspaceMembersPage({
   currentUserId,
   openMemberMenuId,
   setOpenMemberMenuId,
-  memberActionsRef,
   onEditRole,
   onRemoveMember,
   page,
@@ -78,7 +77,7 @@ export default function WorkspaceMembersPage({
                 {member.role}
               </span>
               {canOpenMemberMenu && (
-                <div className="member-actions-menu" ref={memberActionsRef}>
+                <div className="member-actions-menu">
                   <button
                     className="icon-button member-actions-trigger"
                     type="button"

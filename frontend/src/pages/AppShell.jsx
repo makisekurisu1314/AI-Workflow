@@ -194,7 +194,6 @@ export default function AppShell({ session }) {
   const [removingMember, setRemovingMember] = useState(null)
   const [editingMemberRole, setEditingMemberRole] = useState(null)
   const [openMemberMenuId, setOpenMemberMenuId] = useState('')
-  const memberActionsRef = useRef(null)
   const [workspaceActionBusy, setWorkspaceActionBusy] = useState(false)
   const [inviteEmail, setInviteEmail] = useState('')
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
@@ -493,7 +492,7 @@ export default function AppShell({ session }) {
     function closeMenu(event) {
       if (
         event.key === 'Escape' ||
-        !memberActionsRef.current?.contains(event.target)
+        !event.target.closest?.('.member-actions-menu')
       ) {
         setOpenMemberMenuId('')
       }
@@ -2212,7 +2211,6 @@ export default function AppShell({ session }) {
                   currentUserId={user.id}
                   openMemberMenuId={openMemberMenuId}
                   setOpenMemberMenuId={setOpenMemberMenuId}
-                  memberActionsRef={memberActionsRef}
                   onEditRole={setEditingMemberRole}
                   onRemoveMember={setRemovingMember}
                   page={membersPage}
@@ -2494,11 +2492,6 @@ export default function AppShell({ session }) {
           {page === 'profile' && (
             <ProfilePage
               user={user}
-              avatar={profileAvatar}
-              onAvatarChange={(value) => {
-                localStorage.setItem('ai-workflow-profile-avatar', value)
-                setProfileAvatar(value)
-              }}
               onUpdateProfile={updateProfile}
               onChangePassword={changePassword}
               onSignOut={signOut}
