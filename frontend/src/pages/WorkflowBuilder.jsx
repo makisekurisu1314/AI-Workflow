@@ -64,7 +64,13 @@ function edgeIdentity(edge) {
   ].join('|')
 }
 
-function edgePathBetween(sourcePoint, targetPoint, obstacles, sourceSide, targetSide) {
+function edgePathBetween(
+  sourcePoint,
+  targetPoint,
+  obstacles,
+  sourceSide,
+  targetSide,
+) {
   const candidates = [0, -8, 8, -16, 16, -28, 28]
   const distance = Math.hypot(
     targetPoint.x - sourcePoint.x,
@@ -81,8 +87,14 @@ function edgePathBetween(sourcePoint, targetPoint, obstacles, sourceSide, target
   const targetDirection = directions[targetSide]
   const paths = candidates.map((offset) => {
     const control1 = {
-      x: sourcePoint.x + sourceDirection.x * handle + (sourceDirection.y ? offset : 0),
-      y: sourcePoint.y + sourceDirection.y * handle + (sourceDirection.x ? offset : 0),
+      x:
+        sourcePoint.x +
+        sourceDirection.x * handle +
+        (sourceDirection.y ? offset : 0),
+      y:
+        sourcePoint.y +
+        sourceDirection.y * handle +
+        (sourceDirection.x ? offset : 0),
     }
     const control2 = {
       x: targetPoint.x + targetDirection.x * handle,
@@ -182,6 +194,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
   const baselineCanvasRef = useRef(canvas)
   const [currentCanvas, setCurrentCanvas] = useState(canvas)
   const [definitions, setDefinitions] = useState([])
+  const [outputAnchors, setOutputAnchors] = useState({})
   const [selectedNodeId, setSelectedNodeId] = useState('')
   const [selectedEdgeId, setSelectedEdgeId] = useState('')
   const [nodeToDelete, setNodeToDelete] = useState(null)
@@ -196,6 +209,15 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
   const [error, setError] = useState('')
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
+
+  const centerCanvasOrigin = useCallback(() => {
+    const bounds = canvasRef.current?.getBoundingClientRect()
+    setPan({
+      x: (bounds?.width || 0) / 2,
+      y: (bounds?.height || 0) / 2,
+    })
+    setZoom(1)
+  }, [])
 
   useEffect(() => {
     baselineCanvasRef.current = canvas
@@ -220,13 +242,8 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
 
   useLayoutEffect(() => {
     if (!workflowId) return
-    const bounds = canvasRef.current?.getBoundingClientRect()
-    setPan({
-      x: (bounds?.width || 0) / 2,
-      y: (bounds?.height || 0) / 2,
-    })
-    setZoom(1)
-  }, [workflowId])
+    centerCanvasOrigin()
+  }, [workflowId, centerCanvasOrigin])
 
   useEffect(() => {
     let active = true
@@ -271,6 +288,66 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
       ),
     [definitions],
   )
+
+  useLayoutEffect(() => {
+    const stage = canvasRef.current
+    if (!stage) return undefined
+
+    function measureOutputAnchors() {
+      const bounds = stage.getBoundingClientRect()
+      if (!bounds.width || !bounds.height) return
+      const nextAnchors = {}
+      stage.querySelectorAll('.workflow-canvas-node').forEach((element) => {
+        const node = nodes.find((item) => item.id === element.dataset.nodeId)
+        if (!node) return
+        const side = nodeOutputSide(node, nodes, edges)
+        element
+          .querySelectorAll('.workflow-node-outputs button[data-output-port]')
+          .forEach((button) => {
+            const label = button.querySelector('span')
+            if (!label) return
+            const rect = label.getBoundingClientRect()
+            const x =
+              side === 'right'
+                ? rect.right
+                : side === 'left'
+                  ? rect.left
+                  : rect.left + rect.width / 2
+            const y =
+              side === 'top'
+                ? rect.top
+                : side === 'bottom'
+                  ? rect.bottom
+                  : rect.top + rect.height / 2
+            nextAnchors[`${node.id}:${button.dataset.outputPort}`] = {
+              x: ((x - bounds.left) / bounds.width) * 100,
+              y: ((y - bounds.top) / bounds.height) * 100,
+            }
+          })
+      })
+      setOutputAnchors((current) => {
+        const currentKeys = Object.keys(current)
+        const nextKeys = Object.keys(nextAnchors)
+        if (
+          currentKeys.length === nextKeys.length &&
+          nextKeys.every(
+            (key) =>
+              current[key] &&
+              Math.abs(current[key].x - nextAnchors[key].x) < 0.001 &&
+              Math.abs(current[key].y - nextAnchors[key].y) < 0.001,
+          )
+        )
+          return current
+        return nextAnchors
+      })
+    }
+
+    measureOutputAnchors()
+    if (typeof ResizeObserver === 'undefined') return undefined
+    const observer = new ResizeObserver(measureOutputAnchors)
+    observer.observe(stage)
+    return () => observer.disconnect()
+  }, [nodes, edges, pan, zoom])
   const selectedEdge = edges.find((edge) => edge.id === selectedEdgeId)
   const selectedEdgeSource = selectedEdge
     ? nodes.find((node) => node.id === selectedEdge.source_node_id)
@@ -1001,6 +1078,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
                     <button
                       type="button"
                       key={port.id}
+                      data-output-port={port.id}
                       draggable={!readOnly && !saving}
                       disabled={readOnly}
                       onDragStart={(event) =>
@@ -1095,10 +1173,13 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
                   : sourcePosition.y +
                     66 +
                     (sourcePortIndex - (sourcePortCount - 1) / 2) * 23
-            const sourcePoint = {
+            const fallbackSourcePoint = {
               x: ((sourceX * zoom + pan.x) / bounds.width) * 100,
               y: ((sourceY * zoom + pan.y) / bounds.height) * 100,
             }
+            const sourcePoint =
+              outputAnchors[`${source.id}:${edge.source_port}`] ||
+              fallbackSourcePoint
             const targetSide = nodeInputSide(target, nodes, edges)
             const targetX =
               targetSide === 'right'
@@ -1258,11 +1339,8 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
           <button
             type="button"
             className="workflow-zoom-level"
-            title="Reset zoom"
-            onClick={() => {
-              setZoom(1)
-              setPan({ x: 0, y: 0 })
-            }}
+            title="Center coordinate origin and reset zoom"
+            onClick={centerCanvasOrigin}
           >
             {Math.round(zoom * 100)}%
           </button>
@@ -1362,17 +1440,30 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
                     }}
                     title={`Open settings for ${node.name || definition?.name || node.node_type}`}
                   >
-                    <span className={`workflow-node-glyph category-${category}`}>
-                      <Icon name={category === 'triggers' ? 'clock' : 'spark'} size={14} />
+                    <span
+                      className={`workflow-node-glyph category-${category}`}
+                    >
+                      <Icon
+                        name={category === 'triggers' ? 'clock' : 'spark'}
+                        size={14}
+                      />
                     </span>
                     <span className="workflow-node-layer-copy">
-                      <strong>{node.name || definition?.name || node.node_type}</strong>
-                      <small>{index + 1}. {node.node_type}</small>
+                      <strong>
+                        {node.name || definition?.name || node.node_type}
+                      </strong>
+                      <small>
+                        {index + 1}. {node.node_type}
+                      </small>
                     </span>
                   </button>
                 )
               })}
-              {!nodes.length && <p className="workflow-node-layer-empty">Nodes added to the canvas will appear here.</p>}
+              {!nodes.length && (
+                <p className="workflow-node-layer-empty">
+                  Nodes added to the canvas will appear here.
+                </p>
+              )}
             </div>
           )}
         </aside>

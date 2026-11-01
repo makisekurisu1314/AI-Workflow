@@ -9,6 +9,10 @@ export function DialogShell({
   backdropClassName = 'workspace-action-backdrop',
   dialogClassName = 'workspace-action-dialog',
 }) {
+  const darkMode =
+    typeof document !== 'undefined' &&
+    Boolean(document.querySelector('.site-dark-mode'))
+
   useEffect(() => {
     function handleKeyDown(event) {
       if (event.key === 'Escape') onClose()
@@ -19,7 +23,7 @@ export function DialogShell({
 
   return createPortal(
     <div
-      className={`modal-backdrop ${backdropClassName}`}
+      className={`modal-backdrop ${backdropClassName} ${darkMode ? 'site-dark-mode' : ''}`}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
       onMouseDown={(event) => {

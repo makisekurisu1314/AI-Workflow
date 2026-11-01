@@ -53,7 +53,9 @@
   color: #2586be;
   font-size: 25px;
   font-weight: 600;
-  box-shadow: 0 0 0 1px #d6e9f5, 0 4px 12px #1f5c8014;
+  box-shadow:
+    0 0 0 1px #d6e9f5,
+    0 4px 12px #1f5c8014;
 }
 
 .profile-avatar-preview img {
@@ -116,7 +118,9 @@
   background: #fff;
   color: #354156;
   font: inherit;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .profile-form input:focus {

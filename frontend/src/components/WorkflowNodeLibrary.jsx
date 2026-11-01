@@ -131,8 +131,6 @@ export function WorkflowNodeLibrary({
   const [activeCategory, setActiveCategory] = useState('all')
   const [expandedNode, setExpandedNode] = useState('')
   const [guideOpen, setGuideOpen] = useState(false)
-  const [manualAddOpen, setManualAddOpen] = useState(false)
-  const [manualNodeKey, setManualNodeKey] = useState('')
   const allDefinitions = useMemo(
     () => [...definitions, ...addNodePresets(definitions)],
     [definitions],
@@ -218,18 +216,6 @@ export function WorkflowNodeLibrary({
       </div>
       {!collapsed && (
         <div className="workflow-library-content">
-          {!readOnly && (
-            <button
-              className="button button-outline workflow-library-manual-add"
-              type="button"
-              onClick={() => {
-                setManualNodeKey((current) => current || allDefinitions[0] && `${allDefinitions[0].node_type}:${allDefinitions[0].version}:${allDefinitions[0].name}`)
-                setManualAddOpen(true)
-              }}
-            >
-              <Icon name="plus" size={14} /> Manually add node
-            </button>
-          )}
           <label className="workflow-node-search">
             <Icon name="search" size={15} />
             <input
@@ -347,56 +333,6 @@ export function WorkflowNodeLibrary({
               <p>Each trigger starts its own path. When a workflow contains triggers, every starting path must begin with a trigger.</p>
             </section>
           </div>
-        </DialogShell>
-      )}
-      {manualAddOpen && (
-        <DialogShell
-          title="Manually add node"
-          onClose={() => setManualAddOpen(false)}
-          dialogClassName="workflow-node-guide-dialog"
-        >
-          <form
-            className="workflow-node-manual-form"
-            onSubmit={(event) => {
-              event.preventDefault()
-              const definition = allDefinitions.find(
-                (item) => `${item.node_type}:${item.version}:${item.name}` === manualNodeKey,
-              )
-              if (!definition) return
-              onAdd(definition)
-              setManualAddOpen(false)
-            }}
-          >
-            <label>
-              Node type
-              <select
-                required
-                value={manualNodeKey}
-                onChange={(event) => setManualNodeKey(event.target.value)}
-              >
-                {allDefinitions.map((definition) => {
-                  const key = `${definition.node_type}:${definition.version}:${definition.name}`
-                  return (
-                    <option value={key} key={key}>
-                      {definition.name} · {definition.node_type} v{definition.version}
-                    </option>
-                  )
-                })}
-              </select>
-            </label>
-            <div className="modal-actions">
-              <button
-                className="button button-outline"
-                type="button"
-                onClick={() => setManualAddOpen(false)}
-              >
-                Cancel
-              </button>
-              <button className="button button-primary" type="submit" disabled={!allDefinitions.length}>
-                Add node
-              </button>
-            </div>
-          </form>
         </DialogShell>
       )}
     </aside>

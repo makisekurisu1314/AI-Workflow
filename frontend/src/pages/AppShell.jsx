@@ -9,8 +9,12 @@ import { api } from '../api'
 import { useAuth } from '../auth/AuthContext'
 import { CreateModal } from '../components/CreateModal'
 import { DialogShell } from '../components/DialogShell'
+import { WorkspaceActivityDialog } from '../components/WorkspaceActivityDialog'
 import WorkflowAiBuilderDialog from '../components/WorkflowAiBuilderDialog'
-import { LogoColorPicker, logoColorPresets } from '../components/LogoColorPicker'
+import {
+  LogoColorPicker,
+  logoColorPresets,
+} from '../components/LogoColorPicker'
 import { Icon } from '../components/Icon'
 import { WorkflowActions } from '../components/WorkflowActions'
 import {
@@ -26,18 +30,33 @@ import WorkspaceMembersPage from './WorkspaceMembersPage'
 import WorkspaceWorkflowsPage from './WorkspaceWorkflowsPage'
 import WorkspaceTasksPage from './WorkspaceTasksPage'
 import ProfilePage from './ProfilePage'
-import {
-  ActivityPage,
-  HomeActivityDialog,
-  NotificationsPage,
-  WorkspaceDashboard,
-} from './WorkspacePages'
+import { NotificationsPage } from './NotificationsPage'
+import { WorkspaceActivityPage } from './WorkspaceActivityPage'
+import { WorkspaceDashboardPage } from './WorkspaceDashboardPage'
 import WorkflowBuilder from './WorkflowBuilder'
 import MyWorkspacesPage from './MyWorkspacesPage'
 import HelpCenterPage from './HelpCenterPage'
 import SettingsPage from './SettingsPage'
 import { useWorkspaceStats } from '../hooks/useWorkspaceStats'
 import { formatDate, humanizeKind } from '../utils/format'
+
+const defaultSiteAppearance = {
+  accentColor: '#6956d8',
+  darkMode: false,
+}
+
+function readSiteAppearance() {
+  try {
+    return {
+      ...defaultSiteAppearance,
+      ...JSON.parse(
+        localStorage.getItem('ai-workflow-site-appearance') || '{}',
+      ),
+    }
+  } catch {
+    return defaultSiteAppearance
+  }
+}
 
 const workspaceTabs = [
   'dashboard',
@@ -58,7 +77,9 @@ function routeFromLocation() {
 
   if (parts[0] !== 'workspaces') {
     return {
-      page: ['settings', 'profile', 'help', 'notifications'].includes(parts[0]) ? parts[0] : 'home',
+      page: ['settings', 'profile', 'help', 'notifications'].includes(parts[0])
+        ? parts[0]
+        : 'home',
     }
   }
   if (parts[1] === 'new') return { page: 'create' }
@@ -112,6 +133,7 @@ export default function AppShell({ session }) {
   const { signOut, updateProfile, changePassword } = useAuth()
   const user = session?.user || {}
   const [initialRoute] = useState(routeFromLocation)
+  const [siteAppearance, setSiteAppearance] = useState(readSiteAppearance)
   const [page, setPageState] = useState(initialRoute.page)
   const [tab, setTabState] = useState(initialRoute.tab || 'dashboard')
   const [workspaces, setWorkspaces] = useState([])
@@ -179,7 +201,8 @@ export default function AppShell({ session }) {
   const [testRun, setTestRun] = useState(null)
   const [workflowAnalyticsOpen, setWorkflowAnalyticsOpen] = useState(false)
   const [workflowAnalytics, setWorkflowAnalytics] = useState(null)
-  const [workflowAnalyticsLoading, setWorkflowAnalyticsLoading] = useState(false)
+  const [workflowAnalyticsLoading, setWorkflowAnalyticsLoading] =
+    useState(false)
   const [workflowAnalyticsError, setWorkflowAnalyticsError] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -188,10 +211,18 @@ export default function AppShell({ session }) {
     description: '',
   })
   const [workspaceIcon, setWorkspaceIcon] = useState('layers')
-  const [workspaceBorderColor, setWorkspaceBorderColor] = useState(logoColorPresets[0].border)
-  const [workspaceBackgroundColor, setWorkspaceBackgroundColor] = useState(logoColorPresets[0].background)
-  const [workspaceSettingsBorderColor, setWorkspaceSettingsBorderColor] = useState(logoColorPresets[0].border)
-  const [workspaceSettingsBackgroundColor, setWorkspaceSettingsBackgroundColor] = useState(logoColorPresets[0].background)
+  const [workspaceBorderColor, setWorkspaceBorderColor] = useState(
+    logoColorPresets[0].border,
+  )
+  const [workspaceBackgroundColor, setWorkspaceBackgroundColor] = useState(
+    logoColorPresets[0].background,
+  )
+  const [workspaceSettingsBorderColor, setWorkspaceSettingsBorderColor] =
+    useState(logoColorPresets[0].border)
+  const [
+    workspaceSettingsBackgroundColor,
+    setWorkspaceSettingsBackgroundColor,
+  ] = useState(logoColorPresets[0].background)
   const [workflowModal, setWorkflowModal] = useState(false)
   const [workflowAiBuilderOpen, setWorkflowAiBuilderOpen] = useState(false)
   const [editingWorkspace, setEditingWorkspace] = useState(null)
@@ -209,6 +240,21 @@ export default function AppShell({ session }) {
     () => localStorage.getItem('ai-workflow-profile-avatar') || '',
   )
 
+  useEffect(() => {
+    localStorage.setItem(
+      'ai-workflow-site-appearance',
+      JSON.stringify(siteAppearance),
+    )
+    document.documentElement.classList.toggle(
+      'site-dark-mode',
+      siteAppearance.darkMode,
+    )
+    document.documentElement.style.setProperty(
+      '--site-accent',
+      siteAppearance.accentColor,
+    )
+  }, [siteAppearance])
+
   const workspace =
     workspaces.find((item) => item.id === workspaceId) || workspaces[0]
   const workspacePrefs = workspace
@@ -221,9 +267,12 @@ export default function AppShell({ session }) {
   let workflowLogoPrefs = {}
   if (activeWorkflowForHeader?.id) {
     try {
-      workflowLogoPrefs = JSON.parse(
-        localStorage.getItem(`ai-workflow-workflow-style:${activeWorkflowForHeader.id}`) || '{}',
-      ) || {}
+      workflowLogoPrefs =
+        JSON.parse(
+          localStorage.getItem(
+            `ai-workflow-workflow-style:${activeWorkflowForHeader.id}`,
+          ) || '{}',
+        ) || {}
     } catch {
       workflowLogoPrefs = {}
     }
@@ -685,9 +734,14 @@ export default function AppShell({ session }) {
         results
           .filter((result) => result.status === 'fulfilled')
           .flatMap((result) => result.value)
-          .sort((left, right) => new Date(right.created_at) - new Date(left.created_at)),
+          .sort(
+            (left, right) =>
+              new Date(right.created_at) - new Date(left.created_at),
+          ),
       )
-      setHomeActivityError(results.some((result) => result.status === 'rejected'))
+      setHomeActivityError(
+        results.some((result) => result.status === 'rejected'),
+      )
       setHomeActivityLoading(false)
     })
 
@@ -716,7 +770,10 @@ export default function AppShell({ session }) {
         workspaceMembership?.permissions?.includes('workflows.read'))
 
     if (
-      (tab === 'members' || tab === 'dashboard' || tab === 'activity' || tab === 'tasks') &&
+      (tab === 'members' ||
+        tab === 'dashboard' ||
+        tab === 'activity' ||
+        tab === 'tasks') &&
       canReadMembers
     )
       api(
@@ -724,7 +781,12 @@ export default function AppShell({ session }) {
       )
         .then(setMembers)
         .catch((err) => setError(err.message))
-    else if (tab === 'members' || tab === 'dashboard' || tab === 'activity' || tab === 'tasks')
+    else if (
+      tab === 'members' ||
+      tab === 'dashboard' ||
+      tab === 'activity' ||
+      tab === 'tasks'
+    )
       setMembers([])
 
     if (tab === 'dashboard' && canReadWorkflows) {
@@ -852,7 +914,11 @@ export default function AppShell({ session }) {
     }
   }
 
-  async function createWorkflow(name, description, logoColors = logoColorPresets[0]) {
+  async function createWorkflow(
+    name,
+    description,
+    logoColors = logoColorPresets[0],
+  ) {
     const created = await api(
       `/api/workspaces/${encodeURIComponent(workspaceId)}/workflows`,
       {
@@ -887,7 +953,10 @@ export default function AppShell({ session }) {
   }
 
   function handleAiWorkflowCreated(workflow) {
-    setWorkflows((items) => [workflow, ...items.filter((item) => item.id !== workflow.id)])
+    setWorkflows((items) => [
+      workflow,
+      ...items.filter((item) => item.id !== workflow.id),
+    ])
     setWorkflowAiBuilderOpen(false)
     navigate('editor', 'workflows', workspaceId, workflow.id, true)
   }
@@ -1076,11 +1145,16 @@ export default function AppShell({ session }) {
       to: to.toISOString(),
     })
     Promise.all([
-      api(`/api/analytics/workflows/${encodeURIComponent(workflowId)}/statistics?${query}`),
-      api(`/api/analytics/workflows/${encodeURIComponent(workflowId)}/nodes?${query}`),
+      api(
+        `/api/analytics/workflows/${encodeURIComponent(workflowId)}/statistics?${query}`,
+      ),
+      api(
+        `/api/analytics/workflows/${encodeURIComponent(workflowId)}/nodes?${query}`,
+      ),
     ])
       .then(([statistics, nodes]) => {
-        if (active) setWorkflowAnalytics({ statistics, nodes: nodes?.nodes || [] })
+        if (active)
+          setWorkflowAnalytics({ statistics, nodes: nodes?.nodes || [] })
       })
       .catch((error) => {
         if (active) setWorkflowAnalyticsError(error.message)
@@ -1366,7 +1440,10 @@ export default function AppShell({ session }) {
       localStorage.setItem(
         `ai-workflow-workspace-style:${updated.id}`,
         JSON.stringify({
-          ...(JSON.parse(localStorage.getItem(`ai-workflow-workspace-style:${updated.id}`) || 'null') || {}),
+          ...(JSON.parse(
+            localStorage.getItem(`ai-workflow-workspace-style:${updated.id}`) ||
+              'null',
+          ) || {}),
           borderColor: workspaceSettingsBorderColor,
           backgroundColor: workspaceSettingsBackgroundColor,
         }),
@@ -1402,9 +1479,11 @@ export default function AppShell({ session }) {
           workspaceItem.id === updated.id ? updated : workspaceItem,
         ),
       )
-      const preferences = JSON.parse(
-        localStorage.getItem(`ai-workflow-workspace-style:${updated.id}`) || 'null',
-      ) || {}
+      const preferences =
+        JSON.parse(
+          localStorage.getItem(`ai-workflow-workspace-style:${updated.id}`) ||
+            'null',
+        ) || {}
       localStorage.setItem(
         `ai-workflow-workspace-style:${updated.id}`,
         JSON.stringify({
@@ -1632,7 +1711,10 @@ export default function AppShell({ session }) {
   }, [workspaceMembership, workspaceId, page, tab])
 
   return (
-    <div className="app-shell reference-shell">
+    <div
+      className={`app-shell reference-shell ${siteAppearance.darkMode ? 'site-dark-mode' : ''}`}
+      style={{ '--site-accent': siteAppearance.accentColor }}
+    >
       <aside
         className={`sidebar reference-sidebar ${sidebarCollapsed ? 'collapsed' : ''}`}
       >
@@ -1693,7 +1775,9 @@ export default function AppShell({ session }) {
           >
             <Icon name="bell" />
             <span className="nav-item-label">Notifications</span>
-            {unreadCount > 0 && <span className="nav-count">{unreadCount}</span>}
+            {unreadCount > 0 && (
+              <span className="nav-count">{unreadCount}</span>
+            )}
           </button>
           <button
             className={`nav-item ${page === 'settings' ? 'active' : ''}`}
@@ -1715,7 +1799,9 @@ export default function AppShell({ session }) {
             <button
               className="profile-button"
               type="button"
-              aria-label={profileMenuOpen ? 'Close account menu' : 'Open account menu'}
+              aria-label={
+                profileMenuOpen ? 'Close account menu' : 'Open account menu'
+              }
               title={sidebarCollapsed ? 'Account menu' : undefined}
               aria-expanded={profileMenuOpen}
               aria-haspopup="dialog"
@@ -1723,7 +1809,10 @@ export default function AppShell({ session }) {
                 if (sidebarCollapsed) {
                   setSidebarCollapsed((current) => {
                     if (current) {
-                      localStorage.setItem('ai-workflow-sidebar-collapsed', 'false')
+                      localStorage.setItem(
+                        'ai-workflow-sidebar-collapsed',
+                        'false',
+                      )
                     }
                     return false
                   })
@@ -1917,9 +2006,12 @@ export default function AppShell({ session }) {
                           <Icon name="clock" />
                         </span>
                         <div>
-                          <strong>{humanizeKind(item.kind.replaceAll('.', '_'))}</strong>
+                          <strong>
+                            {humanizeKind(item.kind.replaceAll('.', '_'))}
+                          </strong>
                           <small>
-                            {item.workspace_name} · {formatDate(item.created_at)}
+                            {item.workspace_name} ·{' '}
+                            {formatDate(item.created_at)}
                           </small>
                         </div>
                       </div>
@@ -1951,7 +2043,7 @@ export default function AppShell({ session }) {
                 </section>
               )}
               {page === 'home' && homeActivityOpen && (
-                <HomeActivityDialog
+                <WorkspaceActivityDialog
                   items={homeActivity}
                   workspaces={workspaces}
                   loading={homeActivityLoading}
@@ -2067,7 +2159,8 @@ export default function AppShell({ session }) {
                     icon={workspaceIcon}
                   />
                   <small>
-                    Logo icon, border, and background colors are saved in this browser.
+                    Logo icon, border, and background colors are saved in this
+                    browser.
                   </small>
                 </div>
                 <div className="create-actions">
@@ -2093,10 +2186,14 @@ export default function AppShell({ session }) {
                 <div
                   className="workspace-card-icon"
                   style={
-                    workspacePrefs.borderColor || workspacePrefs.color || workspacePrefs.backgroundColor
+                    workspacePrefs.borderColor ||
+                    workspacePrefs.color ||
+                    workspacePrefs.backgroundColor
                       ? {
-                          borderColor: workspacePrefs.borderColor || workspacePrefs.color,
-                          color: workspacePrefs.borderColor || workspacePrefs.color,
+                          borderColor:
+                            workspacePrefs.borderColor || workspacePrefs.color,
+                          color:
+                            workspacePrefs.borderColor || workspacePrefs.color,
                           backgroundColor: workspacePrefs.backgroundColor,
                         }
                       : undefined
@@ -2109,9 +2206,8 @@ export default function AppShell({ session }) {
                     {workspace.name} <span className="status-dot">Active</span>
                   </h1>
                   <p>
-                    Created {formatDate(workspace.created_at)}{' '}
-                    <span></span> Updated{' '}
-                    {formatDate(workspace.updated_at)} <span></span>{' '}
+                    Created {formatDate(workspace.created_at)} <span></span>{' '}
+                    Updated {formatDate(workspace.updated_at)} <span></span>{' '}
                     Shared with {members.length || 1} members
                   </p>
                 </div>
@@ -2137,14 +2233,20 @@ export default function AppShell({ session }) {
                           name: workspace.name,
                           description: workspace.description || '',
                         })
-                        const preferences = JSON.parse(
-                          localStorage.getItem(`ai-workflow-workspace-style:${workspace.id}`) || 'null',
-                        ) || {}
+                        const preferences =
+                          JSON.parse(
+                            localStorage.getItem(
+                              `ai-workflow-workspace-style:${workspace.id}`,
+                            ) || 'null',
+                          ) || {}
                         setWorkspaceSettingsBorderColor(
-                          preferences.borderColor || preferences.color || logoColorPresets[0].border,
+                          preferences.borderColor ||
+                            preferences.color ||
+                            logoColorPresets[0].border,
                         )
                         setWorkspaceSettingsBackgroundColor(
-                          preferences.backgroundColor || logoColorPresets[0].background,
+                          preferences.backgroundColor ||
+                            logoColorPresets[0].background,
                         )
                       }
                     }}
@@ -2154,7 +2256,7 @@ export default function AppShell({ session }) {
                 ))}
               </nav>
               {tab === 'dashboard' && (
-                <WorkspaceDashboard
+                <WorkspaceDashboardPage
                   workspace={workspace}
                   workflows={workflows}
                   trend={trend}
@@ -2238,7 +2340,7 @@ export default function AppShell({ session }) {
                 />
               )}
               {tab === 'activity' && (
-                <ActivityPage
+                <WorkspaceActivityPage
                   notifications={notifications.filter(
                     (item) => item.workspace_id === workspace.id,
                   )}
@@ -2333,7 +2435,9 @@ export default function AppShell({ session }) {
                           borderColor={workspaceSettingsBorderColor}
                           backgroundColor={workspaceSettingsBackgroundColor}
                           onBorderColorChange={setWorkspaceSettingsBorderColor}
-                          onBackgroundColorChange={setWorkspaceSettingsBackgroundColor}
+                          onBackgroundColorChange={
+                            setWorkspaceSettingsBackgroundColor
+                          }
                           icon={workspacePrefs.icon || 'layers'}
                         />
                         <button
@@ -2376,7 +2480,8 @@ export default function AppShell({ session }) {
                 <div
                   className="workspace-card-icon"
                   style={
-                    workflowLogoPrefs.borderColor || workflowLogoPrefs.backgroundColor
+                    workflowLogoPrefs.borderColor ||
+                    workflowLogoPrefs.backgroundColor
                       ? {
                           borderColor: workflowLogoPrefs.borderColor,
                           color: workflowLogoPrefs.borderColor,
@@ -2404,9 +2509,17 @@ export default function AppShell({ session }) {
                     <button
                       className="button button-outline"
                       type="button"
-                      disabled={!Number((canvas?.workflow || selectedWorkflow)?.published_version)}
+                      disabled={
+                        !Number(
+                          (canvas?.workflow || selectedWorkflow)
+                            ?.published_version,
+                        )
+                      }
                       title={
-                        Number((canvas?.workflow || selectedWorkflow)?.published_version)
+                        Number(
+                          (canvas?.workflow || selectedWorkflow)
+                            ?.published_version,
+                        )
                           ? 'View performance for published runs.'
                           : 'Publish this workflow to enable analytics.'
                       }
@@ -2424,9 +2537,7 @@ export default function AppShell({ session }) {
                           : 'Runs the current draft and can make real external API calls.'
                       }
                     >
-                      {testingWorkflow
-                        ? 'Running test'
-                        : 'Test Workflow'}
+                      {testingWorkflow ? 'Running test' : 'Test Workflow'}
                     </button>
                     <button
                       className="button button-outline"
@@ -2557,7 +2668,11 @@ export default function AppShell({ session }) {
           )}
 
           {page === 'settings' && (
-            <SettingsPage onOpenProfile={() => setPage('profile')} />
+            <SettingsPage
+              onOpenProfile={() => setPage('profile')}
+              appearance={siteAppearance}
+              onAppearanceChange={setSiteAppearance}
+            />
           )}
 
           {page === 'notifications' && (
@@ -2746,31 +2861,78 @@ export default function AppShell({ session }) {
         >
           <div className="workflow-analytics-content">
             <p className="muted">Published runs · Last 30 days</p>
-            {workflowAnalyticsLoading && <p className="muted">Loading analytics…</p>}
+            {workflowAnalyticsLoading && (
+              <p className="muted">Loading analytics…</p>
+            )}
             {workflowAnalyticsError && (
-              <div className="form-alert" role="alert">{workflowAnalyticsError}</div>
+              <div className="form-alert" role="alert">
+                {workflowAnalyticsError}
+              </div>
             )}
             {workflowAnalytics?.statistics && (
               <div className="workflow-analytics-stats">
-                <div><small>Executions</small><strong>{workflowAnalytics.statistics.counts?.total_executions ?? 0}</strong></div>
-                <div><small>Completed</small><strong>{workflowAnalytics.statistics.counts?.completed_executions ?? 0}</strong></div>
-                <div><small>Failed</small><strong>{workflowAnalytics.statistics.counts?.failed_executions ?? 0}</strong></div>
-                <div><small>Success rate</small><strong>{workflowAnalytics.statistics.success_rate == null ? '—' : `${Math.round(workflowAnalytics.statistics.success_rate * 100)}%`}</strong></div>
+                <div>
+                  <small>Executions</small>
+                  <strong>
+                    {workflowAnalytics.statistics.counts?.total_executions ?? 0}
+                  </strong>
+                </div>
+                <div>
+                  <small>Completed</small>
+                  <strong>
+                    {workflowAnalytics.statistics.counts
+                      ?.completed_executions ?? 0}
+                  </strong>
+                </div>
+                <div>
+                  <small>Failed</small>
+                  <strong>
+                    {workflowAnalytics.statistics.counts?.failed_executions ??
+                      0}
+                  </strong>
+                </div>
+                <div>
+                  <small>Success rate</small>
+                  <strong>
+                    {workflowAnalytics.statistics.success_rate == null
+                      ? '—'
+                      : `${Math.round(workflowAnalytics.statistics.success_rate * 100)}%`}
+                  </strong>
+                </div>
               </div>
             )}
             <section className="workflow-analytics-node-list">
               <h3>Node performance</h3>
-              {workflowAnalytics?.nodes?.length ? workflowAnalytics.nodes.map((node) => (
-                <div className="workflow-analytics-node" key={`${node.version ?? 'draft'}:${node.node_id}`}>
-                  <div>
-                    <strong>{node.node_name || node.node_type || 'Node'}</strong>
-                    <small>{node.total_runs} runs · {node.failed_runs} failed · Avg {node.average_duration_ms == null ? '—' : `${Math.round(node.average_duration_ms)} ms`}</small>
-                  </div>
-                  <span>{node.failure_rate == null ? '—' : `${Math.round(node.failure_rate * 100)}%`}</span>
-                </div>
-              )) : !workflowAnalyticsLoading && (
-                <p className="muted">No node execution data for this period.</p>
-              )}
+              {workflowAnalytics?.nodes?.length
+                ? workflowAnalytics.nodes.map((node) => (
+                    <div
+                      className="workflow-analytics-node"
+                      key={`${node.version ?? 'draft'}:${node.node_id}`}
+                    >
+                      <div>
+                        <strong>
+                          {node.node_name || node.node_type || 'Node'}
+                        </strong>
+                        <small>
+                          {node.total_runs} runs · {node.failed_runs} failed ·
+                          Avg{' '}
+                          {node.average_duration_ms == null
+                            ? '—'
+                            : `${Math.round(node.average_duration_ms)} ms`}
+                        </small>
+                      </div>
+                      <span>
+                        {node.failure_rate == null
+                          ? '—'
+                          : `${Math.round(node.failure_rate * 100)}%`}
+                      </span>
+                    </div>
+                  ))
+                : !workflowAnalyticsLoading && (
+                    <p className="muted">
+                      No node execution data for this period.
+                    </p>
+                  )}
             </section>
           </div>
         </DialogShell>

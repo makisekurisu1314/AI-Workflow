@@ -186,7 +186,9 @@ export default function AuthScreen() {
           </form>
           {mode === 'login' && (
             <>
-              <div className="auth-divider"><span>or</span></div>
+              <div className="auth-divider">
+                <span>or</span>
+              </div>
               <GoogleLoginButton
                 onCredential={signInWithGoogleToken}
                 disabled={busy}

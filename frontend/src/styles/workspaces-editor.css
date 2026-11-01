@@ -1,0 +1,143 @@
+.editor-page {
+  min-height: calc(100vh - 110px);
+}
+
+.editor-heading {
+  padding-bottom: 15px;
+  border-bottom: 1px solid #dfe6eb;
+}
+
+.editor-heading p {
+  margin-top: 4px;
+}
+
+.editor-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.editor-actions .button {
+  padding: 9px 12px;
+  font-size: 12px;
+}
+
+.workflow-canvas {
+  position: relative;
+  height: calc(100vh - 190px);
+  min-height: 450px;
+  overflow: hidden;
+  border: 1px solid #dfeaf1;
+  border-radius: 10px;
+  background: #eff9ff;
+}
+
+.canvas-grid {
+  position: absolute;
+  inset: 0;
+  opacity: 0.45;
+  background-image: radial-gradient(#c4dfef 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.canvas-node {
+  position: absolute;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  width: 105px;
+  min-height: 95px;
+  padding: 10px;
+  border: 1px solid #d7a4eb;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 8px 22px #18334812;
+  text-align: center;
+}
+
+.canvas-node-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid #bd75db;
+  border-radius: 10px;
+  color: #ae50cf;
+  background: #fcf5ff;
+}
+
+.canvas-node strong {
+  color: #354156;
+  font-size: 12px;
+}
+
+.canvas-node small {
+  color: #98a2b0;
+  font-size: 11px;
+}
+
+.workflow-canvas-empty {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-height: 440px;
+  border: 1px solid #dfeaf1;
+  border-radius: 10px;
+  background: #eff9ff;
+  text-align: center;
+}
+
+.canvas-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  border: 1px solid #c795dd;
+  border-radius: 13px;
+  background: #fff;
+  color: #b35ad1;
+}
+
+.workflow-canvas-empty h2 {
+  margin: 15px 0 5px;
+  color: #344054;
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.workflow-canvas-empty p {
+  margin: 0 0 20px;
+  color: #96a1ae;
+  font-size: 11px;
+}
+
+.canvas-node-catalog {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: 500px;
+}
+
+.canvas-node-catalog span {
+  flex-basis: 100%;
+  margin-top: 8px;
+  color: #7d8997;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.canvas-node-catalog button {
+  padding: 8px 12px;
+  border: 1px solid #9ed0ef;
+  border-radius: 7px;
+  background: #fff;
+  color: #354156;
+  font-size: 12px;
+}
+
+.verification-card {
+  box-shadow: 0 16px 48px #2226300d;
+}
+

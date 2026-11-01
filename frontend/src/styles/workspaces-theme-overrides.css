@@ -1,0 +1,350 @@
+.site-dark-mode
+  .reference-content
+  .my-workspaces-search
+  input:not([type='checkbox']):not([type='radio']):not([type='color']),
+.site-dark-mode
+  .reference-content
+  .home-search
+  input:not([type='checkbox']):not([type='radio']):not([type='color']),
+.site-dark-mode
+  .reference-content
+  .small-search
+  input:not([type='checkbox']):not([type='radio']):not([type='color']) {
+  color: var(--dark-text);
+  background: transparent;
+  background-color: transparent;
+  border-color: transparent;
+}
+
+.site-dark-mode .reference-content .workflow-folder-card {
+  color: var(--dark-text);
+  background: #253449;
+  border-color: #465a73;
+  box-shadow: 0 6px 18px #00000024;
+}
+
+.site-dark-mode .reference-content .workflow-folder-card > .app-icon {
+  color: #9bd7fa;
+  background-color: #2e3e54;
+  border-color: #526984;
+}
+
+.site-dark-mode .reference-content .workflow-folder-card strong {
+  color: #edf2f8;
+}
+
+.site-dark-mode .reference-content .workflow-folder-card small {
+  color: #a3b6cb;
+}
+
+.site-dark-mode .reference-content .workflow-folder-card:hover,
+.site-dark-mode .reference-content .workflow-folder-card.selected {
+  color: #fff;
+  background: #30445d;
+  border-color: #69b9e7;
+  box-shadow: 0 0 0 2px #69b9e733;
+}
+
+.site-dark-mode .reference-content .workflow-folder-card.add-folder-card {
+  color: #a7dcfb;
+  background: #202f43;
+  border-color: #526984;
+}
+
+.site-dark-mode .reference-content .reference-workflow-card {
+  color: var(--dark-text);
+  background: #253449;
+  border-color: #465a73;
+  box-shadow: 0 8px 24px #0000002e;
+}
+
+.site-dark-mode .reference-content .reference-workflow-card:hover,
+.site-dark-mode .reference-content .reference-workflow-card:focus-within {
+  background: #2b3c52;
+  border-color: #5a718d;
+  box-shadow: 0 12px 28px #00000040;
+}
+
+.site-dark-mode .reference-content .workflow-card-open {
+  color: #edf2f8;
+}
+
+.site-dark-mode .reference-content .reference-workflow-card strong {
+  color: #edf2f8;
+}
+
+.site-dark-mode .reference-content .reference-workflow-card small {
+  color: #a3b1c2;
+}
+
+.site-dark-mode .reference-content .reference-workflow-card .status-live {
+  color: #91e0b8;
+  background: #173d34;
+}
+
+.site-dark-mode .reference-content .reference-workflow-card .status-draft {
+  color: #c1ccdb;
+  background: #374458;
+}
+
+.site-dark-mode .status-overview {
+  color: var(--dark-text);
+  border-color: #17b87c;
+}
+
+.site-dark-mode .progress-row {
+  color: var(--dark-muted);
+}
+
+.site-dark-mode .progress-row > div {
+  background: #3a4b61;
+}
+
+.site-dark-mode .ranked-workflow .status-live {
+  color: #91e0b8;
+  background: #173d34;
+}
+
+.site-dark-mode .ranked-workflow .status-draft {
+  color: #c1ccdb;
+  background: #374458;
+}
+
+.site-dark-mode
+  .reference-content
+  .reference-workflow-card
+  .workflow-actions-trigger:hover {
+  color: #e7f5ff;
+  background: #34465e;
+  border-color: #526984;
+}
+
+.site-dark-mode .workspace-role-manager .role-card {
+  color: var(--dark-text);
+  background: #2b3c52;
+  border-color: #465a73;
+}
+
+.site-dark-mode .workspace-role-manager .role-card-editable:hover,
+.site-dark-mode .workspace-role-manager .role-card-editable:focus-visible {
+  background: #34465e;
+  border-color: #69b9e7;
+  box-shadow: 0 0 0 2px #69b9e733;
+}
+
+.site-dark-mode .workspace-role-manager .role-card-copy strong {
+  color: #edf2f8;
+}
+
+.site-dark-mode .workspace-role-manager .role-card-copy small,
+.site-dark-mode .workspace-role-manager .role-permission-note {
+  color: #a3b1c2;
+}
+
+.site-dark-mode .workspace-role-manager .role-avatar {
+  color: #d8e8f6;
+  background: #34465e;
+}
+
+.site-dark-mode .workspace-role-manager .role-avatar-owner {
+  color: #9bd7fa;
+  background: #263e55;
+}
+
+.site-dark-mode .workspace-role-manager .role-badge {
+  color: #9bd7fa;
+  border-color: #52718f;
+  background: #263e55;
+}
+
+.site-dark-mode .workspace-role-manager .role-badge.owner-badge {
+  color: #dfb0f0;
+  border-color: #75578a;
+  background: #3b2c4a;
+}
+
+.site-dark-mode .role-permission-section {
+  background: #253449;
+}
+
+.site-dark-mode .role-permission-section > header {
+  background: #2e3e54;
+}
+
+.site-dark-mode .role-permission-section h3,
+.site-dark-mode .role-permission-section .permission-switch {
+  color: #e7edf5;
+}
+
+.site-dark-mode .role-permission-section header p {
+  color: #a3afbf;
+}
+
+.site-dark-mode .permission-switch-track {
+  background: #586b83;
+}
+
+.site-dark-mode .permission-switch input:checked + .permission-switch-track {
+  background: #328fca;
+}
+
+.site-dark-mode .role-unavailable-note {
+  color: #b7c4d3;
+  background: #2e3e54;
+}
+
+.site-dark-mode .workspace-role-dialog .role-name-field,
+.site-dark-mode .workspace-role-dialog .role-name-field input {
+  color: #e7edf5;
+}
+
+.site-dark-mode .workspace-role-dialog .role-name-field input {
+  background: #2e3e54;
+  border-color: #465a73;
+}
+
+.site-dark-mode .workspace-role-dialog .workspace-role-actions {
+  background: #253449;
+  border-color: #465a73;
+}
+.site-dark-mode .create-form label,
+.site-dark-mode .workflow-action-dialog .workspace-action-form label {
+  color: var(--dark-text);
+}
+
+.site-dark-mode .help-article-sections section h3 {
+  color: var(--dark-text);
+}
+
+.site-dark-mode .help-article-sections section p {
+  color: var(--dark-muted);
+}
+
+.site-dark-mode .logo-color-picker {
+  color: var(--dark-text);
+  background: var(--dark-surface-raised);
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .logo-color-picker-heading strong {
+  color: var(--dark-text);
+}
+
+.site-dark-mode .logo-color-picker-heading small,
+.site-dark-mode .logo-color-presets button,
+.site-dark-mode .logo-custom-colors label {
+  color: var(--dark-muted);
+}
+
+.site-dark-mode .logo-color-presets button:hover,
+.site-dark-mode .logo-color-presets button.selected {
+  background: #3a4d65;
+  border-color: #60758e;
+}
+
+.site-dark-mode .logo-custom-colors {
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .logo-custom-colors input[type='color'] {
+  background: var(--dark-surface);
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .ai-workflow-intro,
+.site-dark-mode .ai-workflow-progress {
+  color: var(--dark-text);
+  background: #26384c;
+  border-color: #405a73;
+}
+
+.site-dark-mode .ai-workflow-intro-icon {
+  color: #8bd3fa;
+  background: #254c66;
+}
+
+.site-dark-mode .ai-workflow-intro strong,
+.site-dark-mode .ai-workflow-option-card strong,
+.site-dark-mode .ai-workflow-mode-options strong,
+.site-dark-mode .ai-workflow-node-types legend,
+.site-dark-mode .ai-workflow-node-options strong,
+.site-dark-mode .ai-workflow-progress strong,
+.site-dark-mode .ai-workflow-proposal-nodes strong,
+.site-dark-mode .ai-workflow-proposal-edges > strong,
+.site-dark-mode .ai-workflow-validation-issues > strong,
+.site-dark-mode .ai-workflow-semantic-review > strong,
+.site-dark-mode .ai-workflow-limitations > strong {
+  color: var(--dark-text);
+}
+
+.site-dark-mode .ai-workflow-intro p,
+.site-dark-mode .ai-workflow-option-card small,
+.site-dark-mode .ai-workflow-mode-options small,
+.site-dark-mode .ai-workflow-prompt-field small,
+.site-dark-mode .ai-workflow-node-count,
+.site-dark-mode .ai-workflow-node-options small,
+.site-dark-mode .ai-workflow-hint,
+.site-dark-mode .ai-workflow-limitation,
+.site-dark-mode .ai-workflow-progress small,
+.site-dark-mode .ai-workflow-review-header > small,
+.site-dark-mode .ai-workflow-proposal-nodes small,
+.site-dark-mode .ai-workflow-proposal-edges small,
+.site-dark-mode .ai-workflow-final-note {
+  color: var(--dark-muted);
+}
+
+.site-dark-mode .workflow-action-dialog .workspace-action-form .ai-workflow-option-card,
+.site-dark-mode .workflow-action-dialog .workspace-action-form .ai-workflow-mode-options label,
+.site-dark-mode .workflow-action-dialog .workspace-action-form .ai-workflow-node-types,
+.site-dark-mode .workflow-action-dialog .workspace-action-form .ai-workflow-node-options label {
+  color: var(--dark-text);
+  background: var(--dark-surface-raised);
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .workflow-action-dialog .workspace-action-form .ai-workflow-mode-options label.is-selected {
+  background: #263f55;
+  border-color: #4b82a5;
+}
+
+.site-dark-mode .ai-workflow-progress-track {
+  background: #40536a;
+}
+
+.site-dark-mode .ai-workflow-review-header,
+.site-dark-mode .ai-workflow-proposal-edges,
+.site-dark-mode .ai-workflow-limitations {
+  color: var(--dark-text);
+  background: var(--dark-surface-raised);
+}
+
+.site-dark-mode .ai-workflow-preview-meta span,
+.site-dark-mode .ai-workflow-usage span,
+.site-dark-mode .ai-workflow-proposal-nodes li {
+  color: var(--dark-text);
+  background: var(--dark-surface-raised);
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .ai-workflow-proposal-nodes li::before {
+  color: #a8def8;
+  background: #254c66;
+}
+
+.site-dark-mode .ai-workflow-validation-issues,
+.site-dark-mode .ai-workflow-semantic-review.is-flagged {
+  color: #f0c987;
+  background: #403727;
+  border-color: #79633a;
+}
+
+.site-dark-mode .ai-workflow-validation-issues b,
+.site-dark-mode .ai-workflow-validation-issues > small {
+  color: #e8d3a8;
+}
+
+.site-dark-mode .ai-workflow-semantic-review.is-passed {
+  color: #9fe0b8;
+  background: #203d35;
+  border-color: #3e755f;
+}

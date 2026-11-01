@@ -117,12 +117,12 @@ a {
 
 .button-primary {
   color: white;
-  background: var(--purple);
+  background: var(--site-accent, var(--purple));
   box-shadow: 0 5px 13px #6956d829;
 }
 
 .button-primary:hover {
-  background: #5d49cd;
+  background: var(--site-accent, #5d49cd);
   box-shadow: 0 8px 17px #6956d833;
 }
 

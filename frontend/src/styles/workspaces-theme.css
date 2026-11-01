@@ -1,0 +1,794 @@
+.site-dark-mode {
+  --dark-surface: #253449;
+  --dark-surface-raised: #2e3e54;
+  --dark-border: #465a73;
+  --dark-text: #e7edf5;
+  --dark-muted: #a3afbf;
+  color-scheme: dark;
+  color: var(--dark-text);
+  background: #111a27;
+}
+
+.site-dark-mode body {
+  color: var(--dark-text);
+  background: #111a27;
+}
+
+.site-dark-mode .reference-sidebar,
+.site-dark-mode .reference-topbar {
+  color: var(--dark-text);
+  background: #1a2636;
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .reference-sidebar .app-brand,
+.site-dark-mode .reference-nav .nav-item,
+.site-dark-mode .reference-side-bottom .profile-button,
+.site-dark-mode .sidebar-toggle,
+.site-dark-mode .support-link {
+  color: #e7edf5;
+}
+
+.site-dark-mode .reference-sidebar .app-brand > span:last-child {
+  color: #f2f5fb;
+}
+
+.site-dark-mode .reference-sidebar .brand-mark {
+  color: #fff;
+  background: color-mix(in srgb, var(--site-accent, #6956d8) 78%, #fff);
+  box-shadow: 0 6px 18px #8b7cf644;
+}
+
+.site-dark-mode .reference-nav .nav-item .app-icon,
+.site-dark-mode .sidebar-toggle .app-icon,
+.site-dark-mode .support-link .app-icon,
+.site-dark-mode .profile-more {
+  color: #b9c7d8;
+}
+
+.site-dark-mode .reference-nav .nav-item.active,
+.site-dark-mode .reference-nav .nav-item:hover {
+  color: #fff;
+  background: #2e3e54;
+  border-color: #526984;
+}
+
+.site-dark-mode .reference-nav .nav-count {
+  color: #b3c1d2;
+}
+
+.site-dark-mode .sidebar-toggle:hover,
+.site-dark-mode .support-link:hover,
+.site-dark-mode .support-link.active {
+  color: #fff;
+  background: #34465e;
+  border-color: #637c99;
+}
+
+.site-dark-mode .reference-side-bottom .profile-button {
+  background: transparent;
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .reference-side-bottom .profile-copy strong,
+.site-dark-mode .reference-profile-summary strong {
+  color: #edf2f8;
+}
+
+.site-dark-mode .reference-side-bottom .profile-copy small,
+.site-dark-mode .reference-profile-summary small {
+  color: #a3afbf;
+}
+
+.site-dark-mode .reference-profile-menu {
+  color: var(--dark-text);
+  background: #253449;
+  border-color: #465a73;
+}
+
+.site-dark-mode .reference-profile-menu button {
+  color: var(--dark-text);
+  background: transparent;
+}
+
+.site-dark-mode .reference-profile-menu button:hover {
+  color: #fff;
+  background: #34465e;
+}
+
+.site-dark-mode .reference-profile-summary {
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .reference-side-bottom .profile-avatar {
+  color: #f1edff;
+  background: #51468a;
+}
+
+.site-dark-mode .reference-card,
+.site-dark-mode .workspace-card,
+.site-dark-mode .settings-option-card {
+  color: var(--dark-text);
+  background: var(--dark-surface);
+  border-color: var(--dark-border);
+  box-shadow: 0 8px 24px #00000024;
+}
+
+.site-dark-mode .reference-main {
+  background: linear-gradient(150deg, #1c2a3d 0%, #151f2d 48%, #111a27 100%);
+}
+
+.site-dark-mode .reference-topbar {
+  background: #1c2635e8;
+  border-bottom: 1px solid var(--dark-border);
+}
+
+.site-dark-mode .reference-nav .nav-item.active,
+.site-dark-mode .reference-nav .nav-item:hover,
+.site-dark-mode .support-link,
+.site-dark-mode .support-link:hover {
+  color: var(--dark-text);
+  background: var(--dark-surface-raised);
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode h1,
+.site-dark-mode h2,
+.site-dark-mode h3,
+.site-dark-mode h4,
+.site-dark-mode strong,
+.site-dark-mode .top-user-name,
+.site-dark-mode .settings-option-heading h2,
+.site-dark-mode .settings-color-row strong,
+.site-dark-mode .settings-switch-row strong {
+  color: var(--dark-text);
+}
+
+.site-dark-mode p,
+.site-dark-mode small,
+.site-dark-mode .settings-option-heading p,
+.site-dark-mode .settings-color-row small,
+.site-dark-mode .settings-switch-row small,
+.site-dark-mode .muted {
+  color: var(--dark-muted);
+}
+
+.site-dark-mode .settings-switch-row,
+.site-dark-mode .settings-color-row,
+.site-dark-mode .activity-item {
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .button-outline,
+.site-dark-mode .button-subtle,
+.site-dark-mode
+  input:not([type='checkbox']):not([type='radio']):not([type='color']),
+.site-dark-mode textarea,
+.site-dark-mode select {
+  color: var(--dark-text);
+  background-color: var(--dark-surface-raised);
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .workspace-tabs,
+.site-dark-mode .notifications-toolbar {
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .workspace-tabs button,
+.site-dark-mode .filter-tabs button {
+  color: var(--dark-muted);
+}
+
+.site-dark-mode .workspace-tabs button.selected,
+.site-dark-mode .filter-tabs button.selected {
+  color: #83c9f2;
+}
+
+.site-dark-mode .button-subtle {
+  color: var(--dark-text);
+  background: var(--dark-surface-raised);
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .workflow-folder-card.add-folder-card {
+  color: #83c9f2;
+  background: #202f43;
+}
+
+.site-dark-mode .workspace-overview-card,
+.site-dark-mode .reference-workflow-card {
+  color: var(--dark-text);
+  background: var(--dark-surface);
+  border-color: var(--dark-border);
+  box-shadow: 0 8px 24px #0000002e;
+}
+
+.site-dark-mode .workspace-overview-card:hover,
+.site-dark-mode .reference-workflow-card:hover {
+  background: #2b3c52;
+  border-color: #5a718d;
+  box-shadow: 0 12px 28px #00000040;
+}
+
+.site-dark-mode .workspace-overview-content strong,
+.site-dark-mode .reference-workflow-card strong,
+.site-dark-mode .workspace-overview-menu {
+  color: var(--dark-text);
+}
+
+.site-dark-mode .workspace-overview-content small,
+.site-dark-mode .reference-workflow-card small {
+  color: var(--dark-muted);
+}
+
+.site-dark-mode .my-workspaces-search,
+.site-dark-mode .home-search,
+.site-dark-mode .small-search {
+  color: #9bd7fa;
+  background: #202f43;
+  border-color: #526984;
+  box-shadow: 0 5px 16px #00000020;
+}
+
+.site-dark-mode .my-workspaces-search input,
+.site-dark-mode .home-search input,
+.site-dark-mode .small-search input {
+  color: var(--dark-text);
+  background: transparent;
+}
+
+.site-dark-mode .my-workspaces-search input::placeholder,
+.site-dark-mode .home-search input::placeholder,
+.site-dark-mode .small-search input::placeholder {
+  color: #a3b6cb;
+}
+
+.site-dark-mode .settings-option-card .button-outline {
+  background: var(--dark-surface-raised);
+}
+
+.site-dark-mode .app-page-header,
+.site-dark-mode .reference-content,
+.site-dark-mode .home-section,
+.site-dark-mode .my-workspaces-page,
+.site-dark-mode .settings-page,
+.site-dark-mode .profile-page {
+  color: var(--dark-text);
+}
+
+.site-dark-mode .help-topic-card,
+.site-dark-mode .help-article,
+.site-dark-mode .workspace-invitation-card,
+.site-dark-mode .activity-row,
+.site-dark-mode .workspace-dashboard-card,
+.site-dark-mode .profile-card,
+.site-dark-mode .profile-avatar-editor,
+.site-dark-mode .workflow-test-result,
+.site-dark-mode .workflow-history-item,
+.site-dark-mode .workflow-float-panel,
+.site-dark-mode .workflow-actions-popover,
+.site-dark-mode .workflow-node-context-menu,
+.site-dark-mode .workflow-node-guide-dialog,
+.site-dark-mode .workflow-canvas-empty-state,
+.site-dark-mode .modal,
+.site-dark-mode .workspace-action-dialog {
+  color: var(--dark-text);
+  background: var(--dark-surface);
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .workflow-canvas-stage {
+  border-color: var(--dark-border);
+  background: linear-gradient(145deg, #111a27 0%, #192536 100%);
+  box-shadow: inset 0 0 0 1px #ffffff08;
+}
+
+.site-dark-mode .home-hero {
+  color: var(--dark-text);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.site-dark-mode .workflow-canvas-grid {
+  background-image: radial-gradient(#566a81 0.8px, transparent 0.8px);
+  opacity: 0.38;
+}
+
+.site-dark-mode .workflow-canvas-node {
+  color: var(--dark-text);
+  background: #202d3e;
+  border-color: #46576d;
+}
+
+.site-dark-mode .workflow-canvas-node strong,
+.site-dark-mode .workflow-panel-heading strong,
+.site-dark-mode .workflow-inspector-heading strong,
+.site-dark-mode .workflow-node-layer-copy strong,
+.site-dark-mode .workflow-node-guide h3,
+.site-dark-mode .workflow-edge-endpoint strong,
+.site-dark-mode .workflow-history-item p,
+.site-dark-mode .workflow-actions-popover button,
+.site-dark-mode .workflow-edge-property-label,
+.site-dark-mode .workflow-setting-field,
+.site-dark-mode .profile-card h2,
+.site-dark-mode .profile-avatar-editor strong,
+.site-dark-mode .profile-form label,
+.site-dark-mode .profile-form input {
+  color: var(--dark-text);
+}
+
+.site-dark-mode .workflow-canvas-node > small,
+.site-dark-mode .workflow-node-layer-copy small,
+.site-dark-mode .workflow-node-layer-empty,
+.site-dark-mode .workflow-panel-heading small,
+.site-dark-mode .workflow-inspector-heading small,
+.site-dark-mode .workflow-node-guide,
+.site-dark-mode .workflow-edge-endpoint small,
+.site-dark-mode .workflow-edge-endpoint > span,
+.site-dark-mode .workflow-edge-properties > p,
+.site-dark-mode .workflow-inspector-empty,
+.site-dark-mode .workflow-setting-field small,
+.site-dark-mode .workflow-cron-part > span,
+.site-dark-mode .workflow-cron-editor > small,
+.site-dark-mode .workflow-node-metadata span,
+.site-dark-mode .workflow-node-metadata strong,
+.site-dark-mode .workflow-test-result-heading small,
+.site-dark-mode .workflow-test-node-list small,
+.site-dark-mode .workflow-history-item small,
+.site-dark-mode .profile-card small,
+.site-dark-mode .profile-form small {
+  color: var(--dark-muted);
+}
+
+.site-dark-mode .workflow-zoom-controls,
+.site-dark-mode .workflow-zoom-controls button,
+.site-dark-mode .workflow-edge-endpoint,
+.site-dark-mode .workflow-node-metadata,
+.site-dark-mode .workflow-node-layer-item.is-selected,
+.site-dark-mode .workflow-node-layer-item:hover,
+.site-dark-mode .workflow-library-node,
+.site-dark-mode .workflow-history-item-clickable:hover,
+.site-dark-mode .workflow-history-item-clickable:focus-visible,
+.site-dark-mode .profile-avatar-preview {
+  color: var(--dark-text);
+  background: var(--dark-surface-raised);
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .workflow-panel-heading,
+.site-dark-mode .workflow-inspector-heading,
+.site-dark-mode .workflow-inspector-tabs,
+.site-dark-mode .workflow-edge-inspector-actions,
+.site-dark-mode .workflow-history-item,
+.site-dark-mode .workflow-test-result,
+.site-dark-mode .workflow-actions-popover,
+.site-dark-mode .workflow-node-context-menu,
+.site-dark-mode .profile-avatar-editor,
+.site-dark-mode .profile-card {
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode
+  [class$='-card']:not(.workspace-card-icon):not(.workflow-node-card-icon):not(
+    .help-topic-icon
+  ) {
+  color: var(--dark-text);
+  background-color: var(--dark-surface);
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode
+  [class$='-card']:not(.workspace-card-icon):not(.workflow-node-card-icon):not(
+    .help-topic-icon
+  )
+  :is(h1, h2, h3, h4, strong, label, th, td) {
+  color: var(--dark-text);
+}
+
+.site-dark-mode
+  [class$='-card']:not(.workspace-card-icon):not(.workflow-node-card-icon):not(
+    .help-topic-icon
+  )
+  :is(p, small, .muted) {
+  color: var(--dark-muted);
+}
+
+.site-dark-mode .reference-content [class$='-row'],
+.site-dark-mode .reference-content [class$='-item'] {
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .reference-content [class$='-row']:not(.settings-switch-row),
+.site-dark-mode
+  .reference-content
+  [class$='-item']:not(.workflow-node-layer-item) {
+  color: var(--dark-text);
+}
+
+.site-dark-mode .reference-content :is(table, thead, tbody, tr, th, td) {
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .reference-content th {
+  color: var(--dark-muted);
+  background-color: var(--dark-surface-raised);
+}
+
+.site-dark-mode .reference-content td {
+  color: var(--dark-text);
+}
+
+.site-dark-mode .workspace-role-list,
+.site-dark-mode .role-permission-section,
+.site-dark-mode .workflow-analytics-filters,
+.site-dark-mode .workflow-analytics-node-list,
+.site-dark-mode .workspace-analytics-filters,
+.site-dark-mode .workspace-analytics-chart,
+.site-dark-mode .workspace-analytics-workflows,
+.site-dark-mode .activity-table {
+  color: var(--dark-text);
+  background: var(--dark-surface);
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .role-permission-section > header,
+.site-dark-mode .workflow-analytics-stats > div,
+.site-dark-mode .workspace-analytics-stats > div {
+  color: var(--dark-text);
+  background: var(--dark-surface-raised);
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .workspace-analytics-filters select,
+.site-dark-mode .workspace-overview-menu-list button,
+.site-dark-mode .member-actions-popover button {
+  color: var(--dark-text);
+  background: var(--dark-surface-raised);
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .workspace-analytics-filters label,
+.site-dark-mode .workspace-analytics-chart h3,
+.site-dark-mode .workspace-analytics-workflows h3,
+.site-dark-mode .workspace-analytics-workflow strong,
+.site-dark-mode .workspace-analytics-stats strong {
+  color: var(--dark-text);
+}
+
+.site-dark-mode .workflow-analytics-filters label,
+.site-dark-mode .role-permission-section h3,
+.site-dark-mode .role-name-field,
+.site-dark-mode .role-list-heading h2,
+.site-dark-mode .invitation-code-heading h2,
+.site-dark-mode .invitation-code-label,
+.site-dark-mode .activity-table-head,
+.site-dark-mode .activity-table-row,
+.site-dark-mode .notification-row,
+.site-dark-mode .workspace-task-copy strong,
+.site-dark-mode .workspace-task-create label,
+.site-dark-mode .workspace-task-action-form label {
+  color: var(--dark-text);
+}
+
+.site-dark-mode .workspace-overview-menu-list,
+.site-dark-mode .member-actions-popover,
+.site-dark-mode .members-card,
+.site-dark-mode .team-members-card,
+.site-dark-mode .workspace-summary-card,
+.site-dark-mode .workspace-task-create,
+.site-dark-mode .workspace-task-submission,
+.site-dark-mode .notification-detail {
+  color: var(--dark-text);
+  background: var(--dark-surface);
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .notification-row.unread,
+.site-dark-mode .notification-row:hover,
+.site-dark-mode .workspace-task-summary:hover,
+.site-dark-mode .workspace-overview-menu:hover,
+.site-dark-mode .workspace-overview-menu[aria-expanded='true'],
+.site-dark-mode .workspace-overview-menu-list button:hover {
+  color: var(--dark-text);
+  background: #34465e;
+}
+
+.site-dark-mode .notification-row,
+.site-dark-mode .activity-table-row,
+.site-dark-mode .workspace-analytics-workflow,
+.site-dark-mode .workflow-analytics-node,
+.site-dark-mode .member-row,
+.site-dark-mode .team-member-item,
+.site-dark-mode .role-card,
+.site-dark-mode .workspace-task-detail,
+.site-dark-mode .workspace-task-meta,
+.site-dark-mode .workspace-task-submission {
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .notification-row strong,
+.site-dark-mode .activity-table-row strong,
+.site-dark-mode .workspace-analytics-workflow strong,
+.site-dark-mode .workflow-analytics-node strong,
+.site-dark-mode .member-row strong,
+.site-dark-mode .team-member-item strong,
+.site-dark-mode .role-card-copy strong,
+.site-dark-mode .workspace-task-summary strong,
+.site-dark-mode .invitation-code-value {
+  color: var(--dark-text);
+}
+
+.site-dark-mode .notification-row p,
+.site-dark-mode .notification-row small,
+.site-dark-mode .activity-table-row small,
+.site-dark-mode .workflow-analytics-node small,
+.site-dark-mode .workspace-task-copy small,
+.site-dark-mode .workspace-task-due,
+.site-dark-mode .invitation-code-hint,
+.site-dark-mode .invitation-code-muted,
+.site-dark-mode .invitation-code-heading p {
+  color: var(--dark-muted);
+}
+
+.site-dark-mode .notification-detail dt {
+  color: #a3b1c2;
+}
+
+.site-dark-mode .notification-detail dd {
+  color: #e7edf5;
+}
+
+.site-dark-mode .notification-detail code {
+  color: #c4d7ea;
+}
+
+.site-dark-mode .notification-detail dl > div {
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .workspace-credentials-page .credentials-intro,
+.site-dark-mode .workspace-credentials-page .credentials-help,
+.site-dark-mode .workspace-credentials-page .credential-row small,
+.site-dark-mode .workspace-credentials-page .create-form label > small {
+  color: #aab8c9;
+}
+
+.site-dark-mode .workspace-credentials-page .create-form label {
+  color: #e1e9f2;
+}
+
+.site-dark-mode .workspace-settings-layout > .settings-form label {
+  color: #e1e9f2;
+}
+
+.site-dark-mode .workspace-settings-layout > .settings-form h3 {
+  color: #edf2f8;
+}
+
+.site-dark-mode .workspace-settings-layout .logo-color-picker {
+  background: #202f43;
+  border-color: #465a73;
+}
+
+.site-dark-mode .workspace-settings-layout .logo-color-picker-heading strong {
+  color: #e7edf5;
+}
+
+.site-dark-mode .workspace-settings-layout .logo-color-picker-heading small {
+  color: #a3b1c2;
+}
+
+.site-dark-mode .workspace-settings-layout .logo-color-presets button {
+  color: #b8c6d6;
+}
+
+.site-dark-mode .workspace-settings-layout .logo-color-presets button:hover,
+.site-dark-mode .workspace-settings-layout .logo-color-presets button.selected {
+  color: #edf2f8;
+  background: #34465e;
+  border-color: #617993;
+}
+
+.site-dark-mode .workspace-settings-layout .logo-custom-colors {
+  border-color: #465a73;
+}
+
+.site-dark-mode .workspace-settings-layout .logo-custom-colors label {
+  color: #c2cedc;
+}
+
+.site-dark-mode
+  .workspace-settings-layout
+  .logo-custom-colors
+  input[type='color'] {
+  background: #2e3e54;
+  border-color: #617993;
+}
+
+.site-dark-mode .workspace-credentials-page .credential-row code {
+  color: #c8d8e9;
+}
+
+.site-dark-mode .workspace-credentials-page .credential-default-badge {
+  color: #91e0b8;
+  background: #173d34;
+  border-color: #28684e;
+}
+
+.site-dark-mode .invitation-code-value,
+.site-dark-mode .role-name-field input,
+.site-dark-mode .member-role-select,
+.site-dark-mode .workspace-task-create input,
+.site-dark-mode .workspace-task-create select,
+.site-dark-mode .workspace-task-create textarea,
+.site-dark-mode .workspace-task-action-form select,
+.site-dark-mode .workspace-task-action-form textarea,
+.site-dark-mode .workspace-overview-menu-list button {
+  color: var(--dark-text);
+  background: var(--dark-surface-raised);
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .role-unavailable-note,
+.site-dark-mode .role-permission-section > header {
+  color: var(--dark-muted);
+  background: var(--dark-surface-raised);
+}
+
+.site-dark-mode .role-permission-section header p {
+  color: var(--dark-muted);
+}
+
+.site-dark-mode .workspace-role-actions {
+  background: var(--dark-surface);
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .workflow-node-group .workflow-library-node:hover {
+  color: var(--dark-text);
+  background: #34465e;
+}
+
+.site-dark-mode .modal-head,
+.site-dark-mode .modal-form,
+.site-dark-mode .modal-actions,
+.site-dark-mode .workspace-action-form {
+  color: var(--dark-text);
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .modal-head h2,
+.site-dark-mode .modal-form label,
+.site-dark-mode .workspace-action-form label {
+  color: var(--dark-text);
+}
+
+.site-dark-mode .modal-head p,
+.site-dark-mode .modal-form > p {
+  color: var(--dark-muted);
+}
+
+.site-dark-mode .workflow-zoom-controls button:hover,
+.site-dark-mode .workflow-node-library .workflow-panel-toggle:hover,
+.site-dark-mode .workflow-panel-close:hover,
+.site-dark-mode .workflow-node-guide-button:hover,
+.site-dark-mode .workflow-actions-popover button:hover {
+  color: var(--dark-text);
+  background: #304158;
+}
+
+.site-dark-mode .workflow-action-dialog .workspace-action-form input,
+.site-dark-mode .workflow-action-dialog .workspace-action-form select,
+.site-dark-mode .workflow-action-dialog .workspace-action-form textarea,
+.site-dark-mode .workflow-setting-field input:not([type='checkbox']),
+.site-dark-mode .workflow-setting-field select,
+.site-dark-mode .workflow-setting-field textarea,
+.site-dark-mode .profile-form input {
+  color: var(--dark-text);
+  background: var(--dark-surface-raised);
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode
+  .workflow-action-dialog
+  .workspace-action-form
+  .workflow-folder-select,
+.site-dark-mode
+  .workflow-action-dialog
+  .workspace-action-form
+  .workflow-folder-select
+  option {
+  color: var(--dark-text);
+  background: var(--dark-surface-raised);
+}
+
+.site-dark-mode .profile-avatar-preview {
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .workflow-read-only-notice {
+  color: var(--dark-text);
+  background: #202d3ef2;
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode
+  .reference-content
+  input:not([type='checkbox']):not([type='radio']):not([type='color']),
+.site-dark-mode .reference-content textarea,
+.site-dark-mode .reference-content select {
+  color: var(--dark-text);
+  background-color: var(--dark-surface-raised);
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .reference-content input::placeholder,
+.site-dark-mode .reference-content textarea::placeholder {
+  color: #8796a9;
+}
+
+.site-dark-mode .notification-row {
+  color: var(--dark-text);
+  background: var(--dark-surface);
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .workflow-analytics-stats > div {
+  border-color: var(--dark-border);
+  background: linear-gradient(145deg, #2e3e54, #253449);
+}
+
+.site-dark-mode .chart-grid-line {
+  stroke: #41536a;
+}
+
+.site-dark-mode .chart-bars {
+  border-color: var(--dark-border);
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 27px,
+    #3a4b61 28px
+  );
+}
+
+.site-dark-mode .role-permission-section,
+.site-dark-mode .role-card,
+.site-dark-mode .workspace-role-list,
+.site-dark-mode .invitation-code-status,
+.site-dark-mode .invitation-code-value {
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .join-workspace-form > label,
+.site-dark-mode .role-permission-section header p,
+.site-dark-mode .workspace-role-dialog .modal-head p {
+  color: var(--dark-muted);
+}
+
+.site-dark-mode .auth-page,
+.site-dark-mode .verification-page {
+  color: var(--dark-text);
+  background: #111a27;
+}
+
+.site-dark-mode .auth-panel,
+.site-dark-mode .verification-card {
+  color: var(--dark-text);
+  background: #1a2636;
+}
+
+.site-dark-mode .auth-form-wrap h2,
+.site-dark-mode .verification-card h1,
+.site-dark-mode .auth-form label {
+  color: var(--dark-text);
+}
+
+.site-dark-mode .auth-form input,
+.site-dark-mode .verification-card input {
+  color: var(--dark-text);
+  background: var(--dark-surface-raised);
+  border-color: var(--dark-border);
+}

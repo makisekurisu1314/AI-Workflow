@@ -58,28 +58,37 @@ export default function WorkspaceWorkflowsPage({
   useEffect(() => {
     if (!analyticsWorkflow) return undefined
     let active = true
-    api(`/api/workflows/${encodeURIComponent(analyticsWorkflow.id)}/versions?limit=100`)
+    api(
+      `/api/workflows/${encodeURIComponent(analyticsWorkflow.id)}/versions?limit=100`,
+    )
       .then((versions) => {
         if (active) setAnalyticsVersions(versions || [])
       })
       .catch(() => {
         if (active) setAnalyticsVersions([])
       })
-    return () => { active = false }
+    return () => {
+      active = false
+    }
   }, [analyticsWorkflow])
 
   useEffect(() => {
     if (!analyticsWorkflow) return undefined
     let active = true
     const workflowId = encodeURIComponent(analyticsWorkflow.id)
-    const version = analyticsMode === 'published'
-      ? analyticsVersion || String(analyticsWorkflow.published_version || '')
-      : ''
+    const version =
+      analyticsMode === 'published'
+        ? analyticsVersion || String(analyticsWorkflow.published_version || '')
+        : ''
     const snapshotRequest = version
-      ? api(`/api/workflows/${workflowId}/versions/${encodeURIComponent(version)}`)
+      ? api(
+          `/api/workflows/${workflowId}/versions/${encodeURIComponent(version)}`,
+        )
       : api(`/api/workflows/${workflowId}/canvas`).then(async (canvas) => ({
           ...canvas,
-          node_definitions: await api(`/api/workflows/${workflowId}/node-types`),
+          node_definitions: await api(
+            `/api/workflows/${workflowId}/node-types`,
+          ),
         }))
     snapshotRequest
       .then((snapshot) => {
@@ -87,18 +96,27 @@ export default function WorkspaceWorkflowsPage({
         const triggerTypes = new Set(
           (snapshot.node_definitions || [])
             .filter((definition) => definition.category === 'triggers')
-            .map((definition) => `${definition.node_type}:${definition.version}`),
+            .map(
+              (definition) => `${definition.node_type}:${definition.version}`,
+            ),
         )
         setAnalyticsEntryNodes(
           (snapshot.nodes || [])
-            .filter((node) => triggerTypes.has(`${node.node_type}:${node.node_type_version}`))
-            .map((node) => ({ id: node.id, name: node.name || node.node_type })),
+            .filter((node) =>
+              triggerTypes.has(`${node.node_type}:${node.node_type_version}`),
+            )
+            .map((node) => ({
+              id: node.id,
+              name: node.name || node.node_type,
+            })),
         )
       })
       .catch(() => {
         if (active) setAnalyticsEntryNodes([])
       })
-    return () => { active = false }
+    return () => {
+      active = false
+    }
   }, [analyticsWorkflow, analyticsMode, analyticsVersion])
 
   useEffect(() => {
@@ -107,22 +125,46 @@ export default function WorkspaceWorkflowsPage({
     setAnalyticsLoading(true)
     setAnalyticsError('')
     const to = new Date()
-    const days = { day: 1, week: 7, month: 30, year: 365 }[analyticsPeriod] || 30
+    const days =
+      { day: 1, week: 7, month: 30, year: 365 }[analyticsPeriod] || 30
     const from = new Date(to.getTime() - days * 24 * 60 * 60 * 1000)
-    const query = new URLSearchParams({ mode: analyticsMode, from: from.toISOString(), to: to.toISOString() })
-    if (analyticsMode === 'published' && analyticsVersion) query.set('version', analyticsVersion)
+    const query = new URLSearchParams({
+      mode: analyticsMode,
+      from: from.toISOString(),
+      to: to.toISOString(),
+    })
+    if (analyticsMode === 'published' && analyticsVersion)
+      query.set('version', analyticsVersion)
     if (analyticsEntryNodeId) query.set('entry_node_id', analyticsEntryNodeId)
     Promise.all([
-      api(`/api/analytics/workflows/${encodeURIComponent(analyticsWorkflow.id)}/statistics?${query}`),
-      api(`/api/analytics/workflows/${encodeURIComponent(analyticsWorkflow.id)}/nodes?${query}`),
-    ]).then(([stats, nodes]) => {
-      if (!active) return
-      setAnalyticsStats(stats)
-      setAnalyticsNodes(nodes?.nodes || [])
-    }).catch((error) => { if (active) setAnalyticsError(error.message) })
-      .finally(() => { if (active) setAnalyticsLoading(false) })
-    return () => { active = false }
-  }, [analyticsWorkflow, analyticsPeriod, analyticsMode, analyticsVersion, analyticsEntryNodeId])
+      api(
+        `/api/analytics/workflows/${encodeURIComponent(analyticsWorkflow.id)}/statistics?${query}`,
+      ),
+      api(
+        `/api/analytics/workflows/${encodeURIComponent(analyticsWorkflow.id)}/nodes?${query}`,
+      ),
+    ])
+      .then(([stats, nodes]) => {
+        if (!active) return
+        setAnalyticsStats(stats)
+        setAnalyticsNodes(nodes?.nodes || [])
+      })
+      .catch((error) => {
+        if (active) setAnalyticsError(error.message)
+      })
+      .finally(() => {
+        if (active) setAnalyticsLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [
+    analyticsWorkflow,
+    analyticsPeriod,
+    analyticsMode,
+    analyticsVersion,
+    analyticsEntryNodeId,
+  ])
 
   const selectedFolderName = folders.find(
     (folder) => folder.id === folderFilter,
@@ -193,7 +235,10 @@ export default function WorkspaceWorkflowsPage({
             <button className="button button-outline" onClick={onOpenAiBuilder}>
               <Icon name="spark" /> AI Builder
             </button>
-            <button className="button button-outline" onClick={onCreateWorkflow}>
+            <button
+              className="button button-outline"
+              onClick={onCreateWorkflow}
+            >
               <Icon name="plus" /> Add New Workflow
             </button>
           </div>
@@ -230,8 +275,13 @@ export default function WorkspaceWorkflowsPage({
                     >
                       <Icon name="spark" />
                     </span>
-                    <strong>{item.name}</strong>
-                    <small>
+                    <strong title={item.name}>{item.name}</strong>
+                    <small
+                      title={
+                        item.description ||
+                        `${item.published_version ? 'Published' : 'Draft'} · revision ${item.revision}`
+                      }
+                    >
                       {item.description ||
                         `${item.published_version ? 'Published' : 'Draft'} · revision ${item.revision}`}
                     </small>
@@ -250,7 +300,13 @@ export default function WorkspaceWorkflowsPage({
                   </button>
                   <WorkflowActions
                     workflow={item}
-                    onAnalytics={(selected) => { setAnalyticsWorkflow(selected); setAnalyticsVersion(''); setAnalyticsEntryNodeId(''); setAnalyticsStats(null); setAnalyticsNodes(null) }}
+                    onAnalytics={(selected) => {
+                      setAnalyticsWorkflow(selected)
+                      setAnalyticsVersion('')
+                      setAnalyticsEntryNodeId('')
+                      setAnalyticsStats(null)
+                      setAnalyticsNodes(null)
+                    }}
                     onOpenWorkflowVersion={onOpenWorkflowVersion}
                     onRename={(name, description) =>
                       onRename(item, name, description)
@@ -293,10 +349,16 @@ export default function WorkspaceWorkflowsPage({
           <p>Create your first workflow to get started.</p>
           {canCreateWorkflow && (
             <div className="my-workspaces-empty-actions">
-              <button className="button button-outline" onClick={onOpenAiBuilder}>
+              <button
+                className="button button-outline"
+                onClick={onOpenAiBuilder}
+              >
                 <Icon name="spark" /> AI Builder
               </button>
-              <button className="button button-primary" onClick={onCreateWorkflow}>
+              <button
+                className="button button-primary"
+                onClick={onCreateWorkflow}
+              >
                 <Icon name="plus" /> New Workflow
               </button>
             </div>
@@ -304,36 +366,150 @@ export default function WorkspaceWorkflowsPage({
         </div>
       )}
       {analyticsWorkflow && (
-        <DialogShell title={`${analyticsWorkflow.name} analytics`} onClose={() => setAnalyticsWorkflow(null)} dialogClassName="workspace-action-dialog workflow-analytics-dialog">
+        <DialogShell
+          title={`${analyticsWorkflow.name} analytics`}
+          onClose={() => setAnalyticsWorkflow(null)}
+          dialogClassName="workspace-action-dialog workflow-analytics-dialog"
+        >
           <div className="workflow-analytics-content">
             <div className="workflow-analytics-filters">
-              <label>Period<select value={analyticsPeriod} onChange={(event) => setAnalyticsPeriod(event.target.value)}><option value="day">Last day</option><option value="week">Last 7 days</option><option value="month">Last 30 days</option><option value="year">Last 365 days</option></select></label>
-              <label>Mode<select value={analyticsMode} onChange={(event) => { setAnalyticsMode(event.target.value); setAnalyticsVersion(''); setAnalyticsEntryNodeId('') }}><option value="published">Published runs</option><option value="draft">Draft test runs</option></select></label>
+              <label>
+                Period
+                <select
+                  value={analyticsPeriod}
+                  onChange={(event) => setAnalyticsPeriod(event.target.value)}
+                >
+                  <option value="day">Last day</option>
+                  <option value="week">Last 7 days</option>
+                  <option value="month">Last 30 days</option>
+                  <option value="year">Last 365 days</option>
+                </select>
+              </label>
+              <label>
+                Mode
+                <select
+                  value={analyticsMode}
+                  onChange={(event) => {
+                    setAnalyticsMode(event.target.value)
+                    setAnalyticsVersion('')
+                    setAnalyticsEntryNodeId('')
+                  }}
+                >
+                  <option value="published">Published runs</option>
+                  <option value="draft">Draft test runs</option>
+                </select>
+              </label>
               {analyticsMode === 'published' && (
-                <label>Version
-                  <select value={analyticsVersion} onChange={(event) => { setAnalyticsVersion(event.target.value); setAnalyticsEntryNodeId('') }}>
+                <label>
+                  Version
+                  <select
+                    value={analyticsVersion}
+                    onChange={(event) => {
+                      setAnalyticsVersion(event.target.value)
+                      setAnalyticsEntryNodeId('')
+                    }}
+                  >
                     <option value="">All versions</option>
-                    {analyticsVersions.map((version) => <option value={String(version.version)} key={version.version}>v{version.version}</option>)}
+                    {analyticsVersions.map((version) => (
+                      <option
+                        value={String(version.version)}
+                        key={version.version}
+                      >
+                        v{version.version}
+                      </option>
+                    ))}
                   </select>
                 </label>
               )}
-              <label>Entry node
-                <select value={analyticsEntryNodeId} onChange={(event) => setAnalyticsEntryNodeId(event.target.value)} disabled={!analyticsEntryNodes.length}>
+              <label>
+                Entry node
+                <select
+                  value={analyticsEntryNodeId}
+                  onChange={(event) =>
+                    setAnalyticsEntryNodeId(event.target.value)
+                  }
+                  disabled={!analyticsEntryNodes.length}
+                >
                   <option value="">All entry nodes</option>
-                  {analyticsEntryNodes.map((node) => <option value={node.id} key={node.id}>{node.name}</option>)}
+                  {analyticsEntryNodes.map((node) => (
+                    <option value={node.id} key={node.id}>
+                      {node.name}
+                    </option>
+                  ))}
                 </select>
               </label>
             </div>
             {analyticsLoading && <p className="muted">Loading analytics…</p>}
-            {analyticsError && <div className="form-alert" role="alert">{analyticsError}</div>}
-            {analyticsStats && <div className="workflow-analytics-stats">
-              <div><small>Executions</small><strong>{analyticsStats.counts?.total_executions ?? 0}</strong></div>
-              <div><small>Completed</small><strong>{analyticsStats.counts?.completed_executions ?? 0}</strong></div>
-              <div><small>Failed</small><strong>{analyticsStats.counts?.failed_executions ?? 0}</strong></div>
-              <div><small>Success rate</small><strong>{analyticsStats.success_rate == null ? '—' : `${Math.round(analyticsStats.success_rate * 100)}%`}</strong></div>
-            </div>}
-            <section className="workflow-analytics-node-list"><h3>Node performance</h3>
-              {analyticsNodes?.length ? analyticsNodes.map((node) => <div className="workflow-analytics-node" key={`${node.version ?? 'draft'}:${node.node_id}`}><div><strong>{node.node_name || node.node_type || 'Node'}</strong><small>{node.total_runs} runs · {node.failed_runs} failed</small><small>Avg {formatAnalyticsDuration(node.average_duration_ms)} · Min {formatAnalyticsDuration(node.min_duration_ms)} · Max {formatAnalyticsDuration(node.max_duration_ms)} · {node.duration_samples ?? 0} samples</small></div><span>{node.failure_rate == null ? '—' : `${Math.round(node.failure_rate * 100)}%`}</span></div>) : !analyticsLoading && <p className="muted">No node execution data for this period.</p>}
+            {analyticsError && (
+              <div className="form-alert" role="alert">
+                {analyticsError}
+              </div>
+            )}
+            {analyticsStats && (
+              <div className="workflow-analytics-stats">
+                <div>
+                  <small>Executions</small>
+                  <strong>
+                    {analyticsStats.counts?.total_executions ?? 0}
+                  </strong>
+                </div>
+                <div>
+                  <small>Completed</small>
+                  <strong>
+                    {analyticsStats.counts?.completed_executions ?? 0}
+                  </strong>
+                </div>
+                <div>
+                  <small>Failed</small>
+                  <strong>
+                    {analyticsStats.counts?.failed_executions ?? 0}
+                  </strong>
+                </div>
+                <div>
+                  <small>Success rate</small>
+                  <strong>
+                    {analyticsStats.success_rate == null
+                      ? '—'
+                      : `${Math.round(analyticsStats.success_rate * 100)}%`}
+                  </strong>
+                </div>
+              </div>
+            )}
+            <section className="workflow-analytics-node-list">
+              <h3>Node performance</h3>
+              {analyticsNodes?.length
+                ? analyticsNodes.map((node) => (
+                    <div
+                      className="workflow-analytics-node"
+                      key={`${node.version ?? 'draft'}:${node.node_id}`}
+                    >
+                      <div>
+                        <strong>
+                          {node.node_name || node.node_type || 'Node'}
+                        </strong>
+                        <small>
+                          {node.total_runs} runs · {node.failed_runs} failed
+                        </small>
+                        <small>
+                          Avg{' '}
+                          {formatAnalyticsDuration(node.average_duration_ms)} ·
+                          Min {formatAnalyticsDuration(node.min_duration_ms)} ·
+                          Max {formatAnalyticsDuration(node.max_duration_ms)} ·{' '}
+                          {node.duration_samples ?? 0} samples
+                        </small>
+                      </div>
+                      <span>
+                        {node.failure_rate == null
+                          ? '—'
+                          : `${Math.round(node.failure_rate * 100)}%`}
+                      </span>
+                    </div>
+                  ))
+                : !analyticsLoading && (
+                    <p className="muted">
+                      No node execution data for this period.
+                    </p>
+                  )}
             </section>
           </div>
         </DialogShell>

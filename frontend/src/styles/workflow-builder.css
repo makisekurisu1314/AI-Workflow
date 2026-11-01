@@ -857,9 +857,21 @@
   white-space: nowrap;
 }
 
-.workflow-node-layer-copy strong { color: #344054; font-size: 11px; font-weight: 600; }
-.workflow-node-layer-copy small { color: #8b98a5; font-size: 9px; }
-.workflow-node-layer-empty { margin: 4px; color: #8996a4; font-size: 10px; line-height: 1.5; }
+.workflow-node-layer-copy strong {
+  color: #344054;
+  font-size: 11px;
+  font-weight: 600;
+}
+.workflow-node-layer-copy small {
+  color: #8b98a5;
+  font-size: 9px;
+}
+.workflow-node-layer-empty {
+  margin: 4px;
+  color: #8996a4;
+  font-size: 10px;
+  line-height: 1.5;
+}
 
 .workflow-node-library.is-collapsed .workflow-panel-heading {
   justify-content: center;
@@ -985,38 +997,6 @@
   padding: 11px;
 }
 
-.workflow-library-manual-add {
-  width: 100%;
-  min-height: 34px;
-  justify-content: center;
-  margin-bottom: 10px;
-  font-size: 11px;
-}
-
-.workflow-node-manual-form {
-  display: grid;
-  gap: 18px;
-  padding: 16px 20px 20px;
-}
-
-.workflow-node-manual-form label {
-  display: grid;
-  gap: 7px;
-  color: #354156;
-  font-size: 12px;
-}
-
-.workflow-node-manual-form select {
-  width: 100%;
-  min-height: 40px;
-  padding: 8px 10px;
-  border: 1px solid #c9d8e4;
-  border-radius: 7px;
-  background: #fff;
-  color: #354156;
-  font: inherit;
-}
-
 .workflow-node-search {
   height: 34px;
   display: flex;
@@ -1094,14 +1074,46 @@
   background: #eff9fe;
 }
 
-.workflow-library-filter.category-triggers { --category-accent: #0ea76c; --category-tint: #f0fff7; --category-border: #9be2c4; }
-.workflow-library-filter.category-ai { --category-accent: #a855c7; --category-tint: #fcf4ff; --category-border: #e3c0ef; }
-.workflow-library-filter.category-control { --category-accent: #e98a27; --category-tint: #fff9ef; --category-border: #ffc878; }
-.workflow-library-filter.category-tasks { --category-accent: #e05e63; --category-tint: #fff4f4; --category-border: #f2b9bb; }
-.workflow-library-filter.category-communication { --category-accent: #258bc7; --category-tint: #f0f9ff; --category-border: #b7d9ec; }
-.workflow-library-filter.category-data { --category-accent: #0891b2; --category-tint: #ecfeff; --category-border: #a5f3fc; }
-.workflow-library-filter.category-productivity { --category-accent: #7c3aed; --category-tint: #f5f3ff; --category-border: #ddd6fe; }
-.workflow-library-filter.category-utilities { --category-accent: #64748b; --category-tint: #f1f5f9; --category-border: #cbd5e1; }
+.workflow-library-filter.category-triggers {
+  --category-accent: #0ea76c;
+  --category-tint: #f0fff7;
+  --category-border: #9be2c4;
+}
+.workflow-library-filter.category-ai {
+  --category-accent: #a855c7;
+  --category-tint: #fcf4ff;
+  --category-border: #e3c0ef;
+}
+.workflow-library-filter.category-control {
+  --category-accent: #e98a27;
+  --category-tint: #fff9ef;
+  --category-border: #ffc878;
+}
+.workflow-library-filter.category-tasks {
+  --category-accent: #e05e63;
+  --category-tint: #fff4f4;
+  --category-border: #f2b9bb;
+}
+.workflow-library-filter.category-communication {
+  --category-accent: #258bc7;
+  --category-tint: #f0f9ff;
+  --category-border: #b7d9ec;
+}
+.workflow-library-filter.category-data {
+  --category-accent: #0891b2;
+  --category-tint: #ecfeff;
+  --category-border: #a5f3fc;
+}
+.workflow-library-filter.category-productivity {
+  --category-accent: #7c3aed;
+  --category-tint: #f5f3ff;
+  --category-border: #ddd6fe;
+}
+.workflow-library-filter.category-utilities {
+  --category-accent: #64748b;
+  --category-tint: #f1f5f9;
+  --category-border: #cbd5e1;
+}
 
 .workflow-library-filters button.workflow-library-filter {
   border-color: var(--category-border);
@@ -1112,7 +1124,11 @@
 .workflow-library-filters button.workflow-library-filter.is-active {
   border-color: var(--category-border, #b8dced);
   color: var(--category-accent, #247eae);
-  background: color-mix(in srgb, var(--category-tint) 78%, var(--category-accent) 22%);
+  background: color-mix(
+    in srgb,
+    var(--category-tint) 78%,
+    var(--category-accent) 22%
+  );
 }
 
 .workflow-library-filters button span {
@@ -1141,23 +1157,71 @@
   text-transform: uppercase;
 }
 
-.workflow-node-group.category-triggers h3 { color: #0ea76c; border-bottom-color: #d6f3e4; }
-.workflow-node-group.category-ai h3 { color: #a855c7; border-bottom-color: #f0dcf6; }
-.workflow-node-group.category-control h3 { color: #d87a1b; border-bottom-color: #ffebca; }
-.workflow-node-group.category-tasks h3 { color: #d94f55; border-bottom-color: #f8dadd; }
-.workflow-node-group.category-communication h3 { color: #258bc7; border-bottom-color: #d9edf8; }
-.workflow-node-group.category-data h3 { color: #0891b2; border-bottom-color: #cffafe; }
-.workflow-node-group.category-productivity h3 { color: #7c3aed; border-bottom-color: #ede9fe; }
-.workflow-node-group.category-utilities h3 { color: #64748b; border-bottom-color: #e2e8f0; }
+.workflow-node-group.category-triggers h3 {
+  color: #0ea76c;
+  border-bottom-color: #d6f3e4;
+}
+.workflow-node-group.category-ai h3 {
+  color: #a855c7;
+  border-bottom-color: #f0dcf6;
+}
+.workflow-node-group.category-control h3 {
+  color: #d87a1b;
+  border-bottom-color: #ffebca;
+}
+.workflow-node-group.category-tasks h3 {
+  color: #d94f55;
+  border-bottom-color: #f8dadd;
+}
+.workflow-node-group.category-communication h3 {
+  color: #258bc7;
+  border-bottom-color: #d9edf8;
+}
+.workflow-node-group.category-data h3 {
+  color: #0891b2;
+  border-bottom-color: #cffafe;
+}
+.workflow-node-group.category-productivity h3 {
+  color: #7c3aed;
+  border-bottom-color: #ede9fe;
+}
+.workflow-node-group.category-utilities h3 {
+  color: #64748b;
+  border-bottom-color: #e2e8f0;
+}
 
-.workflow-node-group.category-triggers .workflow-library-node:hover { color: #0a8c5a; background: #f0fff7; }
-.workflow-node-group.category-ai .workflow-library-node:hover { color: #9143b0; background: #fcf4ff; }
-.workflow-node-group.category-control .workflow-library-node:hover { color: #ca741d; background: #fff9ef; }
-.workflow-node-group.category-tasks .workflow-library-node:hover { color: #cf4d52; background: #fff4f4; }
-.workflow-node-group.category-communication .workflow-library-node:hover { color: #217bac; background: #f0f9ff; }
-.workflow-node-group.category-data .workflow-library-node:hover { color: #0e7490; background: #ecfeff; }
-.workflow-node-group.category-productivity .workflow-library-node:hover { color: #6d28d9; background: #f5f3ff; }
-.workflow-node-group.category-utilities .workflow-library-node:hover { color: #475569; background: #f1f5f9; }
+.workflow-node-group.category-triggers .workflow-library-node:hover {
+  color: #0a8c5a;
+  background: #f0fff7;
+}
+.workflow-node-group.category-ai .workflow-library-node:hover {
+  color: #9143b0;
+  background: #fcf4ff;
+}
+.workflow-node-group.category-control .workflow-library-node:hover {
+  color: #ca741d;
+  background: #fff9ef;
+}
+.workflow-node-group.category-tasks .workflow-library-node:hover {
+  color: #cf4d52;
+  background: #fff4f4;
+}
+.workflow-node-group.category-communication .workflow-library-node:hover {
+  color: #217bac;
+  background: #f0f9ff;
+}
+.workflow-node-group.category-data .workflow-library-node:hover {
+  color: #0e7490;
+  background: #ecfeff;
+}
+.workflow-node-group.category-productivity .workflow-library-node:hover {
+  color: #6d28d9;
+  background: #f5f3ff;
+}
+.workflow-node-group.category-utilities .workflow-library-node:hover {
+  color: #475569;
+  background: #f1f5f9;
+}
 
 .workflow-library-node {
   width: 100%;
@@ -1477,14 +1541,46 @@
   background: #fcf6ff;
 }
 
-.workflow-inspector-icon.category-triggers { border-color: #9be2c4; color: #0ea76c; background: #f0fff7; }
-.workflow-inspector-icon.category-ai { border-color: #e3c0ef; color: #a855c7; background: #fcf4ff; }
-.workflow-inspector-icon.category-control { border-color: #ffc878; color: #e98a27; background: #fff9ef; }
-.workflow-inspector-icon.category-tasks { border-color: #f2b9bb; color: #e05e63; background: #fff4f4; }
-.workflow-inspector-icon.category-communication { border-color: #b7d9ec; color: #258bc7; background: #f0f9ff; }
-.workflow-inspector-icon.category-data { border-color: #a5f3fc; color: #0891b2; background: #ecfeff; }
-.workflow-inspector-icon.category-productivity { border-color: #ddd6fe; color: #7c3aed; background: #f5f3ff; }
-.workflow-inspector-icon.category-utilities { border-color: #cbd5e1; color: #64748b; background: #f1f5f9; }
+.workflow-inspector-icon.category-triggers {
+  border-color: #9be2c4;
+  color: #0ea76c;
+  background: #f0fff7;
+}
+.workflow-inspector-icon.category-ai {
+  border-color: #e3c0ef;
+  color: #a855c7;
+  background: #fcf4ff;
+}
+.workflow-inspector-icon.category-control {
+  border-color: #ffc878;
+  color: #e98a27;
+  background: #fff9ef;
+}
+.workflow-inspector-icon.category-tasks {
+  border-color: #f2b9bb;
+  color: #e05e63;
+  background: #fff4f4;
+}
+.workflow-inspector-icon.category-communication {
+  border-color: #b7d9ec;
+  color: #258bc7;
+  background: #f0f9ff;
+}
+.workflow-inspector-icon.category-data {
+  border-color: #a5f3fc;
+  color: #0891b2;
+  background: #ecfeff;
+}
+.workflow-inspector-icon.category-productivity {
+  border-color: #ddd6fe;
+  color: #7c3aed;
+  background: #f5f3ff;
+}
+.workflow-inspector-icon.category-utilities {
+  border-color: #cbd5e1;
+  color: #64748b;
+  background: #f1f5f9;
+}
 
 .workflow-inspector-heading {
   padding: 10px;
@@ -1846,4 +1942,97 @@
     padding-right: 10px;
     padding-left: 10px;
   }
+}
+
+.site-dark-mode .workflow-node-search {
+  color: #9bd7fa;
+  background: #202f43;
+  border-color: #526984;
+}
+
+.site-dark-mode
+  .workflow-node-search
+  input:not([type='checkbox']):not([type='radio']):not([type='color']) {
+  color: #e7edf5;
+  background: transparent;
+  background-color: transparent;
+  border-color: transparent;
+}
+
+.site-dark-mode
+  .workflow-node-search
+  input:not([type='checkbox']):not([type='radio']):not(
+    [type='color']
+  )::placeholder {
+  color: #a3b1c2;
+}
+
+.site-dark-mode .workflow-node-search > button {
+  color: #a3b1c2;
+}
+
+.site-dark-mode .workflow-node-search > button:hover {
+  color: #d9f1ff;
+  background: #34465e;
+}
+
+.site-dark-mode .workflow-library-filters button {
+  color: #c3cedb;
+  background: #253449;
+  border-color: #465a73;
+}
+
+.site-dark-mode .workflow-library-filters button.is-active {
+  color: #edf2f8;
+  background: #34465e;
+  border-color: #69b9e7;
+}
+
+.site-dark-mode .workflow-library-filters button span {
+  color: #a3b1c2;
+}
+
+.site-dark-mode .workflow-library-filters button.workflow-library-filter {
+  color: var(--category-accent);
+  background: color-mix(in srgb, var(--category-accent) 14%, #202f43);
+  border-color: color-mix(in srgb, var(--category-accent) 48%, #465a73);
+}
+
+.site-dark-mode
+  .workflow-library-filters
+  button.workflow-library-filter.is-active {
+  color: #111a27;
+  background: var(--category-accent);
+  border-color: var(--category-accent);
+}
+
+.site-dark-mode
+  .workflow-library-filters
+  button.workflow-library-filter.is-active
+  span {
+  color: inherit;
+}
+
+.site-dark-mode .workflow-node-outputs button {
+  color: #e7edf5;
+}
+
+.site-dark-mode .workflow-node-outputs button span {
+  color: #e7edf5;
+  background: #2e3e54;
+  border: 1px solid #526984;
+}
+
+.site-dark-mode .workflow-node-input-port i,
+.site-dark-mode .workflow-node-outputs button i {
+  border-color: #8da5bc;
+  background: #1a2636;
+}
+
+.site-dark-mode .workflow-node-input-port:hover i,
+.site-dark-mode .workflow-node-outputs button:hover i,
+.site-dark-mode .workflow-node-outputs button.is-connecting i {
+  border-color: #78c8f4;
+  background: #3c8bb7;
+  box-shadow: 0 0 0 3px #3293d144;
 }

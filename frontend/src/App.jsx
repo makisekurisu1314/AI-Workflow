@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useLayoutEffect } from 'react'
 import { useAuth } from './auth/AuthContext'
 import { Icon } from './components/Icon'
 import AppShell from './pages/AppShell'
@@ -7,6 +7,27 @@ import VerifyEmailScreen from './pages/VerifyEmailScreen'
 
 export default function App() {
   const { session, checking } = useAuth()
+
+  useLayoutEffect(() => {
+    try {
+      const appearance = JSON.parse(
+        localStorage.getItem('ai-workflow-site-appearance') || '{}',
+      )
+      document.documentElement.classList.toggle(
+        'site-dark-mode',
+        Boolean(appearance.darkMode),
+      )
+      if (appearance.accentColor) {
+        document.documentElement.style.setProperty(
+          '--site-accent',
+          appearance.accentColor,
+        )
+      }
+    } catch {
+      document.documentElement.classList.remove('site-dark-mode')
+    }
+  }, [])
+
   if (window.location.pathname === '/verify-email') return <VerifyEmailScreen />
   if (checking)
     return (
