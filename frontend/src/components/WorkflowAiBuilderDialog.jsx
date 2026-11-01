@@ -3,18 +3,37 @@ import { api } from '../api'
 import { Icon } from './Icon'
 import { DialogShell } from './DialogShell'
 
-const MAX_NODE_TYPES = 8
+const MAX_NODE_TYPES = 16
+const MAX_DRAFT_NODES = 20
+const MAX_DRAFT_EDGES = 50
 
 function describeAiError(error) {
   const code = error?.code
   const messages = {
     AI_DRAFT_UNSUPPORTED: 'The request could not be represented with the available workflow nodes. Try describing a smaller set of steps.',
     AI_DRAFT_NODE_UNAVAILABLE: 'One of the selected node types is no longer available. Refresh the node catalog and try again.',
+    AI_DRAFT_CATALOG_TOO_LARGE: 'The workflow and node catalog exceed the AI context limit. Choose fewer node types or simplify the workflow, then try again.',
     AI_CAPABILITY_UNSUPPORTED: 'The selected AI model does not support the structured output required by the workflow builder.',
     AI_DAILY_LIMIT: 'The workspace has reached its AI usage limit. Try again after the limit resets.',
     AI_CONCURRENCY_LIMIT: 'The workspace is currently using all available AI slots. Try again shortly.',
     AI_DRAFT_RATE_LIMITED: 'Too many draft requests were made recently. Wait a little before trying again.',
     AI_REPAIR_FAILED: 'The AI could not produce a valid graph within the selected repair attempts.',
+  }
+  if (code === 'AI_REPAIR_FAILED') {
+    const detail = error?.details?.last_error
+    const attempts = error?.details?.attempts
+    const issues = Array.isArray(detail?.issues) ? detail.issues : []
+    const issueSummary = issues.slice(0, 4).map((issue) => {
+      const target = [issue.node_id, issue.field].filter(Boolean).join(' · ')
+      return `${target ? `${target}: ` : ''}${issue.message || issue.code || 'Invalid node setting'}`
+    })
+    const details = [
+      detail?.code,
+      detail?.message,
+      ...issueSummary,
+      attempts?.length ? `${attempts.length} generation attempt${attempts.length === 1 ? '' : 's'} recorded` : null,
+    ].filter(Boolean)
+    return `${messages[code]}${details.length ? ` ${details.join(' · ')}` : ''}`
   }
   if (messages[code]) return messages[code]
   const attempts = error?.details?.attempts
@@ -52,9 +71,10 @@ export default function WorkflowAiBuilderDialog({ workspaceId, onClose, onCreate
   const [defaults, setDefaults] = useState(null)
   const [platformDefault, setPlatformDefault] = useState(null)
   const [connectionId, setConnectionId] = useState('')
-  const [semanticReview, setSemanticReview] = useState(false)
-  const [maxRepairs, setMaxRepairs] = useState(0)
+  const [semanticReview, setSemanticReview] = useState(true)
+  const [maxRepairs, setMaxRepairs] = useState(1)
   const [preview, setPreview] = useState(null)
+  const [refinePrompt, setRefinePrompt] = useState('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -169,6 +189,36 @@ export default function WorkflowAiBuilderDialog({ workspaceId, onClose, onCreate
     }
   }
 
+  async function refineDraft() {
+    if (!preview?.proposal || !refinePrompt.trim()) return
+    const combinedPrompt = `Original request:\n${prompt.trim()}\n\nRequested changes:\n${refinePrompt.trim()}`
+    const promptSize = new TextEncoder().encode(combinedPrompt).length
+    if (promptSize > 4000) {
+      setError('Keep the change request within the backend limit of 4,000 UTF-8 bytes.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const result = await api(`/api/workspaces/${encodeURIComponent(workspaceId)}/ai/workflow-drafts/refine`, {
+        method: 'POST',
+        body: JSON.stringify({
+          request_key: requestKey(),
+          prompt: combinedPrompt,
+          connection_id: connectionId && connectionId !== 'platform' ? connectionId : null,
+          use_platform_default: connectionId === 'platform',
+          proposal: preview.proposal,
+        }),
+      })
+      setPreview(result)
+      setRefinePrompt('')
+    } catch (err) {
+      setError(describeAiError(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   function issueNodeName(nodeId) {
     return preview?.proposal?.nodes?.find((node) => node.id === nodeId)?.name || nodeId
   }
@@ -242,11 +292,11 @@ export default function WorkflowAiBuilderDialog({ workspaceId, onClose, onCreate
               <div className="ai-workflow-mode-options">
                 <label className={nodeSelectionMode === 'automatic' ? 'is-selected' : ''}>
                   <input type="radio" name="node-selection-mode" checked={nodeSelectionMode === 'automatic'} onChange={() => changeRequest(() => setNodeSelectionMode('automatic'))} />
-                  <span><strong>Automatic</strong><small>Recommended · backend finds up to 8 relevant published node types from your request.</small></span>
+                  <span><strong>Automatic</strong><small>Recommended · finds matching node types, or expands to the available catalog when no direct match is found.</small></span>
                 </label>
                 <label className={nodeSelectionMode === 'manual' ? 'is-selected' : ''}>
                   <input type="radio" name="node-selection-mode" checked={nodeSelectionMode === 'manual'} onChange={() => changeRequest(() => setNodeSelectionMode('manual'))} />
-                  <span><strong>Choose node types</strong><small>Restrict generation to 1–8 types you select below.</small></span>
+                  <span><strong>Choose node types</strong><small>Restrict generation to 1–16 types you select below.</small></span>
                 </label>
               </div>
               {nodeSelectionMode === 'manual' && (
@@ -283,10 +333,11 @@ export default function WorkflowAiBuilderDialog({ workspaceId, onClose, onCreate
               <div><strong>{preview.proposal.name}</strong><small>{preview.proposal.description || 'AI generated workflow draft'}</small></div>
             </div>
             <div className="ai-workflow-preview-meta">
-              <span>{preview.proposal.nodes.length} / 6 nodes</span>
-              <span>{preview.proposal.edges.length} / 12 connections</span>
+              <span>{preview.proposal.nodes.length} / {MAX_DRAFT_NODES} nodes</span>
+              <span>{preview.proposal.edges.length} / {MAX_DRAFT_EDGES} connections</span>
               <span>{preview.validation_scope?.replaceAll('_', ' ') || 'graph validation'}</span>
             </div>
+            <WorkflowProposalPreview proposal={preview.proposal} />
             <ol className="ai-workflow-proposal-nodes">
               {preview.proposal.nodes.map((node) => (
                 <li key={node.id}>
@@ -323,6 +374,11 @@ export default function WorkflowAiBuilderDialog({ workspaceId, onClose, onCreate
               {preview.semantic_review && usageSummary(preview.semantic_review.usage) && <span>Review · {usageSummary(preview.semantic_review.usage)}</span>}
             </div>
             <p className="ai-workflow-final-note">This creates an editable draft only. Nothing is published or run automatically.</p>
+            <label className="ai-workflow-refine-field">
+              Change this workflow
+              <textarea rows={3} value={refinePrompt} onChange={(event) => setRefinePrompt(event.target.value)} placeholder="Example: Add a step that filters out rows with an empty email before sending the message." />
+              <small>Describe what to add, remove, or change. The current proposal stays unsaved until you create the draft.</small>
+            </label>
           </section>
         )}
 
@@ -344,6 +400,7 @@ export default function WorkflowAiBuilderDialog({ workspaceId, onClose, onCreate
           {preview ? (
             <>
               <button type="button" className="button button-outline" onClick={() => { setError(''); setPreview(null) }} disabled={busy}>Edit request</button>
+              <button type="button" className="button button-outline" onClick={refineDraft} disabled={busy || !refinePrompt.trim()}>{busy ? 'Updating…' : 'Update workflow'}</button>
               <button type="button" className="button button-primary" onClick={confirmDraft} disabled={busy}>{busy ? 'Creating…' : 'Create draft'}</button>
             </>
           ) : (
@@ -354,5 +411,59 @@ export default function WorkflowAiBuilderDialog({ workspaceId, onClose, onCreate
         </div>
       </form>
     </DialogShell>
+  )
+}
+
+function WorkflowProposalPreview({ proposal }) {
+  const levels = new Map(proposal.nodes.map((node) => [node.id, 0]))
+  for (let pass = 0; pass < proposal.nodes.length; pass += 1) {
+    for (const edge of proposal.edges) {
+      const sourceLevel = levels.get(edge.source_node_id)
+      if (sourceLevel != null && levels.has(edge.target_node_id)) {
+        levels.set(edge.target_node_id, Math.max(levels.get(edge.target_node_id), sourceLevel + 1))
+      }
+    }
+  }
+  const rows = new Map()
+  const positions = new Map()
+  for (const node of proposal.nodes) {
+    const level = levels.get(node.id) || 0
+    const row = rows.get(level) || 0
+    rows.set(level, row + 1)
+    positions.set(node.id, { x: level * 260 + 24, y: row * 142 + 20 })
+  }
+  const maxLevel = Math.max(0, ...levels.values())
+  const maxRows = Math.max(1, ...rows.values())
+  const width = maxLevel * 260 + 240
+  const height = maxRows * 142 + 24
+
+  return (
+    <section className="ai-workflow-canvas-preview" aria-label="Workflow graph preview">
+      <div className="ai-workflow-canvas-preview-inner" style={{ width, height }}>
+        <svg width={width} height={height} aria-hidden="true">
+          {proposal.edges.map((edge) => {
+            const source = positions.get(edge.source_node_id)
+            const target = positions.get(edge.target_node_id)
+            if (!source || !target) return null
+            const startX = source.x + 190
+            const startY = source.y + 48
+            const endX = target.x
+            const endY = target.y + 48
+            const control = Math.max(36, (endX - startX) * 0.45)
+            return <path key={edge.id} d={`M ${startX} ${startY} C ${startX + control} ${startY}, ${endX - control} ${endY}, ${endX} ${endY}`} />
+          })}
+        </svg>
+        {proposal.nodes.map((node, index) => {
+          const position = positions.get(node.id)
+          return (
+            <article className="ai-workflow-canvas-node" key={node.id} style={{ left: position.x, top: position.y }}>
+              <span>{index + 1}</span>
+              <strong>{node.name || node.node_type}</strong>
+              <small>{node.node_type}</small>
+            </article>
+          )
+        })}
+      </div>
+    </section>
   )
 }

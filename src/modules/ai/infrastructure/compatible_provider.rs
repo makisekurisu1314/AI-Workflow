@@ -105,7 +105,7 @@ impl AiProvider for CompatibleProvider {
         let text = choice["message"]["content"]
             .as_str()
             .ok_or("AI_INVALID_RESPONSE")?;
-        if text.len() > 6000 {
+        if text.len() > 32768 {
             return Err("AI_RESPONSE_TOO_LARGE");
         }
         let reported_model = response["model"].as_str().unwrap_or(model);
