@@ -3,6 +3,7 @@ import React, {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -188,6 +189,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
   const [contextMenu, setContextMenu] = useState(null)
   const [pendingConnection, setPendingConnection] = useState(null)
   const [libraryCollapsed, setLibraryCollapsed] = useState(false)
+  const [layerPanelCollapsed, setLayerPanelCollapsed] = useState(false)
   const [inspectorCollapsed, setInspectorCollapsed] = useState(false)
   const [saving, setSaving] = useState(false)
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
@@ -216,31 +218,15 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
     onDirtyChange?.(hasUnsavedChanges)
   }, [hasUnsavedChanges, onDirtyChange])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!workflowId) return
-    try {
-      const savedView = JSON.parse(
-        localStorage.getItem(`workflow-canvas-view:${workflowId}`) || 'null',
-      )
-      setPan(savedView?.pan || { x: 0, y: 0 })
-      setZoom(clamp(Number(savedView?.zoom) || 1, 0.5, 2))
-    } catch {
-      setPan({ x: 0, y: 0 })
-      setZoom(1)
-    }
+    const bounds = canvasRef.current?.getBoundingClientRect()
+    setPan({
+      x: (bounds?.width || 0) / 2,
+      y: (bounds?.height || 0) / 2,
+    })
+    setZoom(1)
   }, [workflowId])
-
-  useEffect(() => {
-    if (!workflowId) return
-    try {
-      localStorage.setItem(
-        `workflow-canvas-view:${workflowId}`,
-        JSON.stringify({ pan, zoom }),
-      )
-    } catch {
-      // The canvas remains usable when browser storage is unavailable.
-    }
-  }, [workflowId, pan, zoom])
 
   useEffect(() => {
     let active = true
@@ -927,7 +913,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
   return (
     <div className="workflow-builder">
       <div
-        className="workflow-canvas-stage"
+        className={`workflow-canvas-stage ${layerPanelCollapsed ? '' : 'has-open-node-layers'}`}
         ref={canvasRef}
         onDragOver={(event) => !readOnly && event.preventDefault()}
         onDrop={handleCanvasDrop}
@@ -1320,6 +1306,76 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
           onAdd={(definition) => addNode(definition, defaultNodePosition())}
           onDragStart={handlePaletteDragStart}
         />
+        <aside
+          className={`workflow-float-panel workflow-node-layer-panel ${layerPanelCollapsed ? 'is-collapsed' : ''}`}
+          aria-label="Workflow node layers"
+        >
+          <div className="workflow-panel-heading">
+            {!layerPanelCollapsed && (
+              <>
+                <div>
+                  <strong>Layers</strong>
+                  <small>{nodes.length} nodes in workflow</small>
+                </div>
+                <button
+                  className="workflow-panel-toggle"
+                  type="button"
+                  aria-label="Collapse layers panel"
+                  title="Collapse layers panel"
+                  onClick={() => setLayerPanelCollapsed(true)}
+                >
+                  <Icon name="chevron" size={15} />
+                </button>
+              </>
+            )}
+            {layerPanelCollapsed && (
+              <button
+                className="workflow-panel-toggle collapsed-toggle"
+                type="button"
+                aria-label="Expand layers panel"
+                title="Expand layers panel"
+                onClick={() => setLayerPanelCollapsed(false)}
+              >
+                <Icon name="layers" size={17} />
+              </button>
+            )}
+          </div>
+          {!layerPanelCollapsed && (
+            <div className="workflow-node-layer-list">
+              {nodes.map((node, index) => {
+                const definition = definitionsByIdentity.get(
+                  `${node.node_type}:${node.node_type_version}`,
+                )
+                const category = definition?.category || 'other'
+                const isSelected = selectedNodeId === node.id
+                return (
+                  <button
+                    className={`workflow-node-layer-item ${isSelected ? 'is-selected' : ''}`}
+                    type="button"
+                    key={node.id}
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      setSelectedEdgeId('')
+                      setSelectedNodeId(node.id)
+                      setInspectorCollapsed(false)
+                      setPendingConnection(null)
+                    }}
+                    title={`Open settings for ${node.name || definition?.name || node.node_type}`}
+                  >
+                    <span className={`workflow-node-glyph category-${category}`}>
+                      <Icon name={category === 'triggers' ? 'clock' : 'spark'} size={14} />
+                    </span>
+                    <span className="workflow-node-layer-copy">
+                      <strong>{node.name || definition?.name || node.node_type}</strong>
+                      <small>{index + 1}. {node.node_type}</small>
+                    </span>
+                  </button>
+                )
+              })}
+              {!nodes.length && <p className="workflow-node-layer-empty">Nodes added to the canvas will appear here.</p>}
+            </div>
+          )}
+        </aside>
         {selectedNode && !inspectorCollapsed && (
           <WorkflowNodeInspector
             workspaceId={workspaceId}
@@ -1411,7 +1467,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
         )}
         {selectedNode && inspectorCollapsed && (
           <button
-            className="workflow-inspector-reopen"
+            className={`workflow-inspector-reopen ${layerPanelCollapsed ? '' : 'beside-node-layers'}`}
             type="button"
             onClick={() => setInspectorCollapsed(false)}
           >

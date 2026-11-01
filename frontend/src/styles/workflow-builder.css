@@ -795,6 +795,72 @@
   bottom: auto;
 }
 
+.workflow-node-layer-panel {
+  right: 14px;
+  width: 220px;
+}
+
+.workflow-node-layer-panel.is-collapsed {
+  width: 44px;
+  bottom: auto;
+}
+
+.workflow-node-layer-panel.is-collapsed .workflow-panel-heading {
+  justify-content: center;
+  padding-right: 0;
+  padding-left: 0;
+}
+
+.workflow-node-layer-list {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px;
+}
+
+.workflow-node-layer-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 7px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: #405066;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.workflow-node-layer-item:hover {
+  border-color: #e2edf4;
+  background: #f7fbfe;
+}
+
+.workflow-node-layer-item.is-selected {
+  border-color: #b9dced;
+  background: #eff9fe;
+}
+
+.workflow-node-layer-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.workflow-node-layer-copy strong,
+.workflow-node-layer-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workflow-node-layer-copy strong { color: #344054; font-size: 11px; font-weight: 600; }
+.workflow-node-layer-copy small { color: #8b98a5; font-size: 9px; }
+.workflow-node-layer-empty { margin: 4px; color: #8996a4; font-size: 10px; line-height: 1.5; }
+
 .workflow-node-library.is-collapsed .workflow-panel-heading {
   justify-content: center;
   padding-right: 0;
@@ -1321,6 +1387,15 @@
   width: 318px;
 }
 
+.workflow-canvas-stage.has-open-node-layers .workflow-node-inspector,
+.workflow-canvas-stage.has-open-node-layers .workflow-edge-inspector {
+  right: 248px;
+}
+
+.workflow-canvas-stage.has-open-node-layers .workflow-inspector-reopen {
+  right: 248px;
+}
+
 .workflow-edge-inspector {
   right: 14px;
   width: 318px;
@@ -1715,6 +1790,16 @@
     width: min(235px, calc(100% - 72px));
   }
 
+  .workflow-node-layer-panel {
+    width: min(190px, calc(100% - 72px));
+  }
+
+  .workflow-canvas-stage.has-open-node-layers .workflow-node-inspector,
+  .workflow-canvas-stage.has-open-node-layers .workflow-edge-inspector,
+  .workflow-canvas-stage.has-open-node-layers .workflow-inspector-reopen {
+    right: min(218px, calc(100% - 72px));
+  }
+
   .workflow-node-library.is-collapsed {
     width: 42px;
   }
@@ -1734,6 +1819,21 @@
   .workflow-node-library {
     left: 8px;
     width: min(220px, calc(100% - 60px));
+  }
+
+  .workflow-node-layer-panel {
+    right: 8px;
+    width: min(180px, calc(100% - 60px));
+  }
+
+  .workflow-node-layer-panel.is-collapsed {
+    width: 40px;
+  }
+
+  .workflow-canvas-stage.has-open-node-layers .workflow-node-inspector,
+  .workflow-canvas-stage.has-open-node-layers .workflow-edge-inspector,
+  .workflow-canvas-stage.has-open-node-layers .workflow-inspector-reopen {
+    right: min(196px, calc(100% - 60px));
   }
 
   .workflow-node-library.is-collapsed {
