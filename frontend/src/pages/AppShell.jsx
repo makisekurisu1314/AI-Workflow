@@ -510,6 +510,24 @@ export default function AppShell({ session }) {
     }
   }, [openMemberMenuId])
 
+  useEffect(() => {
+    if (!profileMenuOpen) return undefined
+    function closeProfileMenu(event) {
+      if (
+        event.key === 'Escape' ||
+        !event.target.closest?.('.sidebar-profile-area')
+      ) {
+        setProfileMenuOpen(false)
+      }
+    }
+    document.addEventListener('pointerdown', closeProfileMenu)
+    document.addEventListener('keydown', closeProfileMenu)
+    return () => {
+      document.removeEventListener('pointerdown', closeProfileMenu)
+      document.removeEventListener('keydown', closeProfileMenu)
+    }
+  }, [profileMenuOpen])
+
   async function respondToInvitation(invitation, action) {
     if (!invitation?.id || respondingInvitationId) return
     setRespondingInvitationId(invitation.id)
@@ -1697,9 +1715,23 @@ export default function AppShell({ session }) {
             <button
               className="profile-button"
               type="button"
+              aria-label={profileMenuOpen ? 'Close account menu' : 'Open account menu'}
+              title={sidebarCollapsed ? 'Account menu' : undefined}
               aria-expanded={profileMenuOpen}
               aria-haspopup="dialog"
-              onClick={() => setProfileMenuOpen((open) => !open)}
+              onClick={() => {
+                if (sidebarCollapsed) {
+                  setSidebarCollapsed((current) => {
+                    if (current) {
+                      localStorage.setItem('ai-workflow-sidebar-collapsed', 'false')
+                    }
+                    return false
+                  })
+                  setProfileMenuOpen(true)
+                  return
+                }
+                setProfileMenuOpen((open) => !open)
+              }}
             >
               <span className="profile-avatar">
                 {profileAvatar ? (
