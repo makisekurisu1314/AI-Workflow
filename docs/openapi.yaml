@@ -8749,7 +8749,7 @@ paths:
             }
           }
         },
-        "description": "Requires workflows.read and workflows.update; generation also requires credentials.use. Only draft status is supported. Generation shares AI quotas and the draft-generation rate limit. Confirm performs no model call. Uses revision checks and a single transaction; stale or repeated confirmation returns 409 without overwriting newer changes. Published versions and executions are unchanged. Existing node IDs, positions and credential/connection settings are preserved for matching retained nodes during generation. Current editable settings and bindings are sent to the selected provider; protected credential/connection fields are omitted. Preview is not persisted. Maximum 6 nodes and 12 edges."
+        "description": "Requires workflows.read and workflows.update; generation also requires credentials.use. Only draft status is supported. Generation shares AI quotas and the draft-generation rate limit. Confirm performs no model call. Uses revision checks and a single transaction; stale or repeated confirmation returns 409 without overwriting newer changes. Published versions and executions are unchanged. Existing node IDs, positions and credential/connection settings are preserved for matching retained nodes during generation. Current editable settings and bindings are sent to the selected provider; protected credential/connection fields are omitted. Preview is not persisted. Maximum 20 nodes and 50 edges."
       }
     }
   "/api/workflows/{workflow_id}/ai/edits/confirm":
@@ -8923,7 +8923,7 @@ paths:
             }
           }
         },
-        "description": "Requires workflows.read and workflows.update; generation also requires credentials.use. Only draft status is supported. Generation shares AI quotas and the draft-generation rate limit. Confirm performs no model call. Uses revision checks and a single transaction; stale or repeated confirmation returns 409 without overwriting newer changes. Published versions and executions are unchanged. Existing node IDs, positions and credential/connection settings are preserved for matching retained nodes during generation. Current editable settings and bindings are sent to the selected provider; protected credential/connection fields are omitted. Preview is not persisted. Maximum 6 nodes and 12 edges."
+        "description": "Requires workflows.read and workflows.update; generation also requires credentials.use. Only draft status is supported. Generation shares AI quotas and the draft-generation rate limit. Confirm performs no model call. Uses revision checks and a single transaction; stale or repeated confirmation returns 409 without overwriting newer changes. Published versions and executions are unchanged. Existing node IDs, positions and credential/connection settings are preserved for matching retained nodes during generation. Current editable settings and bindings are sent to the selected provider; protected credential/connection fields are omitted. Preview is not persisted. Maximum 20 nodes and 50 edges."
       }
     }
   "/api/workspaces/{workspace_id}/ai/workflow-drafts":
@@ -8933,7 +8933,7 @@ paths:
           "AI"
         ],
         "operationId": "generateAiWorkflowDraft",
-        "summary": "Generate a small editable workflow proposal",
+        "summary": "Generate an editable workflow proposal",
         "x-implementation-status": "implemented",
         "security": [
           {
@@ -9037,7 +9037,7 @@ paths:
             }
           },
           "413": {
-            "description": "Body exceeds 16 KiB",
+            "description": "Body exceeds 256 KiB",
             "content": {
               "application/json": {
                 "schema": {
@@ -9211,7 +9211,7 @@ paths:
             }
           },
           "413": {
-            "description": "Body exceeds 16 KiB",
+            "description": "Body exceeds 256 KiB",
             "content": {
               "application/json": {
                 "schema": {
@@ -9272,6 +9272,36 @@ paths:
           }
         },
         "description": "Generate requires workflows.read, workflows.create and credentials.use. Confirm requires workflows.read and workflows.create, plus credentials.use when referencing credentials. Generation never persists, publishes or executes a workflow. Confirm revalidates the edited proposal and atomically saves a new draft; repeated draft_id returns 409. Missing required settings may be saved as an unfinished draft."
+      }
+    }
+  "/api/workspaces/{workspace_id}/ai/workflow-drafts/refine":
+    {
+      "post": {
+        "tags": ["AI"],
+        "operationId": "refineAiWorkflowDraft",
+        "summary": "Refine an unsaved workflow proposal",
+        "x-implementation-status": "implemented",
+        "security": [{"bearerAuth": []}],
+        "parameters": [{"name":"workspace_id","in":"path","required":true,"schema":{"$ref":"#/components/schemas/Id"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref":"#/components/schemas/AiWorkflowDraftRefineInput"}}}
+        },
+        "responses": {
+          "200": {"description":"Refined proposal; not saved", "content":{"application/json":{"schema":{"type":"object","required":["success","data"],"properties":{"success":{"type":"boolean","enum":[true]},"data":{"$ref":"#/components/schemas/AiWorkflowDraftPreview"}}}}}},
+          "400": {"description":"Invalid input or proposal", "content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "401": {"description":"Unauthenticated", "content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "403": {"description":"Missing permissions", "content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "404": {"description":"Workspace unavailable", "content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "409": {"description":"Repeated request key or concurrent AI reservation", "content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "413": {"description":"Body exceeds 256 KiB", "content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "422": {"description":"Invalid graph/settings, unavailable node or unsupported capability", "content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "429": {"description":"Rate, quota or concurrency limit", "content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "502": {"description":"Provider response rejected", "content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "503": {"description":"AI or storage unavailable", "content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "504": {"description":"Provider timeout", "content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+        },
+        "description": "Requires workflows.read, workflows.create and credentials.use. Accepts the current unsaved proposal and a natural-language change request, returning a newly validated proposal. It does not persist, publish or execute the workflow. Uses the same rate and shared AI quota limits as generation."
       }
     }
   "/api/workspaces/{workspace_id}/ai/validate":
@@ -9713,7 +9743,7 @@ components:
           },
           "node_types": {
             "type": "array",
-            "maxItems": 8,
+            "maxItems": 16,
             "items": {
               "type": "object",
               "additionalProperties": false,
@@ -9731,7 +9761,7 @@ components:
                 }
               }
             },
-            "description": "Optional exact published node versions. Omit or pass an empty array for automatic prompt-keyword matching; existing canvas types remain available. Combined model catalog max 8 distinct versions."
+            "description": "Optional exact published node versions. Omit or pass an empty array for automatic prompt/catalog matching; existing canvas types remain available. Combined model catalog max 16 distinct versions."
           },
           "revision": {
             "type": "integer",
@@ -9742,16 +9772,16 @@ components:
             "type": "integer",
             "minimum": 0,
             "maximum": 2,
-            "default": 0,
+            "default": 1,
             "description": "Optional additional model calls for deterministic validation repair. With semantic_review enabled, remaining attempts may correct model-reviewed intent issues. Each call consumes shared AI quotas. Does not retry timeouts, permission/revision conflicts or provider rate/auth failures."
           },
           "semantic_review": {
             "type": "boolean",
-            "default": false,
+            "default": true,
             "description": "Request an additional intent-alignment review call. If max_repairs permits, reported semantic issues can trigger a bounded generation correction. Review is advisory and consumes shared AI quotas."
           }
         },
-        "description": "Only drafts of up to 6 nodes and 12 edges. Combined instruction/catalog/current draft input limit remains 32768 bytes; output limits unchanged."
+        "description": "Only drafts of up to 20 nodes and 50 edges. Combined instruction/catalog/current draft input limit remains 32768 bytes; generated text and decoded output are bounded to 32768 bytes."
       }
     "AiWorkflowEditPreview":
       {
@@ -9910,7 +9940,7 @@ components:
           },
           "node_types": {
             "type": "array",
-            "maxItems": 8,
+            "maxItems": 16,
             "items": {
               "type": "object",
               "additionalProperties": false,
@@ -9928,22 +9958,36 @@ components:
                 }
               }
             },
-            "description": "Optional exact published node versions. Omit or pass an empty array to automatically select up to 8 relevant executable definitions by matching prompt terms against catalog metadata."
+            "description": "Optional exact published node versions. Omit or pass an empty array to select up to 16 matching executable definitions. If none match, the server expands to the available catalog when it fits the input bound; otherwise choose node types manually."
           },
           "max_repairs": {
             "type": "integer",
             "minimum": 0,
             "maximum": 2,
-            "default": 0,
+            "default": 1,
             "description": "Optional additional model calls for deterministic validation repair. With semantic_review enabled, remaining attempts may correct model-reviewed intent issues. Each call consumes shared AI quotas. Does not retry timeouts, permission/revision conflicts or provider rate/auth failures."
           },
           "semantic_review": {
             "type": "boolean",
-            "default": false,
+            "default": true,
             "description": "Request an additional intent-alignment review call. If max_repairs permits, reported semantic issues can trigger a bounded generation correction. Review is advisory and consumes shared AI quotas."
           }
         },
-        "description": "node_types may be omitted or empty to select up to 8 executable definitions by prompt/catalog keyword matching, or may explicitly restrict the model to 1-8 exact published versions. For edits, existing canvas types remain included in the catalog. Combined instruction and catalog input is limited to 32768 bytes. Uses strict structured output and the configured max output token allowance. Ten attempts per actor per process per 15 minutes, plus shared workspace AI quotas. Reusing request_key returns 409 without another model call. No transport retries; optional bounded validation and semantic review correction calls."
+        "description": "node_types may be omitted or empty to select up to 16 executable definitions by prompt/catalog matching, expanding to the available catalog if no match is found and it fits the context bound; otherwise choose node types manually. Explicit selection supports 1-16 exact published versions. For edits, existing canvas types remain included. Combined instruction and catalog input is limited to 32768 bytes. Uses strict structured output, the configured output-token allowance, semantic review by default and one repair attempt by default. Ten attempts per actor per process per 15 minutes, plus shared workspace AI quotas. Reusing request_key returns 409 without another model call. No transport retries."
+      }
+    "AiWorkflowDraftRefineInput":
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["request_key", "prompt", "proposal"],
+        "properties": {
+          "request_key": {"type":"string","pattern":"^[A-Za-z0-9_-]{16,48}$"},
+          "prompt": {"type":"string","minLength":1,"description":"At most 4000 UTF-8 bytes."},
+          "connection_id": {"type":"string","nullable":true},
+          "use_platform_default": {"type":"boolean","default":false},
+          "proposal": {"$ref":"#/components/schemas/AiWorkflowDraftProposal"}
+        },
+        "description": "Refines an unsaved proposal in context. Each request is a separate bounded AI operation; the proposal remains unsaved until confirmation."
       }
     "AiWorkflowDraftProposal":
       {
@@ -9972,20 +10016,20 @@ components:
           "nodes": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 6,
+            "maxItems": 20,
             "items": {
               "$ref": "#/components/schemas/Node"
             }
           },
           "edges": {
             "type": "array",
-            "maxItems": 12,
+            "maxItems": 50,
             "items": {
               "$ref": "#/components/schemas/Edge"
             }
           }
         },
-        "description": "Editable proposal, no persisted workflow until confirmation. Keep draft_id stable across confirm retries; duplicate IDs never overwrite existing workflows. Static settings and data bindings are generated. Bindings support workflow input, upstream node outputs, JSON Pointers and scalar string templates. Node references are remapped to real IDs. Unknown outputs, incompatible types, prohibited targets, setting conflicts and missing upstream paths are rejected during generation and confirmation. Input values, nested pointer types and branch availability require runtime validation. Unknown credential/connection references generated by the model are removed. At most 16 KiB request body."
+        "description": "Editable proposal, no persisted workflow until confirmation. Keep draft_id stable across confirm retries; duplicate IDs never overwrite existing workflows. Static settings and data bindings are generated. Bindings support workflow input, upstream node outputs, JSON Pointers and scalar string templates. Node references are remapped to real IDs. Unknown outputs, incompatible types, prohibited targets, setting conflicts and missing upstream paths are rejected during generation and confirmation. Input values, nested pointer types and branch availability require runtime validation. Unknown credential/connection references generated by the model are removed. At most 256 KiB request body."
       }
     "AiWorkflowDraftPreview":
       {

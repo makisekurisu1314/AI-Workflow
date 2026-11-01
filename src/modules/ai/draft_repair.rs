@@ -33,7 +33,7 @@ pub(super) fn feedback(error: &DraftError) -> Option<Value> {
             code @ ("AI_INVALID_RESPONSE" | "AI_INVALID_JSON" | "AI_SCHEMA_MISMATCH"),
         ) => Some(json!({"code":code})),
         DraftError::Workflow(WorkflowRepositoryError::InvalidInput) => Some(
-            json!({"code":"INVALID_DRAFT_METADATA","message":"Use a nonempty name up to 100 characters, description up to 500 characters, 1 to 6 nodes and at most 12 edges."}),
+            json!({"code":"INVALID_DRAFT_METADATA","message":"Use a nonempty name up to 100 characters, description up to 500 characters, 1 to 20 nodes and at most 50 edges."}),
         ),
         DraftError::Workflow(WorkflowRepositoryError::InvalidGraph(message))
             if !message.contains("Credential") =>

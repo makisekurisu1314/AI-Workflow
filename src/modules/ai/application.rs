@@ -194,7 +194,7 @@ impl AiService {
                 if !valid { return Err("AI_VALIDATION_FAILED"); }
             }
             let output = serde_json::json!({"result":response.data.clone().unwrap_or_else(|| serde_json::json!(response.text)),"model":response.model,"usage":response.usage});
-            if serde_json::to_vec(&output).map_err(|_| "AI_INVALID_RESPONSE")?.len() > 8192 { return Err("AI_RESPONSE_TOO_LARGE"); }
+            if serde_json::to_vec(&output).map_err(|_| "AI_INVALID_RESPONSE")?.len() > 32768 { return Err("AI_RESPONSE_TOO_LARGE"); }
             Ok(response)
         }
         .await;

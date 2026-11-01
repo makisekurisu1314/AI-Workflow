@@ -31,6 +31,10 @@ pub fn router() -> Router<AppState> {
             "/api/workspaces/{workspace_id}/ai/workflow-drafts/confirm",
             post(confirm_draft),
         )
+        .route(
+            "/api/workspaces/{workspace_id}/ai/workflow-drafts/refine",
+            post(refine_draft),
+        )
         .route("/api/ai/providers", get(providers))
         .route(
             "/api/workspaces/{workspace_id}/ai/validate",
@@ -57,7 +61,7 @@ pub fn router() -> Router<AppState> {
             "/api/workspaces/{workspace_id}/ai/feedback/summary",
             get(feedback_summary),
         )
-        .layer(DefaultBodyLimit::max(16 * 1024))
+        .layer(DefaultBodyLimit::max(256 * 1024))
         .layer(axum::middleware::from_fn(
             crate::api::routes::no_store::no_store,
         ))
@@ -70,7 +74,10 @@ fn error(code: &'static str) -> ApiError {
         "AI_NOT_FOUND" => StatusCode::NOT_FOUND,
         "AI_CONFLICT" | "AI_CONNECTION_LIMIT" | "AI_ALREADY_REQUESTED" => StatusCode::CONFLICT,
         "AI_DAILY_LIMIT" | "AI_CONCURRENCY_LIMIT" => StatusCode::TOO_MANY_REQUESTS,
-        "AI_CAPABILITY_UNSUPPORTED" | "AI_DRAFT_NODE_UNAVAILABLE" | "AI_DRAFT_UNSUPPORTED" => {
+        "AI_CAPABILITY_UNSUPPORTED"
+        | "AI_DRAFT_NODE_UNAVAILABLE"
+        | "AI_DRAFT_UNSUPPORTED"
+        | "AI_DRAFT_CATALOG_TOO_LARGE" => {
             StatusCode::UNPROCESSABLE_ENTITY
         }
         "AI_AUTH_REJECTED"
@@ -147,6 +154,39 @@ async fn confirm_draft(
         ),
     )
         .into_response())
+}
+
+async fn refine_draft(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(w): Path<String>,
+    ApiJson(input): ApiJson<super::workflow_draft::RefineInput>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    if !s
+        .rate_limiter
+        .allow_with_limit(format!("ai_draft:{actor}"), 10)
+    {
+        return Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "AI_DRAFT_RATE_LIMITED",
+            "Too many draft generation requests",
+        ));
+    }
+    let preview = super::workflow_draft::refine(
+        service(&s)?,
+        &s.canvas_service(),
+        workspace(w)?,
+        actor,
+        input,
+    )
+    .await
+    .map_err(|err| match err {
+        super::workflow_draft::DraftError::RepairFailed(details) => repair_error(details),
+        super::workflow_draft::DraftError::Ai(code) => error(code),
+        super::workflow_draft::DraftError::Workflow(err) => err.into(),
+    })?;
+    Ok(success(preview).into_response())
 }
 fn service(s: &AppState) -> Result<&AiService, ApiError> {
     s.ai.as_deref().ok_or_else(|| error("AI_UNAVAILABLE"))

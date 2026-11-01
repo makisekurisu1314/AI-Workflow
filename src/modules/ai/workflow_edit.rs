@@ -27,9 +27,9 @@ use serde_json::{Map, Value, json};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EditInput {
-    #[serde(default)]
+    #[serde(default = "workflow_draft::default_max_repairs")]
     pub max_repairs: u8,
-    #[serde(default)]
+    #[serde(default = "workflow_draft::default_semantic_review")]
     pub semantic_review: bool,
     pub revision: i64,
     pub request_key: String,
@@ -129,7 +129,9 @@ pub async fn generate(
     input: EditInput,
 ) -> Result<EditPreview, DraftError> {
     let base = current(s, id, actor, input.revision).await?;
-    if base.nodes.len() > 6 || base.edges.len() > 12 {
+    if base.nodes.len() > workflow_draft::MAX_DRAFT_NODES
+        || base.edges.len() > workflow_draft::MAX_DRAFT_EDGES
+    {
         return Err(DraftError::Ai("AI_INVALID_INPUT"));
     }
     let auto_select = input.node_types.is_empty();

@@ -2102,6 +2102,105 @@
   gap: 13px;
 }
 
+.ai-workflow-canvas-preview {
+  max-width: 100%;
+  max-height: 340px;
+  overflow: auto;
+  border: 1px solid #e5ebf1;
+  border-radius: 10px;
+  background-color: #f8fafc;
+  background-image: radial-gradient(#d9e1ea 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+.ai-workflow-canvas-preview-inner {
+  position: relative;
+}
+
+.ai-workflow-canvas-preview svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.ai-workflow-canvas-preview path {
+  fill: none;
+  stroke: #75a9c4;
+  stroke-width: 2;
+}
+
+.ai-workflow-canvas-node {
+  position: absolute;
+  display: grid;
+  align-content: center;
+  gap: 5px;
+  width: 190px;
+  min-height: 96px;
+  padding: 12px 12px 12px 38px;
+  border: 1px solid #d8e2eb;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 5px 14px rgb(33 59 78 / 8%);
+}
+
+.ai-workflow-canvas-node > span {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  display: grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  border-radius: 50%;
+  color: #287eaa;
+  background: #eaf6fc;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.ai-workflow-canvas-node strong {
+  color: #354156;
+  font-size: 11px;
+}
+
+.ai-workflow-canvas-node small {
+  color: #8994a2;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.workflow-action-dialog .workspace-action-form .ai-workflow-refine-field {
+  display: grid;
+  gap: 7px;
+  padding: 11px 12px;
+  border: 1px solid #dcebf4;
+  border-radius: 9px;
+  background: #f7fbfe;
+  color: #405066;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.workflow-action-dialog .workspace-action-form .ai-workflow-refine-field textarea {
+  min-height: 66px;
+  padding: 9px 10px;
+  border: 1px solid #dfe7ee;
+  border-radius: 7px;
+  color: #344054;
+  background: #fff;
+  font: inherit;
+  font-weight: 400;
+  resize: vertical;
+}
+
+.workflow-action-dialog .workspace-action-form .ai-workflow-refine-field small {
+  color: #8290a0;
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+
 .ai-workflow-progress {
   display: grid;
   gap: 10px;
