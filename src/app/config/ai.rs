@@ -16,10 +16,16 @@ pub struct AiProviderConfig {
     pub allow_private: bool,
     #[serde(default = "token_parameter")]
     pub token_parameter: String,
+    #[serde(default = "supports_candidate_count", skip_serializing)]
+    pub supports_candidate_count: bool,
 }
 
 fn token_parameter() -> String {
     "max_tokens".into()
+}
+
+fn supports_candidate_count() -> bool {
+    true
 }
 
 #[derive(Clone)]

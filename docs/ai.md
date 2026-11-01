@@ -21,7 +21,7 @@ AI_MAX_CONCURRENT_PER_WORKSPACE=2
 
 `base_url` includes the API prefix, such as `/v1`. The adapter appends `/chat/completions`. Localhost refers to the backend machine/container, not the browser user's computer. Install and serve the model separately. Ollama and LM Studio support compatible endpoints, but each selected model still needs deployment-specific verification.
 
-Cloud providers use an HTTPS base URL, `requires_auth:true`, `allow_private:false`, and an explicit model allowlist. Set the platform's key in `AI_DEFAULT_API_KEY`; users' keys belong in existing encrypted Workspace `bearer_token` credentials. OAuth credentials are not accepted here. Some compatible providers require `token_parameter:"max_completion_tokens"` instead of `max_tokens`. The adapter uses system/user messages, one text choice and `stream:false`; models requiring different request formats need another adapter.
+Cloud providers use an HTTPS base URL, `requires_auth:true`, `allow_private:false`, and an explicit model allowlist. Set the platform's key in `AI_DEFAULT_API_KEY`; users' keys belong in existing encrypted Workspace `bearer_token` credentials. OAuth credentials are not accepted here. Some compatible providers require `token_parameter:"max_completion_tokens"` instead of `max_tokens`. The adapter uses system/user messages and `stream:false`; `supports_candidate_count` controls whether it sends `n:1` and defaults to true. Models requiring different request formats need another adapter.
 
 No configured providers (`AI_PROVIDERS_JSON=[]`) is valid. URLs and keys are not exposed by the provider listing. Redirects, environment proxies and private destinations are disabled unless the administrator explicitly enables private destinations for that provider. Public providers currently require IPv4 connectivity. Existing HTTP-node destination restrictions are unchanged.
 
@@ -126,6 +126,27 @@ Provider definitions accept `model_capabilities`, keyed by an allowed model ID. 
 ```
 
 Place the provider object inside the `AI_PROVIDERS_JSON` array. The current Groq model supports strict JSON Schema according to [Groq documentation](https://console.groq.com/docs/structured-outputs). A declaration does not imply that every model implements all provider features. The backend rejects an undeclared structured capability before reserving usage or sending a request; it never silently switches to prompt-only JSON.
+
+Google Gemini can use the OpenAI-compatible endpoint with the Gemini API key stored as a Workspace `bearer_token` credential. The adapter omits `n` when `supports_candidate_count` is false because Gemini 3 and 4 do not support the candidate-count parameter. Google documents structured output through the compatibility API, but that compatibility surface is beta; verify each model's JSON Schema behavior before declaring the capability.
+
+```json
+{
+  "id": "gemini",
+  "name": "Google Gemini",
+  "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+  "models": ["gemini-3.5-flash-lite", "gemini-3.8-flash"],
+  "model_capabilities": {
+    "gemini-3.5-flash-lite": {"structured_output": true},
+    "gemini-3.8-flash": {"structured_output": true}
+  },
+  "requires_auth": true,
+  "allow_private": false,
+  "token_parameter": "max_tokens",
+  "supports_candidate_count": false
+}
+```
+
+Gemini API keys can be created in [Google AI Studio](https://ai.google.dev/gemini-api/docs/get-started). Current pricing lists a free tier for Gemini 3.5 Flash-Lite; availability and quotas depend on the Google project. Google currently states that free-tier content may be used to improve its products, while paid-tier content is not. Inform Workspace users before they send workflow data through their own keys.
 
 ## Extract information node
 

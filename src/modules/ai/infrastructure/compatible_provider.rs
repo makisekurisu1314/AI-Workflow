@@ -59,7 +59,10 @@ impl AiProvider for CompatibleProvider {
             .timeout(std::time::Duration::from_secs(100))
             .build()
             .map_err(|_| "AI_PROVIDER_UNAVAILABLE")?;
-        let mut body = json!({"model":model,"stream":false,"n":1,"messages":[{"role":"system","content":request.instruction},{"role":"user","content":request.input}]});
+        let mut body = json!({"model":model,"stream":false,"messages":[{"role":"system","content":request.instruction},{"role":"user","content":request.input}]});
+        if provider.supports_candidate_count {
+            body["n"] = json!(1);
+        }
         if let Some(schema) = &request.schema {
             body["response_format"] = json!({"type":"json_schema","json_schema":{"name":"workflow_output","strict":true,"schema":schema}});
         }
