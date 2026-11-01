@@ -220,6 +220,46 @@
   color: var(--dark-muted);
 }
 
+.site-dark-mode .workflow-node-group .workflow-library-node:hover,
+.site-dark-mode .workflow-library-node:hover {
+  color: #d9e5f1;
+  background: #223146;
+}
+
+.site-dark-mode .workflow-library-entry:hover {
+  background: #263b51;
+}
+
+.site-dark-mode .workflow-library-details-toggle {
+  color: var(--dark-muted);
+  background: transparent;
+}
+
+.site-dark-mode .workflow-library-details-toggle:hover,
+.site-dark-mode .workflow-library-details-toggle.is-open {
+  color: #9bd7fa;
+  background: #263b51;
+}
+
+.site-dark-mode .workflow-library-details {
+  color: var(--dark-text);
+  background: var(--dark-surface);
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .workflow-library-details > p,
+.site-dark-mode .workflow-library-detail-row > span,
+.site-dark-mode .workflow-library-fields > span,
+.site-dark-mode .workflow-library-fields small,
+.site-dark-mode .workflow-library-version {
+  color: var(--dark-muted);
+}
+
+.site-dark-mode .workflow-library-detail-row > strong,
+.site-dark-mode .workflow-library-fields > div {
+  color: var(--dark-text);
+}
+
 .site-dark-mode .logo-color-picker {
   color: var(--dark-text);
   background: var(--dark-surface-raised);
@@ -293,16 +333,34 @@
   color: var(--dark-muted);
 }
 
-.site-dark-mode .workflow-action-dialog .workspace-action-form .ai-workflow-option-card,
-.site-dark-mode .workflow-action-dialog .workspace-action-form .ai-workflow-mode-options label,
-.site-dark-mode .workflow-action-dialog .workspace-action-form .ai-workflow-node-types,
-.site-dark-mode .workflow-action-dialog .workspace-action-form .ai-workflow-node-options label {
+.site-dark-mode
+  .workflow-action-dialog
+  .workspace-action-form
+  .ai-workflow-option-card,
+.site-dark-mode
+  .workflow-action-dialog
+  .workspace-action-form
+  .ai-workflow-mode-options
+  label,
+.site-dark-mode
+  .workflow-action-dialog
+  .workspace-action-form
+  .ai-workflow-node-types,
+.site-dark-mode
+  .workflow-action-dialog
+  .workspace-action-form
+  .ai-workflow-node-options
+  label {
   color: var(--dark-text);
   background: var(--dark-surface-raised);
   border-color: var(--dark-border);
 }
 
-.site-dark-mode .workflow-action-dialog .workspace-action-form .ai-workflow-mode-options label.is-selected {
+.site-dark-mode
+  .workflow-action-dialog
+  .workspace-action-form
+  .ai-workflow-mode-options
+  label.is-selected {
   background: #263f55;
   border-color: #4b82a5;
 }
