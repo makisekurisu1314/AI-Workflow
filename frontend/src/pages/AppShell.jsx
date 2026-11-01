@@ -8,6 +8,7 @@ import React, {
 import { api } from '../api'
 import { useAuth } from '../auth/AuthContext'
 import { CreateModal } from '../components/CreateModal'
+import { DialogShell } from '../components/DialogShell'
 import WorkflowAiBuilderDialog from '../components/WorkflowAiBuilderDialog'
 import { LogoColorPicker, logoColorPresets } from '../components/LogoColorPicker'
 import { Icon } from '../components/Icon'
@@ -176,6 +177,10 @@ export default function AppShell({ session }) {
   const [confirmRestoreVersion, setConfirmRestoreVersion] = useState(false)
   const [testingWorkflow, setTestingWorkflow] = useState(false)
   const [testRun, setTestRun] = useState(null)
+  const [workflowAnalyticsOpen, setWorkflowAnalyticsOpen] = useState(false)
+  const [workflowAnalytics, setWorkflowAnalytics] = useState(null)
+  const [workflowAnalyticsLoading, setWorkflowAnalyticsLoading] = useState(false)
+  const [workflowAnalyticsError, setWorkflowAnalyticsError] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [workspaceForm, setWorkspaceForm] = useState({
@@ -1038,6 +1043,37 @@ export default function AppShell({ session }) {
       setTestingWorkflow(false)
     }
   }
+
+  useEffect(() => {
+    const workflowId = routeWorkflowId || selectedWorkflow?.id
+    if (!workflowAnalyticsOpen || !workflowId) return undefined
+    let active = true
+    setWorkflowAnalyticsLoading(true)
+    setWorkflowAnalyticsError('')
+    const to = new Date()
+    const from = new Date(to.getTime() - 30 * 24 * 60 * 60 * 1000)
+    const query = new URLSearchParams({
+      mode: 'published',
+      from: from.toISOString(),
+      to: to.toISOString(),
+    })
+    Promise.all([
+      api(`/api/analytics/workflows/${encodeURIComponent(workflowId)}/statistics?${query}`),
+      api(`/api/analytics/workflows/${encodeURIComponent(workflowId)}/nodes?${query}`),
+    ])
+      .then(([statistics, nodes]) => {
+        if (active) setWorkflowAnalytics({ statistics, nodes: nodes?.nodes || [] })
+      })
+      .catch((error) => {
+        if (active) setWorkflowAnalyticsError(error.message)
+      })
+      .finally(() => {
+        if (active) setWorkflowAnalyticsLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [workflowAnalyticsOpen, routeWorkflowId, selectedWorkflow?.id])
 
   function updateWorkflowOrganization(update) {
     setWorkflowOrganization((current) => {
@@ -2335,6 +2371,19 @@ export default function AppShell({ session }) {
                   <div className="editor-actions">
                     <button
                       className="button button-outline"
+                      type="button"
+                      disabled={!Number((canvas?.workflow || selectedWorkflow)?.published_version)}
+                      title={
+                        Number((canvas?.workflow || selectedWorkflow)?.published_version)
+                          ? 'View performance for published runs.'
+                          : 'Publish this workflow to enable analytics.'
+                      }
+                      onClick={() => setWorkflowAnalyticsOpen(true)}
+                    >
+                      Analytics
+                    </button>
+                    <button
+                      className="button button-outline"
                       onClick={runWorkflowTest}
                       disabled={testingWorkflow || !canExecuteWorkflow}
                       title={
@@ -2656,6 +2705,43 @@ export default function AppShell({ session }) {
             </div>
           </section>
         </div>
+      )}
+      {workflowAnalyticsOpen && (
+        <DialogShell
+          title={`${canvas?.workflow?.name || selectedWorkflow?.name || 'Workflow'} analytics`}
+          onClose={() => setWorkflowAnalyticsOpen(false)}
+          dialogClassName="workspace-action-dialog workflow-analytics-dialog"
+        >
+          <div className="workflow-analytics-content">
+            <p className="muted">Published runs · Last 30 days</p>
+            {workflowAnalyticsLoading && <p className="muted">Loading analytics…</p>}
+            {workflowAnalyticsError && (
+              <div className="form-alert" role="alert">{workflowAnalyticsError}</div>
+            )}
+            {workflowAnalytics?.statistics && (
+              <div className="workflow-analytics-stats">
+                <div><small>Executions</small><strong>{workflowAnalytics.statistics.counts?.total_executions ?? 0}</strong></div>
+                <div><small>Completed</small><strong>{workflowAnalytics.statistics.counts?.completed_executions ?? 0}</strong></div>
+                <div><small>Failed</small><strong>{workflowAnalytics.statistics.counts?.failed_executions ?? 0}</strong></div>
+                <div><small>Success rate</small><strong>{workflowAnalytics.statistics.success_rate == null ? '—' : `${Math.round(workflowAnalytics.statistics.success_rate * 100)}%`}</strong></div>
+              </div>
+            )}
+            <section className="workflow-analytics-node-list">
+              <h3>Node performance</h3>
+              {workflowAnalytics?.nodes?.length ? workflowAnalytics.nodes.map((node) => (
+                <div className="workflow-analytics-node" key={`${node.version ?? 'draft'}:${node.node_id}`}>
+                  <div>
+                    <strong>{node.node_name || node.node_type || 'Node'}</strong>
+                    <small>{node.total_runs} runs · {node.failed_runs} failed · Avg {node.average_duration_ms == null ? '—' : `${Math.round(node.average_duration_ms)} ms`}</small>
+                  </div>
+                  <span>{node.failure_rate == null ? '—' : `${Math.round(node.failure_rate * 100)}%`}</span>
+                </div>
+              )) : !workflowAnalyticsLoading && (
+                <p className="muted">No node execution data for this period.</p>
+              )}
+            </section>
+          </div>
+        </DialogShell>
       )}
       {confirmRestoreVersion && (
         <div

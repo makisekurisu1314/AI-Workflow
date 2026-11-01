@@ -266,7 +266,7 @@ export function WorkflowNodeInspector({
   return (
     <aside className="workflow-float-panel workflow-node-inspector">
       <div className="workflow-inspector-heading">
-        <span className="workflow-inspector-icon">
+        <span className={`workflow-inspector-icon category-${definition?.category || 'other'}`}>
           <Icon name="spark" size={17} />
         </span>
         <div>

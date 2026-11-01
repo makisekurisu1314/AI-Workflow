@@ -63,36 +63,89 @@ function edgeIdentity(edge) {
   ].join('|')
 }
 
-function edgePathBetween(sourcePoint, targetPoint, obstacles) {
-  const candidates = [0, -72, 72, -132, 132, -210, 210]
+function edgePathBetween(sourcePoint, targetPoint, obstacles, sourceSide, targetSide) {
+  const candidates = [0, -8, 8, -16, 16, -28, 28]
+  const distance = Math.hypot(
+    targetPoint.x - sourcePoint.x,
+    targetPoint.y - sourcePoint.y,
+  )
+  const handle = Math.max(5, Math.min(24, distance * 0.35))
+  const directions = {
+    top: { x: 0, y: -1 },
+    right: { x: 1, y: 0 },
+    bottom: { x: 0, y: 1 },
+    left: { x: -1, y: 0 },
+  }
+  const sourceDirection = directions[sourceSide]
+  const targetDirection = directions[targetSide]
   const paths = candidates.map((offset) => {
-    const controlY = (sourcePoint.y + targetPoint.y) / 2 + offset
-    const path = `M ${sourcePoint.x} ${sourcePoint.y} C ${sourcePoint.x} ${controlY}, ${targetPoint.x} ${controlY}, ${targetPoint.x} ${targetPoint.y}`
+    const control1 = {
+      x: sourcePoint.x + sourceDirection.x * handle + (sourceDirection.y ? offset : 0),
+      y: sourcePoint.y + sourceDirection.y * handle + (sourceDirection.x ? offset : 0),
+    }
+    const control2 = {
+      x: targetPoint.x + targetDirection.x * handle,
+      y: targetPoint.y + targetDirection.y * handle,
+    }
+    const path = `M ${sourcePoint.x} ${sourcePoint.y} C ${control1.x} ${control1.y}, ${control2.x} ${control2.y}, ${targetPoint.x} ${targetPoint.y}`
     let blocked = false
     for (let step = 1; step < 24 && !blocked; step += 1) {
       const t = step / 24
       const inverse = 1 - t
       const x =
         inverse ** 3 * sourcePoint.x +
-        3 * inverse ** 2 * t * sourcePoint.x +
-        3 * inverse * t ** 2 * targetPoint.x +
+        3 * inverse ** 2 * t * control1.x +
+        3 * inverse * t ** 2 * control2.x +
         t ** 3 * targetPoint.x
       const y =
         inverse ** 3 * sourcePoint.y +
-        3 * inverse ** 2 * t * controlY +
-        3 * inverse * t ** 2 * controlY +
+        3 * inverse ** 2 * t * control1.y +
+        3 * inverse * t ** 2 * control2.y +
         t ** 3 * targetPoint.y
       blocked = obstacles.some(
-        (box) =>
-          x > box.left &&
-          x < box.right &&
-          y > box.top &&
-          y < box.bottom,
+        (box) => x > box.left && x < box.right && y > box.top && y < box.bottom,
       )
     }
     return { path, blocked }
   })
   return paths.find((candidate) => !candidate.blocked)?.path || paths[3].path
+}
+
+function edgeDirectionSide(source, target) {
+  const sourcePosition = nodeCanvasPosition(source)
+  const targetPosition = nodeCanvasPosition(target)
+  const dx = targetPosition.x - sourcePosition.x
+  const dy = targetPosition.y - sourcePosition.y
+  if (Math.abs(dx) > Math.abs(dy)) return dx >= 0 ? 'right' : 'left'
+  return dy >= 0 ? 'bottom' : 'top'
+}
+
+function nodeOutputSide(node, nodes, edges) {
+  const counts = { top: 0, right: 0, bottom: 0, left: 0 }
+  edges
+    .filter((edge) => edge.source_node_id === node.id)
+    .forEach((edge) => {
+      const target = nodes.find((item) => item.id === edge.target_node_id)
+      if (target) counts[edgeDirectionSide(node, target)] += 1
+    })
+  const [side, count] = Object.entries(counts).sort(
+    (left, right) => right[1] - left[1],
+  )[0]
+  return count ? side : 'bottom'
+}
+
+function nodeInputSide(node, nodes, edges) {
+  const counts = { top: 0, right: 0, bottom: 0, left: 0 }
+  edges
+    .filter((edge) => edge.target_node_id === node.id)
+    .forEach((edge) => {
+      const source = nodes.find((item) => item.id === edge.source_node_id)
+      if (source) counts[edgeDirectionSide(node, source)] += 1
+    })
+  const [side, count] = Object.entries(counts).sort(
+    (left, right) => right[1] - left[1],
+  )[0]
+  return count ? side : 'left'
 }
 
 function sameNodeContent(left, right) {
@@ -560,8 +613,13 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
 
       const createdNodeIds = new Set(remappedNodeIds.values())
       for (const node of desiredCanvas.nodes) {
-        const original = originalCanvas.nodes.find((item) => item.id === node.id)
-        if (!createdNodeIds.has(node.id) && (!original || sameNodeContent(original, node)))
+        const original = originalCanvas.nodes.find(
+          (item) => item.id === node.id,
+        )
+        if (
+          !createdNodeIds.has(node.id) &&
+          (!original || sameNodeContent(original, node))
+        )
           continue
         const setting = { ...(node.setting || {}) }
         for (const field of Object.keys(node.bindings || {})) {
@@ -898,9 +956,11 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
               `${node.node_type}:${node.node_type_version}`,
             )
             const position = nodeCanvasPosition(node)
+            const outputSide = nodeOutputSide(node, nodes, edges)
+            const inputSide = nodeInputSide(node, nodes, edges)
             return (
               <article
-                className={`workflow-canvas-node category-${definition?.category || 'other'} ${selectedNodeId === node.id ? 'is-selected' : ''}`}
+                className={`workflow-canvas-node category-${definition?.category || 'other'} has-output-${outputSide} has-input-${inputSide} ${selectedNodeId === node.id ? 'is-selected' : ''}`}
                 key={node.id}
                 style={{
                   left: `${position.x}px`,
@@ -919,7 +979,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
                 }}
               >
                 <button
-                  className="workflow-node-input-port"
+                  className={`workflow-node-input-port has-input-${inputSide}`}
                   type="button"
                   aria-label={`Connect to ${node.name}`}
                   title={
@@ -1028,27 +1088,72 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
               `${source.node_type}:${source.node_type_version}`,
             )
             const sourcePorts = sourceDefinition?.outputs || []
-            const sourceX = sourcePosition.x + cardWidth / 2
+            const sourcePortIndex = Math.max(
+              0,
+              sourcePorts.findIndex((port) => port.id === edge.source_port),
+            )
+            const sourcePortCount = Math.max(sourcePorts.length, 1)
+            const sourceSide = nodeOutputSide(source, nodes, edges)
+            const sourceX =
+              sourceSide === 'right'
+                ? sourcePosition.x + cardWidth + 10.5
+                : sourceSide === 'left'
+                  ? sourcePosition.x - 10.5
+                  : sourcePosition.x +
+                    (cardWidth * (sourcePortIndex + 0.5)) / sourcePortCount
+            const sourceY =
+              sourceSide === 'top'
+                ? sourcePosition.y - 20
+                : sourceSide === 'bottom'
+                  ? sourcePosition.y + 132
+                  : sourcePosition.y +
+                    66 +
+                    (sourcePortIndex - (sourcePortCount - 1) / 2) * 23
             const sourcePoint = {
               x: ((sourceX * zoom + pan.x) / bounds.width) * 100,
-              y: (((sourcePosition.y + 132) * zoom + pan.y) / bounds.height) * 100,
+              y: ((sourceY * zoom + pan.y) / bounds.height) * 100,
             }
+            const targetSide = nodeInputSide(target, nodes, edges)
+            const targetX =
+              targetSide === 'right'
+                ? targetPosition.x + cardWidth + 15
+                : targetSide === 'left'
+                  ? targetPosition.x - 15
+                  : targetPosition.x + cardWidth / 2
+            const targetY =
+              targetSide === 'top'
+                ? targetPosition.y - 15
+                : targetSide === 'bottom'
+                  ? targetPosition.y + 147
+                  : targetPosition.y + 58
             const targetPoint = {
-              x: ((targetPosition.x * zoom + pan.x) / bounds.width) * 100,
-              y: (((targetPosition.y + 58) * zoom + pan.y) / bounds.height) * 100,
+              x: ((targetX * zoom + pan.x) / bounds.width) * 100,
+              y: ((targetY * zoom + pan.y) / bounds.height) * 100,
             }
             const obstacles = nodes
               .filter((node) => node.id !== source.id && node.id !== target.id)
               .map((node) => {
                 const position = nodeCanvasPosition(node)
                 return {
-                  left: ((position.x - 12) * zoom + pan.x) / bounds.width * 100,
-                  right: ((position.x + cardWidth + 12) * zoom + pan.x) / bounds.width * 100,
-                  top: ((position.y - 12) * zoom + pan.y) / bounds.height * 100,
-                  bottom: ((position.y + 144) * zoom + pan.y) / bounds.height * 100,
+                  left:
+                    (((position.x - 12) * zoom + pan.x) / bounds.width) * 100,
+                  right:
+                    (((position.x + cardWidth + 12) * zoom + pan.x) /
+                      bounds.width) *
+                    100,
+                  top:
+                    (((position.y - 12) * zoom + pan.y) / bounds.height) * 100,
+                  bottom:
+                    (((position.y + 144) * zoom + pan.y) / bounds.height) * 100,
                 }
               })
-            const path = edgePathBetween(sourcePoint, targetPoint, obstacles)
+            const path = edgePathBetween(
+              sourcePoint,
+              targetPoint,
+              obstacles,
+              sourceSide,
+              targetSide,
+            )
             const sourceName =
               source.name || sourceDefinition?.name || source.node_type
             const targetName = target.name || target.node_type

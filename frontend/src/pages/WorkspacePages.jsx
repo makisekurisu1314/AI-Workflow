@@ -124,7 +124,7 @@ export function WorkspaceDashboard({
   const [analyticsWorkflow, setAnalyticsWorkflow] = useState('')
   const [analyticsVersion, setAnalyticsVersion] = useState('')
   const [analyticsTrend, setAnalyticsTrend] = useState(trend)
-  const [analyticsCounts, setAnalyticsCounts] = useState(counts)
+  const [analyticsCounts, setAnalyticsCounts] = useState({ total: 0, completed: 0, failed: 0 })
   const [analyticsError, setAnalyticsError] = useState('')
   const [analyticsLoading, setAnalyticsLoading] = useState(false)
   const selectedAnalyticsWorkflow = workflows.find((item) => item.id === analyticsWorkflow)
@@ -134,6 +134,7 @@ export function WorkspaceDashboard({
     let active = true
     setAnalyticsLoading(true)
     setAnalyticsError('')
+    setAnalyticsCounts({ total: 0, completed: 0, failed: 0 })
     const query = new URLSearchParams({ workspace_id: workspace.id, period: analyticsPeriod, mode: analyticsMode })
     if (analyticsWorkflow) query.set('workflow_id', analyticsWorkflow)
     if (analyticsWorkflow && analyticsVersion) query.set('version', analyticsVersion)
@@ -382,7 +383,7 @@ export function WorkspaceDashboard({
               <div><small>Executions</small><strong>{analyticsCounts.total}</strong></div>
               <div><small>Completed</small><strong>{analyticsCounts.completed}</strong></div>
               <div><small>Failed</small><strong>{analyticsCounts.failed}</strong></div>
-              <div><small>Success rate</small><strong>{counts.total ? `${Math.round((counts.completed / counts.total) * 100)}%` : '—'}</strong></div>
+              <div><small>Success rate</small><strong>{analyticsCounts.completed + analyticsCounts.failed ? `${Math.round((analyticsCounts.completed / (analyticsCounts.completed + analyticsCounts.failed)) * 100)}%` : '—'}</strong></div>
             </div>
             <section className="workspace-analytics-chart">
               <h3>Execution trend</h3>
