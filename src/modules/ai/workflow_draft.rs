@@ -725,8 +725,8 @@ async fn assemble(
                 .and_then(|workflow| workflow.nodes.iter().find(|old| old.id == ids[&node.key]))
                 .map(|old| old.position.clone())
                 .unwrap_or(Position {
-                    x: index as f64 * 280.0,
-                    y: 0.0,
+                    x: 500000.0 + index as f64 * 0.28,
+                    y: 500000.0,
                 }),
             setting,
             bindings: super::draft_bindings::decode(&node.bindings_json, &ids)
