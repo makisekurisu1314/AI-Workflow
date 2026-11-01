@@ -327,6 +327,17 @@ export default function WorkflowAiBuilderDialog({ workspaceId, onClose, onCreate
         )}
 
         {error && <div className="form-alert" role="alert">{error}</div>}
+        {busy && !preview && (
+          <div className="ai-workflow-progress" role="status" aria-live="polite">
+            <div>
+              <strong>Generating workflow draft</strong>
+              <small>Checking the proposed nodes and connections…</small>
+            </div>
+            <div className="ai-workflow-progress-track" aria-hidden="true">
+              <span />
+            </div>
+          </div>
+        )}
 
         <div className="modal-actions">
           <button type="button" className="button button-subtle" onClick={onClose} disabled={busy}>Cancel</button>

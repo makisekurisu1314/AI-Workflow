@@ -2102,6 +2102,50 @@
   gap: 13px;
 }
 
+.ai-workflow-progress {
+  display: grid;
+  gap: 10px;
+  padding: 12px 13px;
+  border: 1px solid #dcebf4;
+  border-radius: 9px;
+  background: #f7fbfe;
+}
+
+.ai-workflow-progress > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ai-workflow-progress strong { color: #385166; font-size: 11px; }
+.ai-workflow-progress small { color: #8290a0; font-size: 10px; }
+
+.ai-workflow-progress-track {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #dcebf4;
+}
+
+.ai-workflow-progress-track span {
+  display: block;
+  width: 38%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #43a7d5, #7c5ce7);
+  animation: ai-workflow-progress-slide 1.25s ease-in-out infinite;
+}
+
+@keyframes ai-workflow-progress-slide {
+  from { transform: translateX(-110%); }
+  to { transform: translateX(280%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-workflow-progress-track span { animation-duration: 3s; }
+}
+
 .ai-workflow-review-header {
   display: flex;
   align-items: center;
