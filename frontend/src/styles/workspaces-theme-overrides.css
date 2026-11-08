@@ -406,3 +406,27 @@
   background: #203d35;
   border-color: #3e755f;
 }
+
+.site-dark-mode .ai-workflow-canvas-preview {
+  border-color: var(--dark-border);
+  background-color: #182532;
+  background-image: radial-gradient(#354657 1px, transparent 1px);
+}
+
+.site-dark-mode .ai-workflow-canvas-preview path {
+  stroke: #72899c;
+}
+
+.site-dark-mode .ai-workflow-canvas-node {
+  border-color: #40566a;
+  background: #243646;
+  box-shadow: 0 3px 10px #0003;
+}
+
+.site-dark-mode .ai-workflow-canvas-node strong {
+  color: var(--dark-text);
+}
+
+.site-dark-mode .ai-workflow-canvas-node small {
+  color: #a2b1c0;
+}

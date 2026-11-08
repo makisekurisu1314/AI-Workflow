@@ -1,6 +1,6 @@
 # Workspace 凭据管理
 
-手动凭据支持 bearer_token 和 api_key。GitHub OAuth 连接复用 bearer_token 类型，由 oauth metadata 区分，令牌组合加密保存。HTTP 执行器已接入授权、解密、header 注入与域名白名单，见[执行接口](executions.md)和[OAuth 连接](oauth-connections.md)。OAuth 完成授权及刷新会访问 GitHub。
+手动凭据支持 bearer_token 和 api_key。GitHub、Google 和 Microsoft OAuth 连接复用 bearer_token 类型，由 oauth metadata 区分，令牌组合加密保存。HTTP 执行器已接入授权、解密、header 注入与域名白名单，见[执行接口](executions.md)和[OAuth 连接](oauth-connections.md)。OAuth 完成授权及刷新会访问对应供应商。
 
 | 方法 | 路径 | 权限 |
 | --- | --- | --- |
@@ -63,13 +63,13 @@ OAuth 凭据的 PUT 只允许更新名称，不能通过 secret 替换令牌；�
 | 参数 | 值/行为 |
 | --- | --- |
 | kind | bearer_token 或 api_key |
-| provider | github（GitHub OAuth）或 manual（手动凭据） |
+| provider | github、google、microsoft（对应 OAuth）或 manual（手动凭据） |
 | state | connected、refreshing、reauth_required、disconnected，仅匹配 OAuth |
 | search | 名称包含搜索，忽略大小写，按普通文本匹配，不执行用户正则 |
 
 条件按 AND 组合，在数据库分页前应用。search 去除首尾空白后须为 1–100 字符，不允许控制字符。非法枚举、空搜索，以及 provider=manual 与 state 同时使用返回 400。省略筛选参数保留原列表行为。after 使用上一页最后一个 ID，翻页时保持相同筛选条件；响应仍为 metadata 数组，不返回令牌。
 
-state 反映本地记录，connected 不代表已实时验证 GitHub 端权限或令牌有效性。状态会随刷新、执行和重新授权变化；列表不是快照分页。
+state 反映本地记录，connected 不代表已实时验证供应商端权限或令牌有效性。状态会随刷新、执行和重新授权变化；列表不是快照分页。
 
 ```powershell
 Invoke-RestMethod "$base/api/workspaces/$workspaceId/credentials?provider=github&state=reauth_required&limit=50" -Headers $headers

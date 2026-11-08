@@ -810,10 +810,10 @@ paths:
           enum: [bearer_token, api_key]
       - name: provider
         in: query
-        description: manual selects non-OAuth credentials; github selects GitHub OAuth connections.
+        description: manual selects non-OAuth credentials; github, google, or microsoft selects that OAuth provider.
         schema:
           type: string
-          enum: [manual, github]
+          enum: [manual, github, google, microsoft]
       - name: state
         in: query
         description: OAuth state only. Combining with provider=manual returns 400.
@@ -7016,16 +7016,16 @@ paths:
         }
       }
     }
-  /api/oauth/github/callback:
+  /api/oauth/{provider}/callback:
     {
       "get": {
         "tags": [
           "Credentials"
         ],
-        "operationId": "githubOAuthCallback",
-        "summary": "Receive GitHub authorization callback",
+        "operationId": "oauthProviderCallback",
+        "summary": "Receive OAuth provider authorization callback",
         "x-implementation-status": "implemented",
-        "description": "Public GitHub redirect endpoint authenticated by single-use state and PKCE session. Exactly one of code or error is required. Returns JSON only. The original authenticated app user must subsequently complete the authorization.",
+        "description": "Public provider redirect endpoint authenticated by single-use state and PKCE session. Exactly one of code or error is required. Returns JSON only. The original authenticated app user must subsequently complete the authorization.",
         "responses": {
           "200": {
             "description": "Success",
@@ -7121,6 +7121,15 @@ paths:
         "security": [],
         "parameters": [
           {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": ["github", "google", "microsoft"]
+            }
+          },
+          {
             "name": "state",
             "in": "query",
             "required": true,
@@ -7147,14 +7156,14 @@ paths:
         ]
       }
     }
-  /api/workspaces/{workspace_id}/oauth/github/authorizations:
+  /api/workspaces/{workspace_id}/oauth/{provider}/authorizations:
     {
       "post": {
         "tags": [
           "Credentials"
         ],
-        "operationId": "beginGitHubOAuth",
-        "summary": "Begin GitHub connection or same-account reconnection",
+        "operationId": "beginOAuthProviderAuthorization",
+        "summary": "Begin OAuth connection or same-account reconnection",
         "x-implementation-status": "implemented",
         "description": "See docs/oauth-connections.md. Workspace management requires credentials.manage. Authorization sessions belong to the initiating user and expire after 10 minutes. Responses never include provider tokens.",
         "responses": {
@@ -7250,6 +7259,15 @@ paths:
           }
         },
         "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": ["github", "google", "microsoft"]
+            }
+          },
           {
             "name": "workspace_id",
             "in": "path",
@@ -11508,7 +11526,9 @@ components:
           "provider": {
             "type": "string",
             "enum": [
-              "github"
+              "github",
+              "google",
+              "microsoft"
             ]
           },
           "state": {
@@ -11582,7 +11602,9 @@ components:
                 "id": {
                   "type": "string",
                   "enum": [
-                    "github"
+                    "github",
+                    "google",
+                    "microsoft"
                   ]
                 },
                 "enabled": {

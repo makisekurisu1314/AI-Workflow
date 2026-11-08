@@ -1,0 +1,31 @@
+{
+  "node_type": "trello_add_checklist_item",
+  "version": 1,
+  "definition": {
+    "name": "Trello: Add Checklist Item",
+    "description": "Add a step to a Trello checklist, such as checking the delivery address.",
+    "category": "project_management",
+    "placement": "anywhere",
+    "fields": [
+      { "key": "connection", "label": "Trello connection", "description": "Choose a connection with permission to update checklists on the board.", "kind": "string", "required": true, "nullable": false, "min_length": 26, "max_length": 26, "choices": [] },
+      { "key": "checklist_id", "label": "Checklist ID", "description": "Use the checklist ID from Trello: Create Checklist.", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 64, "choices": [] },
+      { "key": "name", "label": "Checklist step", "description": "Example: Confirm the delivery address.", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 200, "choices": [] }
+    ],
+    "inputs": [{ "id": "in", "label": "Start" }],
+    "outputs": [{ "id": "out", "label": "Checklist item added", "max_connections": null }],
+    "execution": {
+      "kind": "http", "method": "POST", "url": "https://api.trello.com",
+      "path": [{ "source": "literal", "value": "1" }, { "source": "literal", "value": "checklists" }, { "source": "setting", "field": "checklist_id" }, { "source": "literal", "value": "checkItems" }],
+      "query": { "name": { "source": "setting", "field": "name" }, "pos": { "source": "literal", "value": "bottom" } },
+      "headers": { "accept": { "source": "literal", "value": "application/json" } }, "body": null,
+      "credential_injection": { "mode": "bearer" },
+      "response": { "item_id": { "source": "json", "pointer": "/id" }, "item_name": { "source": "json", "pointer": "/name" } },
+      "success_statuses": [200], "max_response_bytes": 65536, "credential_field": "connection", "timeout_seconds": 30, "max_retries": 0
+    },
+    "data_outputs": [
+      { "key": "item_id", "label": "Checklist item ID", "description": "The ID Trello assigned to the checklist step.", "kind": "string", "nullable": false },
+      { "key": "item_name", "label": "Checklist step", "description": "The checklist step saved on the card.", "kind": "string", "nullable": false }
+    ],
+    "duration_hint": { "min_ms": 300, "default_ms": 1500, "max_ms": 8000 }
+  }
+}

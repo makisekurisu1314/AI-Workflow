@@ -8,6 +8,7 @@ pub struct AppConfig {
     pub ai: ai::AiConfig,
     pub retention: retention::RetentionConfig,
     pub github_oauth: Option<oauth::GitHubOAuthConfig>,
+    pub oauth_providers: Vec<oauth::OAuth2ProviderConfig>,
     pub trigger: TriggerConfig,
     pub prediction: PredictionConfig,
     pub notification: NotificationConfig,
@@ -254,6 +255,27 @@ impl AppConfig {
 
         Self {
             github_oauth: oauth::GitHubOAuthConfig::from_env(),
+            oauth_providers: [
+                oauth::OAuth2ProviderConfig::from_env(
+                    "google",
+                    "/api/oauth/google/callback",
+                    "https://accounts.google.com/o/oauth2/v2/auth",
+                    "https://oauth2.googleapis.com/token",
+                    "https://openidconnect.googleapis.com/v1/userinfo",
+                    "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/spreadsheets",
+                ),
+                oauth::OAuth2ProviderConfig::from_env(
+                    "microsoft",
+                    "/api/oauth/microsoft/callback",
+                    "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+                    "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+                    "https://graph.microsoft.com/v1.0/me",
+                    "offline_access User.Read Mail.Send Calendars.ReadWrite",
+                ),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
             trigger: TriggerConfig {
                 delivery_retention_days: number("TRIGGER_DELIVERY_RETENTION_DAYS", 30, 1, 365),
                 webhook_max_body_bytes: number(

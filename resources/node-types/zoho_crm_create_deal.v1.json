@@ -1,0 +1,37 @@
+{
+  "node_type": "zoho_crm_create_deal",
+  "version": 1,
+  "definition": {
+    "name": "Zoho CRM: Create Deal",
+    "description": "Add a sales opportunity to Zoho CRM, such as a quote requested by a customer.",
+    "category": "crm",
+    "placement": "anywhere",
+    "fields": [
+      { "key": "connection", "label": "Zoho CRM connection", "description": "Choose a connection with permission to create deals.", "kind": "string", "required": true, "nullable": false, "min_length": 26, "max_length": 26, "choices": [] },
+      { "key": "deal_name", "label": "Deal name", "description": "Example: Acme Bakery - annual supply.", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 255, "choices": [] },
+      { "key": "stage", "label": "Sales stage", "description": "Enter a stage configured in your Zoho CRM pipeline, such as Qualification.", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 100, "choices": [] },
+      { "key": "pipeline_name", "label": "Pipeline name", "description": "Enter the pipeline name configured in Zoho CRM, such as Standard (Standard).", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 100, "choices": [] }
+    ],
+    "inputs": [{ "id": "in", "label": "Start" }],
+    "outputs": [{ "id": "out", "label": "Deal created", "max_connections": null }],
+    "execution": {
+      "kind": "http", "method": "POST", "url": "https://www.zohoapis.com",
+      "path": [{ "source": "literal", "value": "crm" }, { "source": "literal", "value": "v8" }, { "source": "literal", "value": "Deals" }],
+      "query": {},
+      "headers": { "accept": { "source": "literal", "value": "application/json" } },
+      "body": { "source": "object", "fields": { "data": { "source": "array", "items": [{ "source": "object", "fields": {
+        "Deal_Name": { "source": "setting", "field": "deal_name" },
+        "Stage": { "source": "setting", "field": "stage" },
+        "Pipeline": { "source": "setting", "field": "pipeline_name" }
+      } }] } } },
+      "credential_injection": { "mode": "api_key", "header": "authorization", "prefix": "Zoho-oauthtoken " },
+      "response": { "deal_id": { "source": "json", "pointer": "/data/0/details/id" }, "result": { "source": "json", "pointer": "/data/0/message" } },
+      "success_statuses": [201], "max_response_bytes": 131072, "credential_field": "connection", "timeout_seconds": 30, "max_retries": 0
+    },
+    "data_outputs": [
+      { "key": "deal_id", "label": "Deal ID", "description": "The ID Zoho CRM assigned to the deal.", "kind": "string", "nullable": false },
+      { "key": "result", "label": "Result", "description": "The status message returned by Zoho CRM.", "kind": "string", "nullable": false }
+    ],
+    "duration_hint": { "min_ms": 300, "default_ms": 1800, "max_ms": 10000 }
+  }
+}

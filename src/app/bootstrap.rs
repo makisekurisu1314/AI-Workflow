@@ -125,20 +125,34 @@ pub async fn run() -> std::io::Result<()> {
         .ensure_indexes()
         .await
         .map_err(std::io::Error::other)?;
-    let oauth_provider = config
-        .github_oauth
-        .clone()
-        .map(crate::modules::credential::infrastructure::github_oauth::GitHubOAuth::new)
-        .transpose()
-        .map_err(std::io::Error::other)?
-        .map(|provider| {
+    let mut oauth_providers = std::collections::HashMap::new();
+    if let Some(config) = config.github_oauth.clone() {
+        let provider =
+            crate::modules::credential::infrastructure::github_oauth::GitHubOAuth::new(config)
+                .map_err(std::io::Error::other)?;
+        oauth_providers.insert(
+            "github".to_owned(),
             Arc::new(provider)
-                as Arc<dyn crate::modules::credential::application::oauth_provider::OAuthProvider>
-        });
+                as Arc<dyn crate::modules::credential::application::oauth_provider::OAuthProvider>,
+        );
+    }
+    for config in config.oauth_providers.clone() {
+        let id = config.provider.clone();
+        let provider =
+            crate::modules::credential::infrastructure::oauth2_provider::OAuth2Provider::new(
+                config,
+            )
+            .map_err(std::io::Error::other)?;
+        oauth_providers.insert(
+            id,
+            Arc::new(provider)
+                as Arc<dyn crate::modules::credential::application::oauth_provider::OAuthProvider>,
+        );
+    }
     let oauth = Some(Arc::new(
         crate::modules::credential::application::oauth_service::OAuthService::new(
             Arc::new(oauth_store),
-            oauth_provider,
+            oauth_providers,
             credential_cipher.clone(),
         ),
     ));

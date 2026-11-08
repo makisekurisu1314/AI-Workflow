@@ -25,6 +25,8 @@ use serde_with::serde_as;
 #[serde_as]
 #[derive(serde::Serialize, serde::Deserialize)]
 struct AuthorizationDocument {
+    #[serde(default = "default_provider")]
+    provider: String,
     id: OAuthAuthorizationId,
     workspace_id: WorkspaceId,
     actor: UserId,
@@ -38,9 +40,13 @@ struct AuthorizationDocument {
     #[serde_as(as = "mongodb::bson::serde_helpers::datetime::FromChrono04DateTime")]
     expires_at: chrono::DateTime<chrono::Utc>,
 }
+fn default_provider() -> String {
+    "github".to_owned()
+}
 impl From<AuthorizationSession> for AuthorizationDocument {
     fn from(value: AuthorizationSession) -> Self {
         Self {
+            provider: value.provider,
             id: value.id,
             workspace_id: value.workspace_id,
             actor: value.actor,
@@ -58,6 +64,7 @@ impl From<AuthorizationSession> for AuthorizationDocument {
 impl From<AuthorizationDocument> for AuthorizationSession {
     fn from(value: AuthorizationDocument) -> Self {
         Self {
+            provider: value.provider,
             id: value.id,
             workspace_id: value.workspace_id,
             actor: value.actor,

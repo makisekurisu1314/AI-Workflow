@@ -1,6 +1,6 @@
 {
   "node_type": "zoho_inventory_create_item",
-  "version": 1,
+  "version": 2,
   "definition": {
     "name": "Zoho Inventory: Create Item",
     "description": "Add a product or service to Zoho Inventory, such as a new item ready for sale.",
@@ -47,7 +47,7 @@
       "max_retries": 0
     },
     "data_outputs": [
-      { "key": "item_id", "label": "Item ID", "description": "The ID Zoho Inventory assigned to the item.", "kind": "string", "nullable": false },
+      { "key": "item_id", "label": "Item ID", "description": "The ID Zoho Inventory assigned to the item.", "kind": "integer", "nullable": false },
       { "key": "name", "label": "Item name", "description": "The name saved in Zoho Inventory.", "kind": "string", "nullable": false },
       { "key": "sku", "label": "Item code", "description": "The item code saved in Zoho Inventory.", "kind": "string", "nullable": true }
     ],

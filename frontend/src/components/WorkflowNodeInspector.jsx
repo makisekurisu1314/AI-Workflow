@@ -150,20 +150,32 @@ export function WorkflowNodeInspector({
 
   const nodeService = node?.node_type === 'discord_send_message'
     ? 'Discord:'
-    : node?.node_type === 'github_create_issue'
+    : node?.node_type?.startsWith('github_')
       ? 'GitHub:'
-      : node?.node_type === 'ntfy_send_notification'
+      : node?.node_type?.startsWith('ntfy_')
         ? 'ntfy:'
-        : ''
+        : node?.node_type?.startsWith('google_sheets_')
+          ? 'google'
+          : node?.node_type?.startsWith('microsoft_365_')
+            ? 'microsoft'
+            : node?.node_type?.startsWith('hubspot_')
+              ? 'HubSpot:'
+              : node?.node_type?.startsWith('trello_')
+                ? 'Trello:'
+                : node?.node_type?.startsWith('zoho_')
+                  ? 'Zoho:'
+                  : ''
   const taggedCredentials = credentials.filter((credential) => {
     if (!nodeService) return true
     if (nodeService === 'Discord:') return credential.kind === 'api_key'
+    if (nodeService === 'Zoho:') return credential.kind === 'api_key' && credential.name?.startsWith(nodeService)
+    if (['google', 'microsoft'].includes(nodeService)) return credential.oauth?.provider === nodeService
     return credential.kind === 'bearer_token' && (
       credential.name?.startsWith(nodeService) ||
       (nodeService === 'GitHub:' && credential.oauth?.provider === 'github')
     )
   })
-  const matchingCredentials = taggedCredentials.length || nodeService === 'Discord:'
+  const matchingCredentials = nodeService
     ? taggedCredentials
     : credentials.filter((credential) => credential.kind === 'bearer_token')
   const activeAiConnections = aiConnections.filter((connection) => connection.enabled)

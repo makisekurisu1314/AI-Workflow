@@ -1,0 +1,39 @@
+{
+  "node_type": "zoho_crm_create_contact",
+  "version": 1,
+  "definition": {
+    "name": "Zoho CRM: Create Contact",
+    "description": "Save a new person in Zoho CRM, such as a customer who placed an order.",
+    "category": "crm",
+    "placement": "anywhere",
+    "fields": [
+      { "key": "connection", "label": "Zoho CRM connection", "description": "Choose a connection with permission to create contacts.", "kind": "string", "required": true, "nullable": false, "min_length": 26, "max_length": 26, "choices": [] },
+      { "key": "last_name", "label": "Last name", "description": "Required by Zoho CRM. Example: Tan.", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 255, "choices": [] },
+      { "key": "first_name", "label": "First name", "description": "Example: Alex.", "kind": "string", "required": false, "nullable": false, "min_length": 0, "max_length": 255, "choices": [], "default": "" },
+      { "key": "email", "label": "Email address", "description": "Example: alex@example.com.", "kind": "string", "required": false, "nullable": false, "min_length": 0, "max_length": 255, "choices": [], "default": "" },
+      { "key": "phone", "label": "Phone", "description": "Example: +60123456789.", "kind": "string", "required": false, "nullable": false, "min_length": 0, "max_length": 50, "choices": [], "default": "" }
+    ],
+    "inputs": [{ "id": "in", "label": "Start" }],
+    "outputs": [{ "id": "out", "label": "Contact created", "max_connections": null }],
+    "execution": {
+      "kind": "http", "method": "POST", "url": "https://www.zohoapis.com",
+      "path": [{ "source": "literal", "value": "crm" }, { "source": "literal", "value": "v8" }, { "source": "literal", "value": "Contacts" }],
+      "query": {},
+      "headers": { "accept": { "source": "literal", "value": "application/json" } },
+      "body": { "source": "object", "fields": { "data": { "source": "array", "items": [{ "source": "object", "fields": {
+        "Last_Name": { "source": "setting", "field": "last_name" },
+        "First_Name": { "source": "setting", "field": "first_name" },
+        "Email": { "source": "setting", "field": "email" },
+        "Phone": { "source": "setting", "field": "phone" }
+      } }] } } },
+      "credential_injection": { "mode": "api_key", "header": "authorization", "prefix": "Zoho-oauthtoken " },
+      "response": { "contact_id": { "source": "json", "pointer": "/data/0/details/id" }, "result": { "source": "json", "pointer": "/data/0/message" } },
+      "success_statuses": [201], "max_response_bytes": 131072, "credential_field": "connection", "timeout_seconds": 30, "max_retries": 0
+    },
+    "data_outputs": [
+      { "key": "contact_id", "label": "Contact ID", "description": "The ID Zoho CRM assigned to the contact.", "kind": "string", "nullable": false },
+      { "key": "result", "label": "Result", "description": "The status message returned by Zoho CRM.", "kind": "string", "nullable": false }
+    ],
+    "duration_hint": { "min_ms": 300, "default_ms": 1800, "max_ms": 10000 }
+  }
+}

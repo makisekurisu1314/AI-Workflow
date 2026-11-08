@@ -114,7 +114,7 @@ $retried.data
 
 示例仅供手动验证；本次未执行 API 或数据库测试。
 
-GitHub OAuth 连接在执行前读取当前凭据，必要时刷新令牌。令牌仅允许发送到 api.github.com，且仍受 EXECUTION_HTTP_ALLOWED_HOSTS 和现有网络限制约束。供应商返回 401 时将对应版本标记为需要重新授权，不自动重放 HTTP 操作。详见 [OAuth 连接](oauth-connections.md)。
+GitHub、Google 和 Microsoft OAuth 连接在执行前读取当前凭据，必要时刷新令牌。令牌分别限制发往 api.github.com、sheets.googleapis.com 和 graph.microsoft.com，且仍受 EXECUTION_HTTP_ALLOWED_HOSTS 与现有网络限制约束。供应商返回 401 时将对应版本标记为需要重新授权，不自动重放 HTTP 操作。详见 [OAuth 连接](oauth-connections.md)。
 
 节点映射现支持结构化 JSON input、object/array 输出、JSON Pointer 与字符串模板；Workflow variables 仍为字符串。输入总大小仍为 8192 字节，详细规则见 [节点数据映射](node-data-mapping.md#嵌套字段数组与字符串模板)。
 

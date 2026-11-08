@@ -23,8 +23,13 @@ pub(super) fn router() -> Router<AppState> {
     Router::new()
         .route("/api/oauth/providers", get(providers))
         .route("/api/oauth/github/callback", get(callback))
+        .route("/api/oauth/{provider}/callback", get(provider_callback))
         .route(
             "/api/workspaces/{workspace_id}/oauth/github/authorizations",
+            post(begin_github),
+        )
+        .route(
+            "/api/workspaces/{workspace_id}/oauth/{provider}/authorizations",
             post(begin),
         )
         .route(
@@ -84,13 +89,41 @@ struct CallbackQuery {
 }
 async fn providers(State(s): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
     user(&s, &headers).await?;
-    Ok(success(serde_json::json!([{"id":"github","enabled":s.oauth.as_ref().is_some_and(|service| service.enabled())}])).into_response())
+    let providers = s
+        .oauth
+        .as_ref()
+        .map(|service| service.providers())
+        .unwrap_or_default();
+    Ok(success(
+        providers
+            .into_iter()
+            .map(|id| serde_json::json!({"id":id,"enabled":true}))
+            .collect::<Vec<_>>(),
+    )
+    .into_response())
 }
-async fn begin(
+async fn begin_github(
     State(s): State<AppState>,
     headers: HeaderMap,
     Path(workspace): Path<String>,
     ApiJson(body): ApiJson<BeginRequest>,
+) -> Result<Response, ApiError> {
+    begin_provider(s, headers, workspace, "github".to_owned(), body).await
+}
+async fn begin(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path((workspace, provider)): Path<(String, String)>,
+    ApiJson(body): ApiJson<BeginRequest>,
+) -> Result<Response, ApiError> {
+    begin_provider(s, headers, workspace, provider, body).await
+}
+async fn begin_provider(
+    s: AppState,
+    headers: HeaderMap,
+    workspace: String,
+    provider: String,
+    body: BeginRequest,
 ) -> Result<Response, ApiError> {
     let actor = user(&s, &headers).await?;
     limit(&s, actor)?;
@@ -100,6 +133,7 @@ async fn begin(
         success(
             service(&s)?
                 .begin(
+                    &provider,
                     workspace,
                     actor,
                     body.name,
@@ -128,14 +162,42 @@ async fn callback(
     }
     let Query(query) = query.map_err(|_| Error::InvalidInput)?;
     let (id, status) = service(&s)?
-        .callback(query.state, query.code, query.error.is_some())
+        .callback("github", query.state, query.code, query.error.is_some())
         .await?;
+    Ok(callback_response(id, status))
+}
+async fn provider_callback(
+    ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
+    State(s): State<AppState>,
+    Path(provider): Path<String>,
+    query: Result<Query<CallbackQuery>, axum::extract::rejection::QueryRejection>,
+) -> Result<Response, ApiError> {
+    if !s
+        .rate_limiter
+        .allow_with_limit(format!("oauth-callback:{}", peer.ip()), 60)
+    {
+        return Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "OAUTH_RATE_LIMITED",
+            "Too many OAuth requests",
+        ));
+    }
+    let Query(query) = query.map_err(|_| Error::InvalidInput)?;
+    let (id, status) = service(&s)?
+        .callback(&provider, query.state, query.code, query.error.is_some())
+        .await?;
+    Ok(callback_response(id, status))
+}
+fn callback_response(
+    id: crate::shared::types::id::OAuthAuthorizationId,
+    status: &'static str,
+) -> Response {
     let mut response = success(serde_json::json!({"id":id,"status":status})).into_response();
     response.headers_mut().insert(
         "referrer-policy",
         axum::http::HeaderValue::from_static("no-referrer"),
     );
-    Ok(response)
+    response
 }
 async fn status(
     State(s): State<AppState>,

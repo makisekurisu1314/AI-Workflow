@@ -76,8 +76,22 @@ impl HttpNodeExecutor for ReqwestNodeExecutor {
             Some(url::Host::Domain(host)) => host,
             _ => return Err("HTTP_DESTINATION_DENIED"),
         };
-        if oauth_revision.is_some() && host != "api.github.com" {
-            return Err("OAUTH_DESTINATION_DENIED");
+        if let Some(provider) = job
+            .credential
+            .as_ref()
+            .and_then(|credential| credential.oauth.as_ref())
+            .filter(|_| oauth_revision.is_some())
+            .map(|metadata| metadata.provider.as_str())
+        {
+            let permitted_host = match provider {
+                "github" => "api.github.com",
+                "google" => "sheets.googleapis.com",
+                "microsoft" => "graph.microsoft.com",
+                _ => return Err("OAUTH_DESTINATION_DENIED"),
+            };
+            if host != permitted_host {
+                return Err("OAUTH_DESTINATION_DENIED");
+            }
         }
         if url.scheme() != "https"
             || url.port_or_known_default() != Some(443)

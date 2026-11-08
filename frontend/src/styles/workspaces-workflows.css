@@ -56,10 +56,22 @@
 }
 
 .ai-workflow-dialog {
-  width: min(820px, calc(100vw - 32px));
+  display: flex;
+  width: min(960px, calc(100vw - 32px));
+  max-height: min(90vh, 860px);
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.workflow-action-dialog.ai-workflow-dialog {
+  width: min(960px, calc(100vw - 32px));
+  max-height: min(90vh, 860px);
+  overflow: hidden;
 }
 
 .ai-workflow-form {
+  min-height: 0;
+  overflow-y: auto;
   gap: 17px;
 }
 
@@ -192,7 +204,86 @@
 
 .ai-workflow-review {
   display: grid;
+  min-width: 0;
   gap: 13px;
+}
+
+.ai-workflow-canvas-preview {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  max-height: 360px;
+  overflow: auto;
+  border: 1px solid #dce6ee;
+  border-radius: 10px;
+  background-color: #f8fbfd;
+  background-image: radial-gradient(#d8e2ea 1px, transparent 1px);
+  background-size: 18px 18px;
+  overscroll-behavior: contain;
+}
+
+.ai-workflow-canvas-preview-inner {
+  position: relative;
+  min-width: 100%;
+  min-height: 100%;
+}
+
+.ai-workflow-canvas-preview svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.ai-workflow-canvas-preview path {
+  fill: none;
+  stroke: #8ba2b5;
+  stroke-width: 2;
+}
+
+.ai-workflow-canvas-node {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  width: 190px;
+  height: 96px;
+  align-content: start;
+  gap: 7px;
+  padding: 12px;
+  overflow: hidden;
+  border: 1px solid #cbdce8;
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: 0 3px 10px #29445b12;
+}
+
+.ai-workflow-canvas-node > span {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: 50%;
+  color: #287eaa;
+  background: #eaf6fc;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.ai-workflow-canvas-node strong,
+.ai-workflow-canvas-node small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-workflow-canvas-node strong {
+  color: #354156;
+  font-size: 11px;
+}
+
+.ai-workflow-canvas-node small {
+  color: #8994a2;
+  font-size: 9px;
 }
 
 .ai-workflow-progress {
@@ -404,6 +495,23 @@
 }
 
 @media (max-width: 650px) {
+  .workflow-action-dialog.ai-workflow-dialog {
+    width: calc(100vw - 20px);
+    max-height: 94vh;
+  }
+
+  .ai-workflow-dialog .modal-actions {
+    flex-wrap: wrap;
+  }
+
+  .ai-workflow-dialog .modal-actions .button {
+    flex: 1 1 42%;
+  }
+
+  .ai-workflow-canvas-preview {
+    max-height: 280px;
+  }
+
   .ai-workflow-settings-grid,
   .ai-workflow-mode-options {
     grid-template-columns: 1fr;

@@ -22,13 +22,21 @@
 | GitHub: Create Issue | github_create_issue / 1 | 连接、账户、项目、标题和描述；例如记录故障 | Task number、Open task |
 | HubSpot: Create Contact | hubspot_create_contact / 1 | 连接、邮箱及可选联系资料；例如保存新客户 | Contact ID、Contact email |
 | HubSpot: Find Contact | hubspot_find_contact / 1 | 连接和邮箱；例如创建前检查客户是否已存在 | Matching contacts、Number of matches |
-| Zoho Inventory: Create Item | zoho_inventory_create_item / 1 | 连接、组织、名称和可选商品资料；例如添加新款 T 恤 | Item ID、Item name、Item code |
+| HubSpot: Create Deal | hubspot_create_deal / 1 | 连接、交易名称、Pipeline ID、Stage ID；例如登记新报价机会 | Deal ID、Deal name |
+| Zoho CRM: Create Contact | zoho_crm_create_contact / 1 | 连接、姓氏及可选姓名、邮箱和电话 | Contact ID、Result |
+| Zoho CRM: Create Deal | zoho_crm_create_deal / 1 | 连接、交易名称、销售阶段和 Pipeline 名称 | Deal ID、Result |
+| Zoho Inventory: Create Item | zoho_inventory_create_item / 2 | 连接、组织、名称和可选商品资料；例如添加新款 T 恤 | Item ID、Item name、Item code |
 | Zoho Inventory: Find Items | zoho_inventory_find_items / 1 | 连接、组织和商品名称或代码；例如查询库存商品 | Matching items、More pages available |
+| Zoho Inventory: Create Sales Order | zoho_inventory_create_sales_order / 1 | 连接、组织、客户和商品数量；例如登记客户订单 | Sales order ID、Sales order number |
 | Microsoft 365: Send Email | microsoft_365_send_email / 1 | 连接、收件人、主题和内容；例如发送周报 | Accepted status code |
 | Microsoft 365: Create Calendar Event | microsoft_365_create_event / 1 | 连接、标题、开始和结束时间、时区；例如安排周会 | Event ID、Open event |
+| Microsoft 365: Find Calendar Events | microsoft_365_find_calendar_events / 1 | 连接和 UTC 时间范围；例如检查今天的日历安排 | Matching events |
 | Trello: Create Card | trello_create_card / 1 | 连接、列表、标题和描述；例如创建每周盘点卡片 | Card ID、Open card |
 | Trello: Add Comment | trello_add_comment / 1 | 连接、卡片 ID 和评论；例如记录订单已发货 | Comment ID、Comment |
 | Trello: Move Card | trello_move_card / 1 | 连接、卡片 ID 和目标列表 ID；例如将已完成订单移到 Done | Card ID、Open card、Destination list ID |
+| Trello: Set Due Date | trello_set_due_date / 1 | 连接、卡片 ID 和截止时间；例如设置供应商回复期限 | Card ID、Due date and time |
+| Trello: Create Checklist | trello_create_checklist / 1 | 连接、卡片 ID 和清单名称；例如建立发货检查清单 | Checklist ID、Checklist name |
+| Trello: Add Checklist Item | trello_add_checklist_item / 1 | 连接、清单 ID 和检查项目；例如确认收货地址 | Checklist item ID、Checklist step |
 | HTTP: Get Data (Advanced) | http_get / 1 | 已获服务器管理员允许的 HTTPS 地址 | Information received |
 | HTTP: Make Request (Advanced) | http_request / 1 | 已获允许的 HTTPS 地址、操作和 JSON 内容 | Response from the app |
 
@@ -51,16 +59,16 @@ EXECUTION_HTTP_ALLOWED_HOSTS=api.hubapi.com,api.trello.com,discord.com,graph.mic
 | Discord | api_key | 原始 Bot Token，无需添加 Bot 前缀 |
 | GitHub | bearer_token | 可访问目标仓库且有 Issues 写入权限的令牌 |
 | ntfy | bearer_token | 可向目标 ntfy.sh topic 发布的 access token |
-| Google Sheets | bearer_token | 对目标表格有读取权限；追加行还需要编辑权限 |
-| HubSpot | bearer_token | HubSpot private app token，需有 CRM contacts write 权限 |
-| Zoho Inventory | api_key | OAuth access token；节点会加上 Zoho-oauthtoken 前缀，需有 items.CREATE scope |
-| Microsoft 365 email | bearer_token | Microsoft Graph access token，需有 Mail.Send 权限 |
-| Microsoft 365 calendar | bearer_token | Microsoft Graph access token，需有 Calendars.ReadWrite 权限 |
+| Google Sheets | bearer_token | 通过 Google OAuth 连接，需 Sheets 读写权限 |
+| HubSpot | bearer_token | HubSpot private app token，需有 CRM contacts read/write 和 deals write 权限 |
+| Zoho CRM | api_key | OAuth access token；节点会加上 Zoho-oauthtoken 前缀，依节点需要 ZohoCRM.modules.contacts.CREATE 或 ZohoCRM.modules.deals.CREATE scope |
+| Zoho Inventory | api_key | OAuth access token；节点会加上 Zoho-oauthtoken 前缀，依节点需要 items.READ、items.CREATE 或 salesorders.CREATE scope |
+| Microsoft 365 | bearer_token | 通过 Microsoft OAuth 连接，包含 Mail.Send、Calendars.ReadWrite 和 User.Read |
 | Trello | bearer_token | 有目标 board 写权限的 Trello OAuth access token |
 
 凭据使用现有加密存储。画布只保存连接 ID，不保存 token。创建／使用凭据及节点的权限继续使用已有 Workspace 权限。
 
-HubSpot、Zoho、Microsoft 365 与 Trello 节点通过固定 HTTPS 主机调用官方 REST API。当前覆盖 CRM 联系人创建与邮箱查找、Inventory 项目创建与搜索、Microsoft 365 邮件与日历事件、Trello 卡片创建、评论与移动；OAuth access token 的取得和续期仍由连接管理员负责。Zoho Inventory 节点当前使用 `www.zohoapis.com` 数据中心。HubSpot 搜索只按完整邮箱精确匹配并返回至多一条；Zoho 搜索返回一条商品及是否还有下一页。限制结果数量是因为当前单节点输出容量为 8 KiB；循环分页和批量记录处理仍需执行引擎的集合处理能力。
+HubSpot、Zoho、Microsoft 365 与 Trello 节点通过固定 HTTPS 主机调用官方 REST API。当前覆盖 HubSpot 联系人创建、邮箱查找和交易创建；Zoho CRM 联系人和交易创建；Zoho Inventory 商品创建、搜索和销售订单；Microsoft 365 邮件、日历创建和查询；Trello 卡片创建、评论、移动、截止时间和清单。Google Sheets 与 Microsoft 365 可通过本系统 OAuth 配置授权和续期；HubSpot、Zoho、Trello 当前由管理员通过 Credential API 保存 access token，续期由管理员负责。Zoho 节点当前使用 `www.zohoapis.com` 数据中心。HubSpot 搜索按完整邮箱精确匹配并返回至多一条；Zoho Inventory 搜索返回一条商品及是否还有下一页；Microsoft 日历查询每次最多返回一个事件。限制结果数量是因为当前单节点输出容量为 8 KiB；循环分页和批量记录处理仍需执行引擎的集合处理能力。
 
 SQL Account API 使用 AWS SigV4 签名；SQL Payroll 当前资料显示为本地命令行/文件集成，没有适用于本执行器的公开 REST API。StoreHub API 需要商户专属 API access。三者尚未注册节点，避免提供无法执行的配置。加入这些集成还需要对应 API 的认证与数据映射支持。
 
@@ -95,6 +103,16 @@ SQL Account API 使用 AWS SigV4 签名；SQL Payroll 当前资料显示为本�
 ```
 
 details 可省略，默认空字符串；issue_url 可绑定到后续 Discord 消息的 message 字段。当前数据绑定替换整个字段，不执行任意文本插值。
+
+## Zoho CRM 保存联系人
+
+Zoho CRM: Create Contact uses the v8 Contacts insert endpoint. Last name is required by Zoho CRM; first name, email and phone are optional. The Zoho access token needs `ZohoCRM.modules.contacts.CREATE`. The current node uses the `www.zohoapis.com` data center.
+
+Zoho CRM: Create Deal requires a deal name, a stage configured in the selected pipeline, and the pipeline name. The token needs `ZohoCRM.modules.deals.CREATE`.
+
+## Zoho Inventory 创建销售订单
+
+Zoho Inventory: Create Sales Order sends `customer_id` and a `line_items` array. Each item needs an existing Zoho Inventory `item_id` and a `quantity`, for example `[{"item_id":"4815000000044100","quantity":2}]`. This list can be mapped from a previous node; the current form also accepts JSON. The token needs `ZohoInventory.salesorders.CREATE` and the organization must be in the configured Zoho data center.
 
 ## ntfy 手机通知
 
@@ -143,7 +161,7 @@ If / Else 根据比较结果选择 Yes 或 No 路径。例如，如果订单状�
 
 多入口运行、自动触发和入口筛选见 [触发节点](triggers.md)。
 
-github_create_issue 的 connection 可引用手动 Bearer 凭据或 GitHub OAuth 连接；节点设置仍只保存 credential ID。Discord 仍使用其 Bot 凭据，本批 OAuth 仅支持 GitHub。详见 [OAuth 连接](oauth-connections.md)。
+github_create_issue 的 connection 可引用手动 Bearer 凭据或 GitHub OAuth 连接；Google Sheets 与 Microsoft 365 节点可使用对应 OAuth 连接。节点设置只保存 credential ID。Discord 仍使用其 Bot 凭据。详见 [OAuth 连接](oauth-connections.md)。
 
 The JSON-installed ai_generate_text v1 node provides Generate text with instruction/input bindings and text/model/usage outputs. Configure an AI provider before execution. See [AI](ai.md).
 
@@ -157,7 +175,7 @@ HTTP: Get Data (Advanced) sends GET requests. HTTP: Make Request (Advanced) supp
 
 ## Google Sheets append row
 
-Google Sheets: Append Row calls the Sheets API append endpoint. `values` is an array of cell values in column order, such as `["ORD-1042", "Paid", 89.9]`. The saved `connection` must be a `bearer_token` credential with edit access to the spreadsheet. Google access tokens can expire; the current connection management does not refresh Google tokens, so an expired token must be replaced.
+Google Sheets: Append Row calls the Sheets API append endpoint. `values` is an array of cell values in column order, such as `["ORD-1042", "Paid", 89.9]`. The saved `connection` must be a `bearer_token` credential with edit access to the spreadsheet. Google OAuth connections refresh access tokens automatically; manually saved tokens must be replaced after they expire.
 
 ## Read and find spreadsheet rows
 

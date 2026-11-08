@@ -15,6 +15,24 @@ const credentialServices = {
     secretLabel: 'Access token',
     prefix: 'GitHub:',
   },
+  hubspot: {
+    label: 'HubSpot private app token',
+    kind: 'bearer_token',
+    secretLabel: 'Private app access token',
+    prefix: 'HubSpot:',
+  },
+  trello: {
+    label: 'Trello access token',
+    kind: 'bearer_token',
+    secretLabel: 'Access token',
+    prefix: 'Trello:',
+  },
+  zoho: {
+    label: 'Zoho OAuth access token',
+    kind: 'api_key',
+    secretLabel: 'OAuth access token',
+    prefix: 'Zoho:',
+  },
   ntfy: {
     label: 'ntfy access token',
     kind: 'bearer_token',
@@ -31,12 +49,14 @@ const credentialServices = {
 
 export default function WorkspaceCredentials({ workspaceId, canManage }) {
   const [credentials, setCredentials] = useState([])
+  const [oauthProviders, setOauthProviders] = useState([])
   const [aiConnections, setAiConnections] = useState([])
   const [aiProviders, setAiProviders] = useState([])
   const [aiDefaults, setAiDefaults] = useState(null)
   const [platformDefault, setPlatformDefault] = useState(null)
   const [service, setService] = useState('discord')
   const [name, setName] = useState('')
+  const [oauthName, setOauthName] = useState('')
   const [secret, setSecret] = useState('')
   const [aiName, setAiName] = useState('')
   const [aiProviderId, setAiProviderId] = useState('')
@@ -45,6 +65,7 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [savingAi, setSavingAi] = useState(false)
+  const [connectingProvider, setConnectingProvider] = useState('')
   const [deletingId, setDeletingId] = useState('')
   const [credentialToDelete, setCredentialToDelete] = useState(null)
   const [aiConnectionToDisable, setAiConnectionToDisable] = useState(null)
@@ -54,7 +75,7 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const [rows, aiRows, providerData, defaults] = await Promise.all([
+      const [rows, aiRows, providerData, defaults, oauthData] = await Promise.all([
         api(
           `/api/workspaces/${encodeURIComponent(workspaceId)}/credentials?limit=100`,
         ),
@@ -65,12 +86,14 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
         api(
           `/api/workspaces/${encodeURIComponent(workspaceId)}/ai/defaults`,
         ).catch(() => null),
+        api('/api/oauth/providers').catch(() => []),
       ])
       setCredentials(rows || [])
       setAiConnections(aiRows || [])
       setAiProviders(providerData?.providers || [])
       setAiDefaults(defaults)
       setPlatformDefault(providerData?.platform_default || null)
+      setOauthProviders(oauthData || [])
       setError('')
     } catch (err) {
       setCredentials([])
@@ -131,6 +154,71 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
     } finally {
       setSaving(false)
     }
+  }
+
+  async function connectOAuth(provider, existing = null) {
+    const connectionName = existing?.name || oauthName.trim()
+    if (!connectionName) {
+      setError('Enter a connection name first.')
+      return
+    }
+
+    const popup = window.open('about:blank', '_blank', 'popup,width=640,height=760')
+    if (!popup) {
+      setError('Allow popups to connect this account.')
+      return
+    }
+
+    setConnectingProvider(provider)
+    setError('')
+    setNotice('')
+    try {
+      const start = await api(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/oauth/${encodeURIComponent(provider)}/authorizations`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            name: connectionName.startsWith(`${providerLabel(provider)}:`)
+              ? connectionName
+              : `${providerLabel(provider)}: ${connectionName}`,
+            credential_id: existing?.id || null,
+            revision: existing?.revision || null,
+          }),
+        },
+      )
+      popup.location.href = start.authorization_url
+
+      const authorizationPath = `/api/workspaces/${encodeURIComponent(workspaceId)}/oauth/authorizations/${encodeURIComponent(start.id)}`
+      const deadline = Date.now() + 10 * 60 * 1000
+      let completed = false
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1500))
+        const status = await api(authorizationPath)
+        if (status.status === 'ready') {
+          const saved = await api(`${authorizationPath}/complete`, {
+            method: 'POST',
+          })
+          completed = true
+          setOauthName('')
+          setNotice(`${providerLabel(provider)} connected as ${saved.oauth?.account_name || saved.name}.`)
+          await load()
+          break
+        }
+        if (['denied', 'failed', 'expired'].includes(status.status)) {
+          throw new Error(`The ${providerLabel(provider)} authorization was ${status.status}.`)
+        }
+      }
+      if (!completed) throw new Error('The authorization expired. Please try again.')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      popup.close()
+      setConnectingProvider('')
+    }
+  }
+
+  function providerLabel(provider) {
+    return ({ github: 'GitHub', google: 'Google Sheets', microsoft: 'Microsoft 365' })[provider] || provider
   }
 
   async function createAiConnection(event) {
@@ -237,6 +325,27 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
     }
   }
 
+  async function disconnectOAuth(item) {
+    setDeletingId(item.id)
+    setError('')
+    setNotice('')
+    try {
+      await api(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/credentials/${encodeURIComponent(item.id)}/oauth/disconnect`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ revision: item.revision }),
+        },
+      )
+      setNotice(`${item.name} disconnected.`)
+      await load()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setDeletingId('')
+    }
+  }
+
   async function disableAiConnection(item) {
     if (!item) return
     setSavingAi(true)
@@ -277,8 +386,8 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
           >
             <h3>Add service connection</h3>
             <p className="muted credentials-intro">
-              Discord, GitHub, ntfy, and AI provider tokens use the same secure
-              input field. The connection type controls how the token is stored.
+              Save API tokens for supported services here. OAuth providers use
+              the sign-in flow below.
             </p>
             <label>
               Connection type
@@ -322,6 +431,43 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
           </form>
         )}
 
+        {canManage && oauthProviders.length > 0 && (
+          <div className="reference-card create-form settings-form">
+            <h3>Connect an account</h3>
+            <p className="muted credentials-intro">
+              Sign in with the service. The access token is encrypted and saved
+              as a workspace connection.
+            </p>
+            <label>
+              Connection name
+              <input
+                required
+                maxLength={80}
+                value={oauthName}
+                onChange={(event) => setOauthName(event.target.value)}
+                placeholder="For example, Operations account"
+              />
+            </label>
+            <div className="credential-row-actions">
+              {oauthProviders.map(({ id, enabled }) => (
+                enabled && (
+                  <button
+                    className="button button-subtle"
+                    type="button"
+                    key={id}
+                    disabled={Boolean(connectingProvider) || !oauthName.trim()}
+                    onClick={() => connectOAuth(id)}
+                  >
+                    {connectingProvider === id
+                      ? 'Connecting...'
+                      : `Connect ${providerLabel(id)}`}
+                  </button>
+                )
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="reference-card credentials-list-card">
           <h3>Service connections</h3>
           {loading ? (
@@ -333,7 +479,10 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
                   <div>
                     <strong>{item.name}</strong>
                     <small>
-                      {item.kind} · ID: <code>{item.id}</code>
+                      {item.oauth
+                        ? `${providerLabel(item.oauth.provider)} · ${item.oauth.account_name} · ${item.oauth.state}`
+                        : item.kind}{' '}
+                      · ID: <code>{item.id}</code>
                     </small>
                   </div>
                   <div className="credential-row-actions">
@@ -345,14 +494,36 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
                       Copy ID
                     </button>
                     {canManage && (
-                      <button
-                        className="button button-subtle credential-delete-button"
-                        type="button"
-                        disabled={Boolean(deletingId)}
-                        onClick={() => setCredentialToDelete(item)}
-                      >
-                        {deletingId === item.id ? 'Deleting...' : 'Delete'}
-                      </button>
+                      item.oauth ? (
+                        item.oauth.state === 'connected' ? (
+                        <button
+                          className="button button-subtle credential-delete-button"
+                          type="button"
+                          disabled={Boolean(deletingId)}
+                          onClick={() => disconnectOAuth(item)}
+                        >
+                          {deletingId === item.id ? 'Disconnecting...' : 'Disconnect'}
+                        </button>
+                        ) : (
+                        <button
+                          className="button button-subtle"
+                          type="button"
+                          disabled={Boolean(connectingProvider)}
+                          onClick={() => connectOAuth(item.oauth.provider, item)}
+                        >
+                          {connectingProvider === item.oauth.provider ? 'Connecting...' : 'Reconnect'}
+                        </button>
+                        )
+                      ) : (
+                        <button
+                          className="button button-subtle credential-delete-button"
+                          type="button"
+                          disabled={Boolean(deletingId)}
+                          onClick={() => setCredentialToDelete(item)}
+                        >
+                          {deletingId === item.id ? 'Deleting...' : 'Delete'}
+                        </button>
+                      )
                     )}
                   </div>
                 </div>

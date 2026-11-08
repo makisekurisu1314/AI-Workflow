@@ -1,0 +1,35 @@
+{
+  "node_type": "microsoft_365_find_calendar_events",
+  "version": 1,
+  "definition": {
+    "name": "Microsoft 365: Find Calendar Events",
+    "description": "Find the next Outlook calendar event in a time range, such as the next team check-in.",
+    "category": "productivity",
+    "placement": "anywhere",
+    "fields": [
+      { "key": "connection", "label": "Microsoft 365 connection", "description": "Choose a connection with Calendars.ReadWrite or Calendars.Read permission.", "kind": "string", "required": true, "nullable": false, "min_length": 26, "max_length": 26, "choices": [] },
+      { "key": "start", "label": "Range starts", "description": "ISO 8601 timestamp, for example 2026-11-10T00:00:00Z.", "kind": "string", "required": true, "nullable": false, "min_length": 20, "max_length": 40, "choices": [] },
+      { "key": "end", "label": "Range ends", "description": "ISO 8601 timestamp, for example 2026-11-11T00:00:00Z.", "kind": "string", "required": true, "nullable": false, "min_length": 20, "max_length": 40, "choices": [] }
+    ],
+    "inputs": [{ "id": "in", "label": "Start" }],
+    "outputs": [{ "id": "out", "label": "Search complete", "max_connections": null }],
+    "execution": {
+      "kind": "http", "method": "GET", "url": "https://graph.microsoft.com",
+      "path": [{ "source": "literal", "value": "v1.0" }, { "source": "literal", "value": "me" }, { "source": "literal", "value": "calendarView" }],
+      "query": {
+        "startDateTime": { "source": "setting", "field": "start" },
+        "endDateTime": { "source": "setting", "field": "end" },
+        "$top": { "source": "literal", "value": "1" },
+        "$select": { "source": "literal", "value": "id,subject,start,end,location,webLink" }
+      },
+      "headers": { "accept": { "source": "literal", "value": "application/json" } }, "body": null,
+      "credential_injection": { "mode": "bearer" },
+      "response": { "events": { "source": "json", "pointer": "/value" } },
+      "success_statuses": [200], "max_response_bytes": 131072, "credential_field": "connection", "timeout_seconds": 30, "max_retries": 0
+    },
+    "data_outputs": [
+      { "key": "events", "label": "Matching events", "description": "The first event matching the selected time range, if one exists.", "kind": "array", "nullable": false }
+    ],
+    "duration_hint": { "min_ms": 300, "default_ms": 2000, "max_ms": 15000 }
+  }
+}

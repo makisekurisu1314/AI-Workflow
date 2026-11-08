@@ -40,6 +40,7 @@ pub struct OAuthGrant {
 
 #[derive(Clone)]
 pub struct AuthorizationSession {
+    pub provider: String,
     pub id: OAuthAuthorizationId,
     pub workspace_id: WorkspaceId,
     pub actor: UserId,

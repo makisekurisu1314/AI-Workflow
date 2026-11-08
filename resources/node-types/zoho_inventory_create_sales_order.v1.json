@@ -1,0 +1,33 @@
+{
+  "node_type": "zoho_inventory_create_sales_order",
+  "version": 1,
+  "definition": {
+    "name": "Zoho Inventory: Create Sales Order",
+    "description": "Create an order for a customer using items already in Zoho Inventory.",
+    "category": "inventory",
+    "placement": "anywhere",
+    "fields": [
+      { "key": "connection", "label": "Zoho Inventory connection", "description": "Choose a connection with permission to create sales orders.", "kind": "string", "required": true, "nullable": false, "min_length": 26, "max_length": 26, "choices": [] },
+      { "key": "organization_id", "label": "Organization ID", "description": "Enter the ID for the Zoho Inventory organization.", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 64, "choices": [] },
+      { "key": "customer_id", "label": "Customer ID", "description": "Enter the Zoho contact ID for the customer.", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 64, "choices": [] },
+      { "key": "line_items", "label": "Order items", "description": "A JSON array of item IDs and quantities, such as [{\"item_id\":\"4815000000044100\",\"quantity\":2}]. You can also map a list from an earlier step.", "kind": "array", "required": true, "nullable": false, "choices": [] }
+    ],
+    "inputs": [{ "id": "in", "label": "Start" }],
+    "outputs": [{ "id": "out", "label": "Sales order created", "max_connections": null }],
+    "execution": {
+      "kind": "http", "method": "POST", "url": "https://www.zohoapis.com",
+      "path": [{ "source": "literal", "value": "inventory" }, { "source": "literal", "value": "v1" }, { "source": "literal", "value": "salesorders" }],
+      "query": { "organization_id": { "source": "setting", "field": "organization_id" } },
+      "headers": { "accept": { "source": "literal", "value": "application/json" } },
+      "body": { "source": "object", "fields": { "customer_id": { "source": "setting", "field": "customer_id" }, "line_items": { "source": "setting", "field": "line_items" } } },
+      "credential_injection": { "mode": "api_key", "header": "authorization", "prefix": "Zoho-oauthtoken " },
+      "response": { "sales_order_id": { "source": "json", "pointer": "/salesorder/salesorder_id" }, "sales_order_number": { "source": "json", "pointer": "/salesorder/salesorder_number" } },
+      "success_statuses": [201], "max_response_bytes": 262144, "credential_field": "connection", "timeout_seconds": 30, "max_retries": 0
+    },
+    "data_outputs": [
+      { "key": "sales_order_id", "label": "Sales order ID", "description": "The ID Zoho Inventory assigned to the sales order.", "kind": "integer", "nullable": false },
+      { "key": "sales_order_number", "label": "Sales order number", "description": "The number shown on the sales order.", "kind": "string", "nullable": false }
+    ],
+    "duration_hint": { "min_ms": 500, "default_ms": 2500, "max_ms": 15000 }
+  }
+}

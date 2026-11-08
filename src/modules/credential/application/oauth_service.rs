@@ -23,11 +23,11 @@ use crate::{
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 pub struct OAuthService {
     store: Arc<dyn OAuthStore>,
-    provider: Option<Arc<dyn OAuthProvider>>,
+    providers: HashMap<String, Arc<dyn OAuthProvider>>,
     cipher: Arc<CredentialCipher>,
 }
 
@@ -48,25 +48,31 @@ fn event(action: &str, workspace: WorkspaceId, id: CredentialId, actor: UserId) 
 }
 
 impl OAuthService {
-    pub fn enabled(&self) -> bool {
-        self.provider.is_some()
-    }
-    fn provider(&self) -> Result<&dyn OAuthProvider, Error> {
-        self.provider.as_deref().ok_or(Error::Unavailable)
+    fn provider(&self, name: &str) -> Result<&dyn OAuthProvider, Error> {
+        self.providers
+            .get(name)
+            .map(AsRef::as_ref)
+            .ok_or(Error::Unavailable)
     }
     pub fn new(
         store: Arc<dyn OAuthStore>,
-        provider: Option<Arc<dyn OAuthProvider>>,
+        providers: HashMap<String, Arc<dyn OAuthProvider>>,
         cipher: Arc<CredentialCipher>,
     ) -> Self {
         Self {
             store,
-            provider,
+            providers,
             cipher,
         }
     }
+    pub fn providers(&self) -> Vec<String> {
+        let mut providers = self.providers.keys().cloned().collect::<Vec<_>>();
+        providers.sort();
+        providers
+    }
     pub async fn begin(
         &self,
+        provider: &str,
         workspace: WorkspaceId,
         actor: UserId,
         name: String,
@@ -86,7 +92,7 @@ impl OAuthService {
         let id = OAuthAuthorizationId::new();
         let credential_id = credential.unwrap_or_default();
         let expires_at = chrono::Utc::now() + chrono::Duration::minutes(10);
-        let authorization_url = self.provider()?.authorization_url(
+        let authorization_url = self.provider(provider)?.authorization_url(
             &state,
             &URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes())),
         );
@@ -101,6 +107,7 @@ impl OAuthService {
             .map_err(|_| Error::Storage)?;
         self.store
             .begin(AuthorizationSession {
+                provider: provider.to_owned(),
                 id,
                 workspace_id: workspace,
                 actor,
@@ -122,6 +129,7 @@ impl OAuthService {
     }
     pub async fn callback(
         &self,
+        provider: &str,
         state: String,
         code: Option<String>,
         denied: bool,
@@ -137,6 +145,9 @@ impl OAuthService {
         }
         let hash = hex::encode(Sha256::digest(state.as_bytes()));
         let session = self.store.pending(&hash).await?;
+        if session.provider != provider || !self.providers.contains_key(provider) {
+            return Err(Error::InvalidInput);
+        }
         let encrypted = code
             .map(|code| {
                 self.cipher
@@ -166,7 +177,6 @@ impl OAuthService {
         actor: UserId,
         id: OAuthAuthorizationId,
     ) -> Result<Credential, Error> {
-        self.provider()?;
         let session = self.store.session(workspace, actor, id, true).await?;
         if session.state == "completed" {
             return self
@@ -193,9 +203,9 @@ impl OAuthService {
         };
         let code = open(&session.code)?;
         let verifier = open(&session.verifier)?;
-        let grant = self.provider()?.exchange(&code, &verifier).await?;
-        let (account_id, account_name) =
-            self.provider()?.account(&grant.tokens.access_token).await?;
+        let provider = self.provider(&session.provider)?;
+        let grant = provider.exchange(&code, &verifier).await?;
+        let (account_id, account_name) = provider.account(&grant.tokens.access_token).await?;
         let encrypted_secret = self
             .cipher
             .seal(
@@ -212,7 +222,7 @@ impl OAuthService {
             name: session.name.clone(),
             kind: CredentialKind::BearerToken,
             oauth: Some(OAuthMetadata {
-                provider: "github".into(),
+                provider: session.provider.clone(),
                 state: OAuthState::Connected,
                 account_id,
                 account_name,
@@ -264,7 +274,6 @@ impl OAuthService {
         id: CredentialId,
         force: Option<i64>,
     ) -> Result<OAuthAccess, Error> {
-        self.provider()?;
         for _ in 0..120 {
             let claim = match self.store.access(workspace, actor, id, force).await {
                 Err(Error::Conflict) if force.is_none() => {
@@ -301,13 +310,12 @@ impl OAuthService {
     }
     async fn refresh(&self, current: &Credential, actor: UserId) -> Result<OAuthAccess, Error> {
         let old = self.tokens(current)?;
-        let mut grant = self
-            .provider()?
+        let mut metadata = current.oauth.clone().ok_or(Error::InvalidInput)?;
+        let provider = self.provider(&metadata.provider)?;
+        let mut grant = provider
             .refresh(old.refresh_token.as_deref().ok_or(Error::ReauthRequired)?)
             .await?;
-        let mut metadata = current.oauth.clone().ok_or(Error::InvalidInput)?;
-        let (account_id, account_name) =
-            self.provider()?.account(&grant.tokens.access_token).await?;
+        let (account_id, account_name) = provider.account(&grant.tokens.access_token).await?;
         if account_id != metadata.account_id {
             return Err(Error::ReauthRequired);
         }
