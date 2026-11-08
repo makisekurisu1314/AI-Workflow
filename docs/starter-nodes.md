@@ -6,26 +6,40 @@
 
 | 显示名称 | 标识 / 版本 | 用户填写 | 可供后续步骤使用的结果 |
 | --- | --- | --- | --- |
-| Send an email | email_send / 1 | 收件邮箱、主题、纯文本内容 | sent |
-| Get data from an API | http_get / 1 | HTTPS URL | JSON response object |
-| Send a request to an API | http_request / 1 | HTTPS URL、请求方法、JSON body | JSON response object |
-| Google Sheets: Read rows | google_sheets_read / 1 | Google Bearer 连接、表格 ID、范围 | ValueRange 数据 |
-| Google Sheets: Add a row | google_sheets_append_row / 1 | Google Bearer 连接、表格 ID、范围、行数据 | 更新范围、添加行数 |
-| Find matching rows | filter_list / 1 | 行列表、从 0 开始的列号、匹配规则和值 | 匹配行、数量 |
-| Format text | format_text / 1 | 文本、格式操作 | 格式化后的文本 |
-| Discord: Send a message | discord_send_message / 2 | Discord 连接、频道 ID、消息 | message_id、channel_id |
-| GitHub: Create a work item | github_create_issue / 2 | GitHub 连接、仓库所有者、仓库名、标题、可选详情 | issue_number、issue_url |
-| ntfy: Send a phone notification | ntfy_send_notification / 2 | ntfy 连接、订阅主题、可选标题、消息 | notification_id、topic |
-| Choose a path | condition / 3 | 要检查的输入或变量名称、比较方式、比较文本 | matched，并选择 Yes 或 No 出口 |
+| Manual Trigger | manual_trigger / 1 | 无需填写；点击 Run 进行单次运行 | 开始执行后续节点 |
+| Schedule Trigger | schedule_trigger / 1 | 运行时间、时区；例如每天上午 9 点 | 到时间后开始后续节点 |
+| Webhook Trigger | webhook_trigger / 1 | 在触发设置中复制 webhook 地址；例如接收新订单 | 收到请求后开始后续节点 |
+| AI: Generate Text | ai_generate_text / 1 | 文本和指令；例如生成客户回复 | AI answer |
+| AI: Extract Information | ai_extract_data / 1 | 文本和要提取的字段；例如发票号、供应商、日期 | Details found |
+| If / Else | condition / 1 | 字段、条件和比较内容；例如 order_status Equals Paid | Did it match?，并走 Yes 或 No 路径 |
+| Filter Rows | filter_list / 1 | 行、列和条件；例如只保留已付款订单 | Matching rows、Number of matches |
+| Text: Format | format_text / 1 | 文本和操作；例如把邮箱转成小写 | Updated text |
+| Google Sheets: Read Rows | google_sheets_read / 1 | 连接、表格和范围；例如 Orders!A1:D200 | Rows and sheet details |
+| Google Sheets: Append Row | google_sheets_append_row / 1 | 连接、表格、起始单元格和行内容；例如新增订单 | Cells updated、Rows added |
+| Discord: Send Message | discord_send_message / 1 | Discord bot、频道、消息；例如发送每日销售额 | Message ID、Channel |
+| Email: Send Email | email_send / 1 | 收件人、主题和内容；例如发送订单确认 | Email accepted |
+| ntfy: Send Notification | ntfy_send_notification / 1 | 连接、主题和消息；例如提醒日报已生成 | Notification ID、Topic |
+| GitHub: Create Issue | github_create_issue / 1 | 连接、账户、项目、标题和描述；例如记录故障 | Task number、Open task |
+| HubSpot: Create Contact | hubspot_create_contact / 1 | 连接、邮箱及可选联系资料；例如保存新客户 | Contact ID、Contact email |
+| HubSpot: Find Contact | hubspot_find_contact / 1 | 连接和邮箱；例如创建前检查客户是否已存在 | Matching contacts、Number of matches |
+| Zoho Inventory: Create Item | zoho_inventory_create_item / 1 | 连接、组织、名称和可选商品资料；例如添加新款 T 恤 | Item ID、Item name、Item code |
+| Zoho Inventory: Find Items | zoho_inventory_find_items / 1 | 连接、组织和商品名称或代码；例如查询库存商品 | Matching items、More pages available |
+| Microsoft 365: Send Email | microsoft_365_send_email / 1 | 连接、收件人、主题和内容；例如发送周报 | Accepted status code |
+| Microsoft 365: Create Calendar Event | microsoft_365_create_event / 1 | 连接、标题、开始和结束时间、时区；例如安排周会 | Event ID、Open event |
+| Trello: Create Card | trello_create_card / 1 | 连接、列表、标题和描述；例如创建每周盘点卡片 | Card ID、Open card |
+| Trello: Add Comment | trello_add_comment / 1 | 连接、卡片 ID 和评论；例如记录订单已发货 | Comment ID、Comment |
+| Trello: Move Card | trello_move_card / 1 | 连接、卡片 ID 和目标列表 ID；例如将已完成订单移到 Done | Card ID、Open card、Destination list ID |
+| HTTP: Get Data (Advanced) | http_get / 1 | 已获服务器管理员允许的 HTTPS 地址 | Information received |
+| HTTP: Make Request (Advanced) | http_request / 1 | 已获允许的 HTTPS 地址、操作和 JSON 内容 | Response from the app |
 
 ## 安装与连接
 
-重启 API 后安装新增定义。使用 GET /api/workspaces/{workspace_id}/node-types 或 GET /api/workflows/{workflow_id}/node-types 查询。列表保留已发布版本；新节点选择器按 node_type 分组并优先展示最高 published version。已有画布仍按自己的 node_type_version 加载，condition v1 没有被覆盖或修改。
+重启 API 后安装新增定义并同步系统节点的显示文案。此同步只允许更新名称、说明、分类、字段标签、连接点标签和输出说明；字段结构与执行方式保持原样。使用 GET /api/workspaces/{workspace_id}/node-types 或 GET /api/workflows/{workflow_id}/node-types 查询。
 
 动态 API 节点只允许 HTTPS，并且目标主机必须精确列在 EXECUTION_HTTP_ALLOWED_HOSTS。当前示例配置包含 Google Sheets API 主机：
 
 ```dotenv
-EXECUTION_HTTP_ALLOWED_HOSTS=discord.com,api.github.com,ntfy.sh,sheets.googleapis.com
+EXECUTION_HTTP_ALLOWED_HOSTS=api.hubapi.com,api.trello.com,discord.com,graph.microsoft.com,api.github.com,ntfy.sh,sheets.googleapis.com,www.zohoapis.com
 ```
 
 通用 HTTP 节点不会接受任意外部主机。部署者需把可信 API 的主机名加入服务器配置后重启服务；请求期间还会检查 DNS 解析地址并禁止访问非公网 IP。
@@ -38,8 +52,17 @@ EXECUTION_HTTP_ALLOWED_HOSTS=discord.com,api.github.com,ntfy.sh,sheets.googleapi
 | GitHub | bearer_token | 可访问目标仓库且有 Issues 写入权限的令牌 |
 | ntfy | bearer_token | 可向目标 ntfy.sh topic 发布的 access token |
 | Google Sheets | bearer_token | 对目标表格有读取权限；追加行还需要编辑权限 |
+| HubSpot | bearer_token | HubSpot private app token，需有 CRM contacts write 权限 |
+| Zoho Inventory | api_key | OAuth access token；节点会加上 Zoho-oauthtoken 前缀，需有 items.CREATE scope |
+| Microsoft 365 email | bearer_token | Microsoft Graph access token，需有 Mail.Send 权限 |
+| Microsoft 365 calendar | bearer_token | Microsoft Graph access token，需有 Calendars.ReadWrite 权限 |
+| Trello | bearer_token | 有目标 board 写权限的 Trello OAuth access token |
 
 凭据使用现有加密存储。画布只保存连接 ID，不保存 token。创建／使用凭据及节点的权限继续使用已有 Workspace 权限。
+
+HubSpot、Zoho、Microsoft 365 与 Trello 节点通过固定 HTTPS 主机调用官方 REST API。当前覆盖 CRM 联系人创建与邮箱查找、Inventory 项目创建与搜索、Microsoft 365 邮件与日历事件、Trello 卡片创建、评论与移动；OAuth access token 的取得和续期仍由连接管理员负责。Zoho Inventory 节点当前使用 `www.zohoapis.com` 数据中心。HubSpot 搜索只按完整邮箱精确匹配并返回至多一条；Zoho 搜索返回一条商品及是否还有下一页。限制结果数量是因为当前单节点输出容量为 8 KiB；循环分页和批量记录处理仍需执行引擎的集合处理能力。
+
+SQL Account API 使用 AWS SigV4 签名；SQL Payroll 当前资料显示为本地命令行/文件集成，没有适用于本执行器的公开 REST API。StoreHub API 需要商户专属 API access。三者尚未注册节点，避免提供无法执行的配置。加入这些集成还需要对应 API 的认证与数据映射支持。
 
 ## Discord 发消息
 
@@ -90,7 +113,7 @@ title 可省略，默认空字符串；本节点消息上限为 1024 个字符�
 
 ## 易懂的分支设置
 
-Choose a path 保留原有比较能力。例如设置：
+If / Else 根据比较结果选择 Yes 或 No 路径。例如，如果订单状态是 Paid，就继续处理该订单：
 
 ```json
 {
@@ -102,8 +125,8 @@ Choose a path 保留原有比较能力。例如设置：
 
 输入或工作流变量 approval 为 approved 时走 Yes，否则走 No。输入同名值会覆盖工作流变量；缺失或不是字符串时节点失败，不会自动当作 No。比较区分大小写及空格。
 
-- 界面显示 Value to check、Check whether it、Compare with。
-- equals 显示 is the same as；not_equals 显示 is different from。
+- 界面显示 Value to check、Condition、Compare to。
+- equals 显示 Equals；not_equals 显示 Does not equal。
 - true 出口显示 Yes；false 出口显示 No。
 - 用户选择显示标签，API 仍保存稳定的 equals / not_equals 和 true / false 标识。
 
@@ -130,18 +153,18 @@ The JSON-installed ai_generate_text v1 node provides Generate text with instruct
 
 Send an email uses the server's existing SMTP configuration to send plain-text email. Subject is limited to 200 characters and Message to 8192 characters. SMTP acceptance means the message was handed to the mail server; it does not guarantee inbox delivery.
 
-Get data from an API sends GET requests. Send a request to an API supports POST, PUT, PATCH and DELETE with a JSON object body. Both nodes expose the complete JSON object response and limit response size to 256 KiB. The node fails if the status is not accepted, the response is not a JSON object, or the destination is not allowed by the server.
+HTTP: Get Data (Advanced) sends GET requests. HTTP: Make Request (Advanced) supports POST, PUT, PATCH and DELETE with a JSON object body. Both nodes expose the complete JSON object response and limit response size to 256 KiB. The node fails if the status is not accepted, the response is not a JSON object, or the destination is not allowed by the server.
 
 ## Google Sheets append row
 
-Google Sheets: Add a row calls the Sheets API append endpoint. `values` should be an array of cell values in column order, such as `["Order 1042", "Ready", 18]`. The saved `connection` must be a `bearer_token` credential with edit access to the spreadsheet. Google access tokens can expire; the current connection management does not refresh Google tokens, so an expired token must be replaced.
+Google Sheets: Append Row calls the Sheets API append endpoint. `values` is an array of cell values in column order, such as `["ORD-1042", "Paid", 89.9]`. The saved `connection` must be a `bearer_token` credential with edit access to the spreadsheet. Google access tokens can expire; the current connection management does not refresh Google tokens, so an expired token must be replaced.
 
 ## Read and find spreadsheet rows
 
-Google Sheets: Read rows reads a selected range such as `Orders!A1:D200`. It returns the Google ValueRange object. Bind `value_range` with JSON pointer `/values` to the Rows setting of Find matching rows. Column numbering starts at 0, so the first spreadsheet column is 0. The matching rule is case-sensitive and currently supports exact match or contains.
+Google Sheets: Read Rows reads a selected range such as `Orders!A1:D200`. It returns the Google ValueRange object. Bind `value_range` with JSON pointer `/values` to the Rows setting of Filter Rows. Column numbering starts at 0, so the first spreadsheet column is 0. The matching rule is case-sensitive and supports Equals or Contains.
 
 Execution outputs and resolved settings are currently limited to 8 KiB each. Use bounded sheet ranges; large result sets need pagination or a larger output storage design before they can be processed.
 
-## Format text
+## Text: Format
 
-Format text supports trim, uppercase, lowercase and case-sensitive replace. Replace requires a non-empty search value. The output is available as `result` for later nodes.
+Text: Format supports trim, uppercase, lowercase and case-sensitive replace. Replace requires a non-empty search value. The output is available as `result` for later nodes.

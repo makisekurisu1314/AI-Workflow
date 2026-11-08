@@ -172,6 +172,121 @@ pub async fn export(
     Ok(package)
 }
 
+pub async fn duplicate(
+    s: &CanvasServiceDependencies,
+    source_id: WorkflowId,
+    actor: UserId,
+    name: Option<String>,
+) -> Result<Workflow, Error> {
+    let source = WorkflowService::get(
+        &s.workflow_service(),
+        source_id,
+        actor,
+        WorkspacePermission::ReadWorkflows,
+    )
+    .await?;
+    WorkflowService::authorize(
+        &s.workflow_service(),
+        source.workspace_id,
+        actor,
+        WorkspacePermission::CreateWorkflows,
+    )
+    .await?;
+
+    let default_name = format!(
+        "Copy of {}",
+        source.name.chars().take(92).collect::<String>()
+    );
+    let mut name = name.unwrap_or(default_name);
+    name = name.trim().to_owned();
+    if name.is_empty() || name.chars().count() > 100 {
+        return Err(Error::InvalidInput);
+    }
+
+    let mut workflow = Workflow::new(source.workspace_id, actor, name, source.description.clone());
+    workflow.variables = source.variables;
+    workflow.nodes = source.nodes;
+    workflow.edges = source.edges;
+    let ids = workflow
+        .nodes
+        .iter()
+        .map(|node| (node.id, NodeId::new()))
+        .collect::<HashMap<_, _>>();
+    for node in &mut workflow.nodes {
+        node.id = ids[&node.id];
+        remap_bindings(node, &ids)?;
+    }
+    for edge in &mut workflow.edges {
+        edge.id = EdgeId::new();
+        edge.source_node_id = *ids.get(&edge.source_node_id).ok_or(Error::InvalidGraph(
+            "Edge references a node outside the workflow",
+        ))?;
+        edge.target_node_id = *ids.get(&edge.target_node_id).ok_or(Error::InvalidGraph(
+            "Edge references a node outside the workflow",
+        ))?;
+    }
+    WorkflowValidator::validate_draft(&workflow).map_err(Error::InvalidGraph)?;
+    let definitions =
+        NodeTypeService::list(&s.node_type_service(), workflow.workspace_id, actor).await?;
+    let connection_ids = workflow
+        .nodes
+        .iter()
+        .filter_map(|node| {
+            definitions
+                .iter()
+                .find(|definition| {
+                    definition.node_type == node.node_type
+                        && definition.version == node.node_type_version
+                })
+                .filter(|definition| protected_fields(definition).contains(&"connection"))
+                .and_then(|_| node.setting.get("connection"))
+                .and_then(Value::as_str)
+        })
+        .map(|value| {
+            value
+                .parse::<crate::shared::types::id::AiConnectionId>()
+                .map_err(|_| Error::InvalidInput)
+        })
+        .collect::<Result<HashSet<_>, _>>()?;
+    if !connection_ids.is_empty() {
+        let ai = s.ai_service.as_ref().ok_or(Error::InvalidInput)?;
+        let connections = ai
+            .store
+            .connections(workflow.workspace_id, actor)
+            .await
+            .map_err(|_| Error::Storage)?;
+        if connection_ids.iter().any(|id| {
+            !connections
+                .iter()
+                .any(|item| item.id == *id && item.enabled)
+        }) {
+            return Err(Error::InvalidInput);
+        }
+    }
+    let issues =
+        NodeTypeService::validate(&s.node_type_service(), &mut workflow, actor, false, false)
+            .await?;
+    if !issues.is_empty() {
+        return Err(Error::NodeSettings(issues));
+    }
+
+    let mut event = AuditEvent::new(action::WORKFLOW_CREATED, AuditOutcome::Success)
+        .target("workflow", workflow.id.to_string());
+    event.workspace_id = Some(workflow.workspace_id.to_string());
+    event.metadata.workflow_id = Some(workflow.id.to_string());
+    event.metadata.operation = Some("workflow.duplicated".to_owned());
+    event.metadata.changed_fields = vec![
+        "name".to_owned(),
+        "description".to_owned(),
+        "nodes".to_owned(),
+        "edges".to_owned(),
+        "variables".to_owned(),
+    ];
+    s.workflow_repository
+        .create(&workflow, actor, audit::prepare(event))
+        .await
+}
+
 pub async fn preview(
     s: &CanvasServiceDependencies,
     workspace: WorkspaceId,

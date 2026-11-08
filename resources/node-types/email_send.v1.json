@@ -2,19 +2,19 @@
   "node_type": "email_send",
   "version": 1,
   "definition": {
-    "name": "Send an email",
-    "description": "Send a plain-text email using the workspace SMTP configuration.",
+    "name": "Email: Send Email",
+    "description": "Send a plain-text update, such as an order confirmation or a weekly report.",
     "category": "communication",
     "placement": "anywhere",
     "fields": [
-      { "key": "to", "label": "Recipient email", "description": "The person or shared inbox that should receive this message.", "kind": "string", "required": true, "nullable": false, "max_length": 320, "choices": [] },
-      { "key": "subject", "label": "Subject", "description": "A short subject line for the email.", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 200, "choices": [] },
-      { "key": "body", "label": "Message", "description": "The plain-text message to send.", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 8192, "choices": [] }
+      { "key": "to", "label": "To", "description": "Example: customer@example.com.", "kind": "string", "required": true, "nullable": false, "max_length": 320, "choices": [] },
+      { "key": "subject", "label": "Subject", "description": "Example: Your order is confirmed.", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 200, "choices": [] },
+      { "key": "body", "label": "Message", "description": "Write the email message. Rich text and attachments are not supported.", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 8192, "choices": [] }
     ],
-    "inputs": [{ "id": "in", "label": "Start this step" }],
+    "inputs": [{ "id": "in", "label": "Start" }],
     "outputs": [{ "id": "out", "label": "Email sent", "max_connections": null }],
     "execution": { "kind": "email" },
-    "data_outputs": [{ "key": "sent", "label": "Sent", "description": "Whether the SMTP server accepted the email.", "kind": "boolean", "nullable": false }],
+    "data_outputs": [{ "key": "sent", "label": "Email accepted", "description": "True when the email server accepts the message.", "kind": "boolean", "nullable": false }],
     "duration_hint": { "min_ms": 300, "default_ms": 2000, "max_ms": 20000 }
   }
 }

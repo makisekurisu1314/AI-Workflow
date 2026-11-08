@@ -1,0 +1,51 @@
+{
+  "node_type": "trello_create_card",
+  "version": 1,
+  "definition": {
+    "name": "Trello: Create Card",
+    "description": "Add a card to a Trello list, such as creating a card for the weekly stock check.",
+    "category": "project_management",
+    "placement": "anywhere",
+    "fields": [
+      { "key": "connection", "label": "Trello connection", "description": "Choose a connection that can add cards to the board.", "kind": "string", "required": true, "nullable": false, "min_length": 26, "max_length": 26, "choices": [] },
+      { "key": "list_id", "label": "Trello list ID", "description": "Use the ID for the destination list, such as To do. Copy the list ID from its link or ask the board administrator.", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 64, "choices": [] },
+      { "key": "name", "label": "Card title", "description": "Example: Prepare weekly stock report.", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 256, "choices": [] },
+      { "key": "description", "label": "Description", "description": "Add notes or instructions for the person handling the card.", "kind": "string", "required": false, "nullable": false, "min_length": 0, "max_length": 8192, "choices": [], "default": "" }
+    ],
+    "inputs": [{ "id": "in", "label": "Start" }],
+    "outputs": [{ "id": "out", "label": "Card added", "max_connections": null }],
+    "execution": {
+      "kind": "http",
+      "method": "POST",
+      "url": "https://api.trello.com",
+      "path": [
+        { "source": "literal", "value": "1" },
+        { "source": "literal", "value": "cards" }
+      ],
+      "query": {
+        "idList": { "source": "setting", "field": "list_id" },
+        "name": { "source": "setting", "field": "name" },
+        "desc": { "source": "setting", "field": "description" }
+      },
+      "headers": { "accept": { "source": "literal", "value": "application/json" } },
+      "body": null,
+      "credential_injection": { "mode": "bearer" },
+      "response": {
+        "card_id": { "source": "json", "pointer": "/id" },
+        "card_url": { "source": "json", "pointer": "/url" },
+        "card_name": { "source": "json", "pointer": "/name" }
+      },
+      "success_statuses": [200],
+      "max_response_bytes": 262144,
+      "credential_field": "connection",
+      "timeout_seconds": 30,
+      "max_retries": 0
+    },
+    "data_outputs": [
+      { "key": "card_id", "label": "Card ID", "description": "The ID Trello assigned to the card.", "kind": "string", "nullable": false },
+      { "key": "card_url", "label": "Open card", "description": "A link to view the card in Trello.", "kind": "string", "nullable": false },
+      { "key": "card_name", "label": "Card title", "description": "The title saved on the card.", "kind": "string", "nullable": false }
+    ],
+    "duration_hint": { "min_ms": 300, "default_ms": 1500, "max_ms": 8000 }
+  }
+}

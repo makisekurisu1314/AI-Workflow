@@ -1,6 +1,6 @@
 use crate::api::routes::{
     request_auth::user,
-    response::{ApiError, success},
+    response::{ApiError, ApiJson, success},
 };
 use crate::{
     app::state::AppState,
@@ -17,7 +17,7 @@ use axum::{
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
 };
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -25,6 +25,11 @@ use serde::Deserialize;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/analytics/workflows/{workflow_id}/nodes", get(nodes))
+        .route("/api/analytics/workflows/{workflow_id}/report", get(report))
+        .route(
+            "/api/analytics/ai/recommendation/{workflow_id}",
+            post(recommendations),
+        )
         .route(
             "/api/analytics/workflows/{workflow_id}/statistics",
             get(statistics),
@@ -33,6 +38,7 @@ pub fn router() -> Router<AppState> {
         .layer(axum::middleware::from_fn(
             crate::api::routes::no_store::no_store,
         ))
+        .layer(axum::extract::DefaultBodyLimit::max(16 * 1024))
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -56,6 +62,106 @@ struct TrendQuery {
     period: Option<AnalyticsPeriod>,
     interval: Option<AnalyticsInterval>,
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RecommendationRequest {
+    analysis_type: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RecommendationQuery {
+    entry_node_id: Option<crate::shared::types::id::NodeId>,
+}
+
+async fn recommendations(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(value): Path<String>,
+    query: Result<Query<RecommendationQuery>, axum::extract::rejection::QueryRejection>,
+    ApiJson(input): ApiJson<RecommendationRequest>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    if !s
+        .rate_limiter
+        .allow_with_limit(format!("ai_analytics:{actor}"), 10)
+    {
+        return Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "AI_ANALYTICS_RATE_LIMITED",
+            "Too many analytics recommendation requests",
+        ));
+    }
+    let workflow = value.parse().map_err(|_| Error::InvalidInput)?;
+    let Query(query) = query.map_err(|_| Error::InvalidInput)?;
+    let mut range = AnalyticsService::range(
+        None,
+        None,
+        AnalyticsPeriod::Month,
+        None,
+        crate::modules::execution::domain::execution::ExecutionMode::Published,
+    )?;
+    range.entry_node_id = query.entry_node_id;
+    let analytics = s.analytics_service();
+    let statistics =
+        AnalyticsService::statistics(&analytics, actor, workflow, range.clone()).await?;
+    let nodes = AnalyticsService::nodes(&analytics, actor, workflow, range).await?;
+    let ai =
+        s.ai.as_deref()
+            .ok_or_else(|| crate::modules::ai::api::error("AI_UNAVAILABLE"))?;
+    let result = crate::modules::analytics::application::recommendation_service::generate(
+        ai,
+        statistics.workspace_id,
+        workflow,
+        actor,
+        &input.analysis_type,
+        &statistics,
+        &nodes,
+    )
+    .await
+    .map_err(crate::modules::ai::api::error)?;
+    Ok(success(result).into_response())
+}
+
+async fn report(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(value): Path<String>,
+    query: Result<Query<StatisticsQuery>, axum::extract::rejection::QueryRejection>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    let Query(query) = query.map_err(|_| Error::InvalidInput)?;
+    let workflow = value.parse().map_err(|_| Error::InvalidInput)?;
+    let mut range = AnalyticsService::range(
+        query.from,
+        query.to,
+        AnalyticsPeriod::Month,
+        query.version,
+        query.mode.unwrap_or_default(),
+    )?;
+    range.entry_node_id = query.entry_node_id;
+    let interval = match (query.from, query.to) {
+        (Some(from), Some(to)) if to - from <= chrono::Duration::days(1) => AnalyticsInterval::Hour,
+        _ => AnalyticsInterval::Day,
+    };
+    let report =
+        AnalyticsService::report(&s.analytics_service(), actor, workflow, range, interval).await?;
+    let mut response = axum::Json(report).into_response();
+    let filename = format!("attachment; filename=workflow-{workflow}-analytics.json");
+    let disposition = axum::http::HeaderValue::from_bytes(filename.as_bytes()).map_err(|_| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "INTERNAL_ERROR",
+            "Analytics service unavailable",
+        )
+    })?;
+    response
+        .headers_mut()
+        .insert(axum::http::header::CONTENT_DISPOSITION, disposition);
+    Ok(response)
+}
+
 async fn statistics(
     State(s): State<AppState>,
     headers: HeaderMap,

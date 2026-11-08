@@ -1,0 +1,32 @@
+{
+  "node_type": "trello_move_card",
+  "version": 1,
+  "definition": {
+    "name": "Trello: Move Card",
+    "description": "Move a Trello card to another list, such as moving a completed order to Done.",
+    "category": "project_management",
+    "placement": "anywhere",
+    "fields": [
+      { "key": "connection", "label": "Trello connection", "description": "Choose a connection with permission to move cards on the board.", "kind": "string", "required": true, "nullable": false, "min_length": 26, "max_length": 26, "choices": [] },
+      { "key": "card_id", "label": "Card ID", "description": "Enter the ID of the card to move.", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 64, "choices": [] },
+      { "key": "list_id", "label": "Destination list ID", "description": "Enter the ID of the destination list, such as In progress or Done.", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 64, "choices": [] }
+    ],
+    "inputs": [{ "id": "in", "label": "Start" }],
+    "outputs": [{ "id": "out", "label": "Card moved", "max_connections": null }],
+    "execution": {
+      "kind": "http", "method": "PUT", "url": "https://api.trello.com",
+      "path": [{ "source": "literal", "value": "1" }, { "source": "literal", "value": "cards" }, { "source": "setting", "field": "card_id" }],
+      "query": { "idList": { "source": "setting", "field": "list_id" } },
+      "headers": { "accept": { "source": "literal", "value": "application/json" } }, "body": null,
+      "credential_injection": { "mode": "bearer" },
+      "response": { "card_id": { "source": "json", "pointer": "/id" }, "card_url": { "source": "json", "pointer": "/url" }, "list_id": { "source": "json", "pointer": "/idList" } },
+      "success_statuses": [200], "max_response_bytes": 65536, "credential_field": "connection", "timeout_seconds": 30, "max_retries": 0
+    },
+    "data_outputs": [
+      { "key": "card_id", "label": "Card ID", "description": "The ID of the moved card.", "kind": "string", "nullable": false },
+      { "key": "card_url", "label": "Open card", "description": "A link to view the card in Trello.", "kind": "string", "nullable": false },
+      { "key": "list_id", "label": "Destination list ID", "description": "The list that now contains the card.", "kind": "string", "nullable": false }
+    ],
+    "duration_hint": { "min_ms": 300, "default_ms": 1500, "max_ms": 8000 }
+  }
+}

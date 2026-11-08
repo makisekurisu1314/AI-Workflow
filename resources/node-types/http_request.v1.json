@@ -2,16 +2,16 @@
   "node_type": "http_request",
   "version": 1,
   "definition": {
-    "name": "Send a request to an API",
-    "description": "Send JSON to an HTTPS API that is included in the server's allowed host list.",
+    "name": "HTTP: Make Request (Advanced)",
+    "description": "Send or update data in an app that does not have its own node. This option requires API details.",
     "category": "utilities",
     "placement": "anywhere",
     "fields": [
-      { "key": "url", "label": "API URL", "description": "The complete HTTPS endpoint URL. Its host must be listed in EXECUTION_HTTP_ALLOWED_HOSTS.", "kind": "string", "required": true, "nullable": false, "min_length": 8, "max_length": 2048, "choices": [] },
-      { "key": "method", "label": "Method", "description": "Choose a method that can send a JSON body.", "kind": "string", "required": true, "nullable": false, "choices": ["POST", "PUT", "PATCH", "DELETE"], "choice_labels": {"POST": "Create (POST)", "PUT": "Replace (PUT)", "PATCH": "Update (PATCH)", "DELETE": "Delete (DELETE)"} },
-      { "key": "body", "label": "JSON body", "description": "The JSON object to send to the API.", "kind": "object", "required": true, "nullable": false, "choices": [] }
+      { "key": "url", "label": "HTTPS address", "description": "Paste the full address supplied by the app or its administrator. Example: https://api.example.com/orders. The server administrator must allow this address.", "kind": "string", "required": true, "nullable": false, "min_length": 8, "max_length": 2048, "choices": [] },
+      { "key": "method", "label": "Action", "description": "Choose the action required by the app. Delete permanently removes information.", "kind": "string", "required": true, "nullable": false, "choices": ["POST", "PUT", "PATCH", "DELETE"], "choice_labels": {"POST": "Send or create", "PUT": "Replace all details", "PATCH": "Update selected details", "DELETE": "Delete (permanent)"} },
+      { "key": "body", "label": "Data to send (JSON)", "description": "Enter the exact JSON format required by the app. Example: {\"status\":\"ready\"}.", "kind": "object", "required": true, "nullable": false, "choices": [] }
     ],
-    "inputs": [{ "id": "in", "label": "Start this step" }],
+    "inputs": [{ "id": "in", "label": "Start" }],
     "outputs": [{ "id": "out", "label": "Request complete", "max_connections": null }],
     "execution": {
       "kind": "http",
@@ -29,7 +29,7 @@
       "timeout_seconds": 30,
       "max_retries": 0
     },
-    "data_outputs": [{ "key": "response", "label": "API response", "description": "The JSON object returned by the API.", "kind": "object", "nullable": false }],
+    "data_outputs": [{ "key": "response", "label": "Response from the app", "description": "The JSON data returned by the other app.", "kind": "object", "nullable": false }],
     "duration_hint": { "min_ms": 200, "default_ms": 1500, "max_ms": 10000 }
   }
 }

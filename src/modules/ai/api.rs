@@ -67,7 +67,7 @@ pub fn router() -> Router<AppState> {
         ))
 }
 
-fn error(code: &'static str) -> ApiError {
+pub(crate) fn error(code: &'static str) -> ApiError {
     let status = match code {
         "AI_INVALID_INPUT" | "AI_INVALID_SCHEMA" => StatusCode::BAD_REQUEST,
         "AI_FORBIDDEN" => StatusCode::FORBIDDEN,

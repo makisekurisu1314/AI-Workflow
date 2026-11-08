@@ -2,15 +2,15 @@
   "node_type": "ai_extract_data",
   "version": 1,
   "definition": {
-    "name": "Extract information",
-    "description": "Turn text into named fields, such as a person, date or amount, for the next step.",
+    "name": "AI: Extract Information",
+    "description": "Extract details such as an invoice number, supplier, and due date from text.",
     "category": "ai",
     "placement": "anywhere",
     "fields": [
       {
         "key": "connection",
-        "label": "AI connection",
-        "description": "Leave empty to use the workspace or platform default.",
+        "label": "AI service",
+        "description": "Choose an AI service. Leave blank to use the workspace default.",
         "kind": "string",
         "required": false,
         "nullable": false,
@@ -21,8 +21,8 @@
       },
       {
         "key": "model",
-        "label": "Model override",
-        "description": "Leave empty to use the selected connection model.",
+        "label": "AI model (optional)",
+        "description": "Choose a different model if needed. Leave blank to use the selected service default.",
         "kind": "string",
         "required": false,
         "nullable": false,
@@ -33,8 +33,8 @@
       },
       {
         "key": "instruction",
-        "label": "Instructions",
-        "description": "Describe what the AI should do.",
+        "label": "Instruction",
+        "description": "Example: Find the invoice number, supplier name, and due date.",
         "kind": "string",
         "required": false,
         "nullable": false,
@@ -45,8 +45,8 @@
       },
       {
         "key": "input",
-        "label": "Text or question",
-        "description": "Enter text or bind an earlier step output.",
+        "label": "Text to read",
+        "description": "Enter text or connect text from an earlier step.",
         "kind": "string",
         "required": true,
         "nullable": false,
@@ -56,8 +56,8 @@
       },
       {
         "key": "max_output_tokens",
-        "label": "Maximum response tokens",
-        "description": "Limits response length and reserves workspace allowance.",
+        "label": "Answer length",
+        "description": "Use the default for most tasks. Increase it only when you need more extracted details.",
         "kind": "integer",
         "required": true,
         "nullable": false,
@@ -68,8 +68,8 @@
       },
       {
         "key": "schema",
-        "label": "Fields to extract",
-        "description": "Strict object schema: declare properties, require every field and disable additional properties. Use nullable types for unknown values.",
+        "label": "Fields to return (JSON)",
+        "description": "List the details you need. Example: invoice_number, supplier, due_date. The editor expects a JSON object schema.",
         "kind": "object",
         "required": true,
         "nullable": false,
@@ -97,7 +97,7 @@
     "outputs": [
       {
         "id": "next",
-        "label": "Continue",
+        "label": "Next step",
         "max_connections": null
       }
     ],
@@ -107,22 +107,22 @@
     "data_outputs": [
       {
         "key": "data",
-        "label": "Extracted information",
-        "description": "Validated JSON object. Reference its fields with a JSON pointer.",
+        "label": "Details found",
+        "description": "The details AI found, returned as structured fields.",
         "kind": "object",
         "nullable": false
       },
       {
         "key": "model",
-        "label": "Reported model",
-        "description": "Reported model",
+        "label": "AI model used",
+        "description": "The model that produced the answer.",
         "kind": "string",
         "nullable": false
       },
       {
         "key": "usage",
-        "label": "Reported token usage",
-        "description": "Reported token usage",
+        "label": "AI usage",
+        "description": "Token usage reported by the AI service.",
         "kind": "object",
         "nullable": false
       }

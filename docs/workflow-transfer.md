@@ -1,6 +1,19 @@
 
 # Workflow JSON import/export
 
+## Duplicate a Workflow
+
+`POST /api/workflows/{workflow_id}/duplicate` requires `workflows.read` on the source Workflow and `workflows.create` in its Workspace. It creates a new draft from the current graph, variables, settings, and bindings. The new Workflow, node, and edge IDs are generated and node-output bindings are remapped. Existing same-Workspace credential and AI connection references are retained after current permission and node configuration validation.
+
+Publication history, executions, trigger activation, and task links are not copied. The source may be published; the duplicate always starts as a draft. The optional body name overrides the default `Copy of {source name}` and must be 1–100 characters.
+
+```powershell
+$copy = Invoke-RestMethod "$base/api/workflows/$workflowId/duplicate" `
+    -Method Post -Headers $headers -ContentType 'application/json' `
+    -Body (@{} | ConvertTo-Json -Compress)
+$copy.data.workflow
+```
+
 Workflow files use a versioned JSON package with `format: "ai_workflow.workflow"` and `format_version: 1`.
 
 - `GET /api/workflows/{workflow_id}/export` requires `workflows.read` and downloads a raw `.json` attachment.

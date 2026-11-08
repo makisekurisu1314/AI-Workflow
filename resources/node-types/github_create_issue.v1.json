@@ -2,15 +2,15 @@
   "node_type": "github_create_issue",
   "version": 1,
   "definition": {
-    "name": "GitHub: Create a work item",
-    "description": "Create a GitHub issue to record a task, report a problem, or request a change.",
+    "name": "GitHub: Create Issue",
+    "description": "Create an issue for a bug report, customer request, or follow-up task.",
     "category": "tasks",
     "placement": "anywhere",
     "fields": [
       {
         "key": "connection",
         "label": "GitHub connection",
-        "description": "Choose a saved GitHub connection with permission to create issues in this repository.",
+        "description": "Choose a connection that can create issues in this project.",
         "kind": "string",
         "required": true,
         "nullable": false,
@@ -20,8 +20,8 @@
       },
       {
         "key": "owner",
-        "label": "Repository owner",
-        "description": "The account or organization before the repository name. For github.com/my-team/my-project, enter my-team.",
+        "label": "Account or organization",
+        "description": "Enter the GitHub username or organization from the project web address. Example: my-team.",
         "kind": "string",
         "required": true,
         "nullable": false,
@@ -31,8 +31,8 @@
       },
       {
         "key": "repository",
-        "label": "Repository name",
-        "description": "The project name. For github.com/my-team/my-project, enter my-project.",
+        "label": "Repository",
+        "description": "Enter the project name from the web address. Example: order-service.",
         "kind": "string",
         "required": true,
         "nullable": false,
@@ -42,8 +42,8 @@
       },
       {
         "key": "title",
-        "label": "Title",
-        "description": "A short description of what needs doing. Example: Review this week's report.",
+        "label": "Issue title",
+        "description": "Example: Review the failed payment report.",
         "kind": "string",
         "required": true,
         "nullable": false,
@@ -53,8 +53,8 @@
       },
       {
         "key": "details",
-        "label": "Details",
-        "description": "Optional background or instructions for the person doing the work.",
+        "label": "Description (optional)",
+        "description": "Add steps, background, or other details for the issue.",
         "kind": "string",
         "required": false,
         "nullable": false,
@@ -67,13 +67,13 @@
     "inputs": [
       {
         "id": "in",
-        "label": "Start this step"
+        "label": "Start"
       }
     ],
     "outputs": [
       {
         "id": "out",
-        "label": "Done",
+        "label": "Task created",
         "max_connections": null
       }
     ],
@@ -151,15 +151,15 @@
     "data_outputs": [
       {
         "key": "issue_number",
-        "label": "Work item number",
-        "description": "The number GitHub assigned to this issue.",
+        "label": "Task number",
+        "description": "The number GitHub assigned to the task.",
         "kind": "integer",
         "nullable": false
       },
       {
         "key": "issue_url",
-        "label": "Open work item",
-        "description": "A link to view the created issue in GitHub.",
+        "label": "Open task",
+        "description": "A link to view the task in GitHub.",
         "kind": "string",
         "nullable": false
       }

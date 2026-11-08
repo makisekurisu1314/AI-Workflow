@@ -2,8 +2,8 @@
   "node_type": "webhook_trigger",
   "version": 1,
   "definition": {
-    "name": "When a request arrives",
-    "description": "Start this path when another service calls its protected webhook address.",
+    "name": "Webhook Trigger",
+    "description": "Start this workflow when another app sends data, such as a new order from your online store. Find the webhook address in workflow trigger settings.",
     "category": "triggers",
     "placement": "start_only",
     "fields": [],
@@ -12,7 +12,7 @@
     "outputs": [
       {
         "id": "next",
-        "label": "Continue",
+        "label": "Next step",
         "max_connections": null
       }
     ],

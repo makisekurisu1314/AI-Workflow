@@ -2,17 +2,17 @@
   "node_type": "google_sheets_append_row",
   "version": 1,
   "definition": {
-    "name": "Google Sheets: Add a row",
-    "description": "Append values to a spreadsheet using a saved Google bearer-token connection with edit access.",
+    "name": "Google Sheets: Append Row",
+    "description": "Add a new row to the bottom of a sheet, such as saving a completed order.",
     "category": "productivity",
     "placement": "anywhere",
     "fields": [
-      { "key": "connection", "label": "Google connection", "description": "Choose a saved bearer-token connection with permission to edit this spreadsheet.", "kind": "string", "required": true, "nullable": false, "min_length": 26, "max_length": 26, "choices": [] },
-      { "key": "spreadsheet_id", "label": "Spreadsheet ID", "description": "Copy the ID from the spreadsheet URL between /d/ and /edit.", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 256, "choices": [] },
-      { "key": "range", "label": "Sheet and starting cell", "description": "For example: Sheet1!A1. The API appends after the last row in the selected table.", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 256, "choices": [] },
-      { "key": "values", "label": "Row values", "description": "Enter the cell values in column order, or connect an array from an earlier step.", "kind": "array", "required": true, "nullable": false, "choices": [] }
+      { "key": "connection", "label": "Google Sheets connection", "description": "Choose a connection with edit access to the spreadsheet.", "kind": "string", "required": true, "nullable": false, "min_length": 26, "max_length": 26, "choices": [] },
+      { "key": "spreadsheet_id", "label": "Spreadsheet ID", "description": "Copy the ID from the spreadsheet address between /d/ and /edit.", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 256, "choices": [] },
+      { "key": "range", "label": "Sheet and first cell", "description": "Example: Orders!A1. The row is added after existing rows.", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 256, "choices": [] },
+      { "key": "values", "label": "Row values", "description": "Enter valid JSON values in column order, for example [\"ORD-1042\", \"Paid\", 89.9], or connect a list from an earlier step.", "kind": "array", "required": true, "nullable": false, "choices": [] }
     ],
-    "inputs": [{ "id": "in", "label": "Start this step" }],
+    "inputs": [{ "id": "in", "label": "Start" }],
     "outputs": [{ "id": "out", "label": "Row added", "max_connections": null }],
     "execution": {
       "kind": "http",
@@ -39,8 +39,8 @@
       "max_retries": 0
     },
     "data_outputs": [
-      { "key": "updated_range", "label": "Updated range", "description": "The range of cells that received the row.", "kind": "string", "nullable": false },
-      { "key": "updated_rows", "label": "Rows added", "description": "The number of rows appended.", "kind": "integer", "nullable": false }
+      { "key": "updated_range", "label": "Cells updated", "description": "The spreadsheet cells that received the new values.", "kind": "string", "nullable": false },
+      { "key": "updated_rows", "label": "Rows added", "description": "The number of rows added.", "kind": "integer", "nullable": false }
     ],
     "duration_hint": { "min_ms": 300, "default_ms": 2000, "max_ms": 10000 }
   }

@@ -5,8 +5,11 @@ import { DialogShell } from './DialogShell'
 const categoryLabels = {
   ai: 'AI',
   communication: 'Communication',
-  control: 'Logic',
+  control: 'Flow control',
   tasks: 'Tasks',
+  crm: 'CRM',
+  inventory: 'Inventory',
+  project_management: 'Project management',
   triggers: 'Triggers',
   data: 'Data',
   productivity: 'Productivity',
@@ -20,6 +23,9 @@ const categoryOrder = [
   'data',
   'productivity',
   'tasks',
+  'crm',
+  'inventory',
+  'project_management',
   'communication',
   'utilities',
 ]
@@ -28,31 +34,31 @@ function addNodePresets(definitions) {
   const presets = [
     {
       node_type: 'ai_generate_text',
-      name: 'AI: Summarize text',
+      name: 'AI: Summarize Text',
       description: 'Create a concise summary of the input.',
       instruction: 'Summarize the provided text in a concise list of key points.',
     },
     {
       node_type: 'ai_generate_text',
-      name: 'AI: Translate text',
+      name: 'AI: Translate Text',
       description: 'Translate the input while preserving its meaning.',
       instruction: 'Translate the provided text into the requested language. Preserve its meaning and tone.',
     },
     {
       node_type: 'ai_generate_text',
-      name: 'AI: Extract action items',
+      name: 'AI: Extract Action Items',
       description: 'Find clear tasks and next steps in the input.',
       instruction: 'Extract concrete action items from the provided text. Return a concise numbered list.',
     },
     {
       node_type: 'condition',
-      name: 'Check approval',
+      name: 'If / Else: Check Approval',
       description: 'Continue through Yes when approval equals approved.',
       setting: { variable: 'approval', operator: 'equals', value: 'approved' },
     },
     {
       node_type: 'condition',
-      name: 'Check rejection',
+      name: 'If / Else: Check Rejection',
       description: 'Continue through Yes when approval is not approved.',
       setting: { variable: 'approval', operator: 'not_equals', value: 'approved' },
     },
@@ -109,12 +115,11 @@ function NodeDetails({ definition }) {
           {fields.map((field) => (
             <div key={field.key}>
               <span>{field.label || field.key}</span>
-              <small>{field.required ? 'Required' : 'Optional'} · {field.kind}</small>
+              <small>{field.required ? 'Required' : 'Optional'}</small>
             </div>
           ))}
         </div>
       )}
-      <small className="workflow-library-version">{definition.node_type} · v{definition.version}</small>
     </div>
   )
 }
@@ -221,8 +226,8 @@ export function WorkflowNodeLibrary({
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search name, setting or port"
-              aria-label="Search nodes, settings, and ports"
+              placeholder="Search nodes by name or app"
+              aria-label="Search workflow nodes"
             />
             {query && (
               <button type="button" aria-label="Clear search" onClick={() => setQuery('')}>
@@ -313,11 +318,11 @@ export function WorkflowNodeLibrary({
           <div className="workflow-node-guide">
             <section>
               <h3>Add and configure nodes</h3>
-              <p>Search or filter the library, then click a node or drag it onto the canvas. Select a node to edit its settings in the inspector. Expand a library item to see its inputs, outputs, and required settings.</p>
+              <p>Search for a node by app or action, then click it or drag it onto the canvas. Select a node to configure it. Expand an item to see its inputs, outputs, and required settings.</p>
             </section>
             <section>
               <h3>Connect nodes</h3>
-              <p>Click an output on the first node, then click an input on the next node. Connect each path from a trigger through the steps you want to run. Select a connection to inspect or remove it.</p>
+              <p>Click an output on one node, then click an input on the next node. Connect each path from a trigger through the actions you want to run. Select a line to inspect or remove it.</p>
             </section>
             <section>
               <h3>Choose a trigger</h3>
@@ -330,7 +335,7 @@ export function WorkflowNodeLibrary({
             </section>
             <section>
               <h3>Workflows with multiple triggers</h3>
-              <p>Each trigger starts its own path. When a workflow contains triggers, every starting path must begin with a trigger.</p>
+              <p>Each trigger starts its own path. When a workflow has multiple triggers, each path must begin with a trigger.</p>
             </section>
           </div>
         </DialogShell>

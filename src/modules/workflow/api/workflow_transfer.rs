@@ -21,6 +21,7 @@ use axum::{
 pub(super) fn router() -> Router<AppState> {
     Router::new()
         .route("/api/workflows/{workflow_id}/export", get(export))
+        .route("/api/workflows/{workflow_id}/duplicate", post(duplicate))
         .route(
             "/api/workspaces/{workspace_id}/workflows/import",
             post(import),
@@ -33,6 +34,25 @@ pub(super) fn router() -> Router<AppState> {
         .layer(axum::middleware::from_fn(
             crate::api::routes::no_store::no_store,
         ))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DuplicateRequest {
+    name: Option<String>,
+}
+
+async fn duplicate(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(value): Path<String>,
+    ApiJson(input): ApiJson<DuplicateRequest>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    let source = workflow_id(&value)?;
+    let workflow =
+        workflow_transfer::duplicate(&s.canvas_service(), source, actor, input.name).await?;
+    Ok((StatusCode::CREATED, success(CanvasResponse::from(workflow))).into_response())
 }
 
 async fn export(

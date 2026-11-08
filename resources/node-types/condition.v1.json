@@ -2,15 +2,15 @@
   "node_type": "condition",
   "version": 1,
   "definition": {
-    "name": "Choose a path",
-    "description": "Check a value and choose what happens next. Example: if approval equals approved, follow Yes; otherwise follow No.",
+    "name": "If / Else",
+    "description": "Send data down one of two paths. Example: if an order status is Paid, follow Yes; otherwise follow No.",
     "category": "control",
     "placement": "anywhere",
     "fields": [
       {
         "key": "variable",
         "label": "Value to check",
-        "description": "Enter the name of a workflow input or variable. Example: approval. This step checks its text value.",
+        "description": "Enter the input or variable name, such as order_status.",
         "kind": "string",
         "required": true,
         "nullable": false,
@@ -20,8 +20,8 @@
       },
       {
         "key": "operator",
-        "label": "Check whether it",
-        "description": "Choose how to compare the value with the text below.",
+        "label": "Condition",
+        "description": "Choose whether the value should match the text below.",
         "kind": "string",
         "required": true,
         "nullable": false,
@@ -33,14 +33,14 @@
         ],
         "default": "equals",
         "choice_labels": {
-          "equals": "is the same as",
-          "not_equals": "is different from"
+          "equals": "Equals",
+          "not_equals": "Does not equal"
         }
       },
       {
         "key": "value",
-        "label": "Compare with",
-        "description": "The text to compare against. Example: approved. Uppercase letters and spaces must match exactly.",
+        "label": "Compare to",
+        "description": "Example: Paid. Uppercase letters and spaces must match exactly.",
         "kind": "string",
         "required": true,
         "nullable": false,
@@ -52,7 +52,7 @@
     "inputs": [
       {
         "id": "in",
-        "label": "Start this check"
+        "label": "Check this value"
       }
     ],
     "outputs": [
@@ -74,7 +74,7 @@
       {
         "key": "matched",
         "label": "Did it match?",
-        "description": "Yes when the comparison matches; otherwise No.",
+        "description": "True when the value matches; otherwise false.",
         "kind": "boolean",
         "nullable": false
       }

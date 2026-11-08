@@ -17,6 +17,51 @@ pub struct MongoNodeTypeRepository {
     database: Database,
 }
 
+fn presentation_update(existing: &NodeType, desired: &NodeType) -> Option<NodeType> {
+    if existing.fields.len() != desired.fields.len()
+        || existing.inputs.len() != desired.inputs.len()
+        || existing.outputs.len() != desired.outputs.len()
+        || existing.data_outputs.len() != desired.data_outputs.len()
+    {
+        return None;
+    }
+
+    let mut updated = existing.clone();
+    updated.name = desired.name.clone();
+    updated.description = desired.description.clone();
+    updated.category = desired.category.clone();
+
+    for (field, target) in updated.fields.iter_mut().zip(&desired.fields) {
+        if field.key != target.key {
+            return None;
+        }
+        field.label = target.label.clone();
+        field.description = target.description.clone();
+        field.choice_labels = target.choice_labels.clone();
+    }
+    for (port, target) in updated.inputs.iter_mut().zip(&desired.inputs) {
+        if port.id != target.id {
+            return None;
+        }
+        port.label = target.label.clone();
+    }
+    for (port, target) in updated.outputs.iter_mut().zip(&desired.outputs) {
+        if port.id != target.id {
+            return None;
+        }
+        port.label = target.label.clone();
+    }
+    for (output, target) in updated.data_outputs.iter_mut().zip(&desired.data_outputs) {
+        if output.key != target.key {
+            return None;
+        }
+        output.label = target.label.clone();
+        output.description = target.description.clone();
+    }
+
+    (updated == *desired).then_some(updated)
+}
+
 impl MongoNodeTypeRepository {
     pub fn from_database(database: Database) -> Self {
         Self {
@@ -43,19 +88,33 @@ impl MongoNodeTypeRepository {
             definition
                 .validate_definition(true)
                 .map_err(mongodb::error::Error::custom)?;
-            let filter = doc! { "workspace_id": null, "node_type": &definition.node_type, "version": i64::from(definition.version) };
+            let filter = doc! { "workspace_id": null, "builtin": true, "node_type": &definition.node_type, "version": i64::from(definition.version) };
             let document =
                 bson::serialize_to_document(definition).map_err(mongodb::error::Error::custom)?;
             self.collection
                 .update_one(filter.clone(), doc! { "$setOnInsert": document })
                 .upsert(true)
                 .await?;
-            let stored = self.collection.find_one(filter).await?;
-            if stored.as_ref() != Some(definition) {
-                return Err(mongodb::error::Error::custom(format!(
-                    "System node {} version {} differs from installed definition; use a new version",
-                    definition.node_type, definition.version
-                )));
+            let stored = self.collection.find_one(filter.clone()).await?;
+            match stored {
+                None => {
+                    return Err(mongodb::error::Error::custom(format!(
+                        "System node {} version {} was not installed",
+                        definition.node_type, definition.version
+                    )));
+                }
+                Some(stored) if stored == *definition => {}
+                Some(stored) => {
+                    let Some(updated) = presentation_update(&stored, definition) else {
+                        return Err(mongodb::error::Error::custom(format!(
+                            "System node {} version {} changed outside its presentation metadata; use a new version",
+                            definition.node_type, definition.version
+                        )));
+                    };
+                    self.collection
+                        .replace_one(filter, updated)
+                        .await?;
+                }
             }
         }
         Ok(())

@@ -12,6 +12,78 @@ use chrono::{DateTime, Datelike, Duration, Utc};
 
 pub struct AnalyticsService;
 impl AnalyticsService {
+    pub async fn report(
+        s: &AnalyticsServiceDependencies,
+        actor: UserId,
+        workflow: WorkflowId,
+        range: AnalyticsRange,
+        interval: AnalyticsInterval,
+    ) -> Result<crate::modules::analytics::domain::WorkflowAnalyticsReport, Error> {
+        let statistics = Self::statistics(s, actor, workflow, range.clone()).await?;
+        let workspace = statistics.workspace_id;
+        let (trend, nodes) = tokio::try_join!(
+            Self::trend(s, actor, workspace, Some(workflow), range.clone(), interval),
+            Self::nodes(s, actor, workflow, range),
+        )?;
+        let recommendations = Self::recommendations(&nodes);
+        let mut event = AuditEvent::new(action::ANALYTICS_ACCESS, AuditOutcome::Success)
+            .target("workflow", workflow);
+        event.workspace_id = Some(workspace.to_string());
+        event.metadata.operation = Some("report_export".into());
+        audit::record(&s.audit, event).await;
+        Ok(crate::modules::analytics::domain::WorkflowAnalyticsReport {
+            generated_at: Utc::now(),
+            statistics,
+            trend,
+            nodes,
+            recommendations,
+        })
+    }
+
+    fn recommendations(
+        report: &crate::modules::analytics::domain::NodePerformanceReport,
+    ) -> Vec<crate::modules::analytics::domain::AnalyticsRecommendation> {
+        use crate::modules::analytics::domain::AnalyticsRecommendation;
+        let mut recommendations = Vec::new();
+        if let Some(node) = report
+            .nodes
+            .iter()
+            .filter(|node| node.duration_samples >= 5)
+            .filter(|node| {
+                node.average_duration_ms
+                    .is_some_and(|duration| duration > 0.0)
+            })
+            .max_by(|left, right| {
+                left.average_duration_ms
+                    .unwrap_or_default()
+                    .total_cmp(&right.average_duration_ms.unwrap_or_default())
+            })
+        {
+            recommendations.push(AnalyticsRecommendation {
+                kind: "slowest_observed_node".to_owned(),
+                node_id: Some(node.node_id),
+                message: "This node has the highest average duration among nodes with at least five measured runs.".to_owned(),
+                suggestion: "Review external service latency, response size, and repeated requests before changing the workflow.".to_owned(),
+            });
+        }
+        for node in &report.nodes {
+            let samples = node.completed_runs + node.failed_runs;
+            if samples >= 5 && node.failure_rate.is_some_and(|rate| rate >= 0.2) {
+                recommendations.push(AnalyticsRecommendation {
+                    kind: "frequent_failures".to_owned(),
+                    node_id: Some(node.node_id),
+                    message: format!(
+                        "This node failed in {:.0}% of completed or failed runs.",
+                        node.failure_rate.unwrap_or_default() * 100.0
+                    ),
+                    suggestion: "Review this node's settings, credentials, and recent execution error codes.".to_owned(),
+                });
+            }
+        }
+        recommendations.truncate(20);
+        recommendations
+    }
+
     pub async fn nodes(
         s: &AnalyticsServiceDependencies,
         actor: UserId,

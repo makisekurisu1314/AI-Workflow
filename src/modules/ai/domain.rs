@@ -83,6 +83,10 @@ pub enum AiSource {
     WorkflowDraft {
         request_key: String,
     },
+    WorkflowAnalysis {
+        workflow: crate::shared::types::id::WorkflowId,
+        request_key: String,
+    },
     Execution {
         execution: ExecutionId,
         node: NodeId,

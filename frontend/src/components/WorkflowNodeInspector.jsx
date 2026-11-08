@@ -271,7 +271,7 @@ export function WorkflowNodeInspector({
         </span>
         <div>
           <strong>{definition?.name || node.name || node.node_type}</strong>
-          <small>{node.node_type} - v{node.node_type_version}</small>
+          <small>Node settings</small>
         </div>
         <button
           className="workflow-panel-toggle"
@@ -497,14 +497,6 @@ export function WorkflowNodeInspector({
                   }
                 />
               </label>
-            </div>
-            <div className="workflow-node-metadata">
-              <span>Node type</span>
-              <strong>{node.node_type}</strong>
-              <span>Version</span>
-              <strong>{node.node_type_version}</strong>
-              <span>Node ID</span>
-              <strong>{node.id}</strong>
             </div>
             {!readOnly && (
               <button

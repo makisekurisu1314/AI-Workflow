@@ -170,7 +170,29 @@ impl Mailer for SmtpMailer {
             .send(message)
             .await
             .map(|_| ())
-            .map_err(|_| "SMTP delivery failed".to_owned())
+            .map_err(|error| {
+                let category = if error.is_timeout() {
+                    "timeout"
+                } else if error.is_permanent() {
+                    "permanent_rejection"
+                } else if error.is_transient() {
+                    "transient_rejection"
+                } else if error.is_client() {
+                    "client_error"
+                } else if error.is_response() {
+                    "response_error"
+                } else if error.is_transport_shutdown() {
+                    "transport_shutdown"
+                } else {
+                    "connection_or_tls_error"
+                };
+                let status = error
+                    .status()
+                    .map(u16::from)
+                    .map(|code| format!(" status={code}"))
+                    .unwrap_or_default();
+                format!("SMTP delivery failed: {category}{status}")
+            })
     }
 
     async fn send_notification(

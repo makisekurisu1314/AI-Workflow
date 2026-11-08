@@ -5,6 +5,8 @@
 - GET /api/analytics/workflows/{workflow_id}/statistics
 - GET /api/analytics/workflows/{workflow_id}/nodes
 - GET /api/analytics/executions/trend?workspace_id={workspace_id}
+- GET /api/analytics/workflows/{workflow_id}/report
+- POST /api/analytics/ai/recommendation/{workflow_id}
 
 使用 Bearer access token。没有新增独立 Analytics 权限，沿用 workflows.read。只包含未删除 Workspace、未删除 Workflow；任务关联执行还要满足当前 tasks.manage 或当前执行人的 tasks.work、当前验收人的 tasks.review。跨 Workspace 的 workflow_id 返回 404。统计不是 Workspace 全部成员可见的全局任务汇总。
 
@@ -97,3 +99,20 @@ Invoke-RestMethod "$base/api/analytics/workflows/$workflowId/nodes?from=$from&to
 
 
 多入口运行、自动触发和入口筛选见 [触发节点](triggers.md)。
+
+## JSON 报告导出
+
+`GET /api/analytics/workflows/{workflow_id}/report` returns a downloadable JSON attachment containing the statistics, trend, node performance and deterministic rule-based recommendations. It supports the same `mode`, `from`, `to`, `version` and `entry_node_id` filters. Draft mode additionally requires `workflows.update`. The report uses the normal analytics task-visibility filters and does not call an AI provider.
+
+The report may include `slowest_observed_node` when a node has at least five measured runs and positive average duration, and `frequent_failures` when at least five completed or failed runs have a failure rate of at least 20%. Recommendations are inspection hints; they do not modify workflows.
+
+```powershell
+Invoke-WebRequest "$base/api/analytics/workflows/$workflowId/report?from=$from&to=$to" `
+    -Headers $headers -OutFile '.\workflow-analytics.json'
+```
+
+## AI 分析建议
+
+`POST /api/analytics/ai/recommendation/{workflow_id}` accepts `{"analysis_type":"performance"}`. Supported types are `performance`, `reliability`, `bottlenecks` and `optimization`. It uses the most recent 30-day published analytics, optionally narrowed with `entry_node_id`, and requires `workflows.read` plus `credentials.use` for AI access. The Workspace's configured AI connection or enabled platform default is used. Existing AI quotas apply; the endpoint also allows ten requests per actor per 15 minutes per process.
+
+Only aggregate workflow counts and up to twelve nodes with the highest failure/duration metrics are sent to the model. Execution inputs, outputs, mail content and credentials are not included. The API validates the structured response and node references, returns at most eight recommendations, and never applies changes automatically. Treat the returned advice as model-generated guidance that may be incomplete or incorrect.

@@ -1,0 +1,40 @@
+{
+  "node_type": "microsoft_365_create_event",
+  "version": 1,
+  "definition": {
+    "name": "Microsoft 365: Create Calendar Event",
+    "description": "Add an event to the connected Outlook calendar, such as a weekly team check-in.",
+    "category": "productivity",
+    "placement": "anywhere",
+    "fields": [
+      { "key": "connection", "label": "Microsoft 365 connection", "description": "Choose a connection with Calendars.ReadWrite permission.", "kind": "string", "required": true, "nullable": false, "min_length": 26, "max_length": 26, "choices": [] },
+      { "key": "subject", "label": "Event title", "description": "Example: Weekly stock review.", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 255, "choices": [] },
+      { "key": "start", "label": "Start date and time", "description": "ISO 8601 local date and time, for example 2026-11-10T09:00:00.", "kind": "string", "required": true, "nullable": false, "min_length": 19, "max_length": 40, "choices": [] },
+      { "key": "end", "label": "End date and time", "description": "ISO 8601 local date and time, for example 2026-11-10T09:30:00.", "kind": "string", "required": true, "nullable": false, "min_length": 19, "max_length": 40, "choices": [] },
+      { "key": "time_zone", "label": "Time zone", "description": "Use a Microsoft time zone name, for example Singapore Standard Time.", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 100, "choices": [] },
+      { "key": "location", "label": "Location (optional)", "description": "Example: Meeting room 2 or Microsoft Teams.", "kind": "string", "required": false, "nullable": false, "min_length": 0, "max_length": 255, "choices": [], "default": "" }
+    ],
+    "inputs": [{ "id": "in", "label": "Start" }],
+    "outputs": [{ "id": "out", "label": "Event created", "max_connections": null }],
+    "execution": {
+      "kind": "http", "method": "POST", "url": "https://graph.microsoft.com",
+      "path": [{ "source": "literal", "value": "v1.0" }, { "source": "literal", "value": "me" }, { "source": "literal", "value": "events" }],
+      "query": {},
+      "headers": { "accept": { "source": "literal", "value": "application/json" } },
+      "body": { "source": "object", "fields": {
+        "subject": { "source": "setting", "field": "subject" },
+        "start": { "source": "object", "fields": { "dateTime": { "source": "setting", "field": "start" }, "timeZone": { "source": "setting", "field": "time_zone" } } },
+        "end": { "source": "object", "fields": { "dateTime": { "source": "setting", "field": "end" }, "timeZone": { "source": "setting", "field": "time_zone" } } },
+        "location": { "source": "object", "fields": { "displayName": { "source": "setting", "field": "location" } } }
+      } },
+      "credential_injection": { "mode": "bearer" },
+      "response": { "event_id": { "source": "json", "pointer": "/id" }, "event_url": { "source": "json", "pointer": "/webLink" } },
+      "success_statuses": [201], "max_response_bytes": 65536, "credential_field": "connection", "timeout_seconds": 30, "max_retries": 0
+    },
+    "data_outputs": [
+      { "key": "event_id", "label": "Event ID", "description": "The ID Microsoft 365 assigned to the event.", "kind": "string", "nullable": false },
+      { "key": "event_url", "label": "Open event", "description": "A link to view the event in Outlook.", "kind": "string", "nullable": false }
+    ],
+    "duration_hint": { "min_ms": 300, "default_ms": 2000, "max_ms": 15000 }
+  }
+}

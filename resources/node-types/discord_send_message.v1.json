@@ -2,15 +2,15 @@
   "node_type": "discord_send_message",
   "version": 1,
   "definition": {
-    "name": "Discord: Send a message",
-    "description": "Post a message to a Discord text channel. Use this to share an update or let your team know that work is ready.",
+    "name": "Discord: Send Message",
+    "description": "Post an update in a Discord channel, such as sharing the daily sales total in #sales.",
     "category": "communication",
     "placement": "anywhere",
     "fields": [
       {
         "key": "connection",
         "label": "Discord connection",
-        "description": "Choose a saved Discord bot connection. The bot must be able to view this channel and send messages.",
+        "description": "Choose the bot connection that can post in the channel.",
         "kind": "string",
         "required": true,
         "nullable": false,
@@ -20,8 +20,8 @@
       },
       {
         "key": "channel_id",
-        "label": "Channel",
-        "description": "Paste the channel ID: enable Developer Mode in Discord, then right-click the channel and choose Copy Channel ID.",
+        "label": "Channel ID",
+        "description": "Use the channel name as your guide, for example #sales. Copy its ID in Discord: enable Developer Mode, right-click the channel, then choose Copy Channel ID.",
         "kind": "string",
         "required": true,
         "nullable": false,
@@ -32,7 +32,7 @@
       {
         "key": "message",
         "label": "Message",
-        "description": "Write the message to send, or use text from an earlier step. Example: The report is ready for review. Mentions will not notify people.",
+        "description": "Example: Today’s sales total is $1,250. You can also connect text from an earlier step. People mentioned in the text will not be notified.",
         "kind": "string",
         "required": true,
         "nullable": false,
@@ -44,13 +44,13 @@
     "inputs": [
       {
         "id": "in",
-        "label": "Start this step"
+        "label": "Start"
       }
     ],
     "outputs": [
       {
         "id": "out",
-        "label": "Done",
+        "label": "Message sent",
         "max_connections": null
       }
     ],
@@ -120,15 +120,15 @@
     "data_outputs": [
       {
         "key": "message_id",
-        "label": "Sent message ID",
-        "description": "The ID of the message that Discord created.",
+        "label": "Message ID",
+        "description": "The ID Discord assigned to the sent message.",
         "kind": "string",
         "nullable": false
       },
       {
         "key": "channel_id",
-        "label": "Channel ID",
-        "description": "The channel where the message was posted.",
+        "label": "Channel",
+        "description": "The channel that received the message.",
         "kind": "string",
         "nullable": false
       }

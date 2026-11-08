@@ -2,14 +2,14 @@
   "node_type": "http_get",
   "version": 1,
   "definition": {
-    "name": "Get data from an API",
-    "description": "Read JSON from an HTTPS API that is included in the server's allowed host list.",
+    "name": "HTTP: Get Data (Advanced)",
+    "description": "Get data from an app that does not have its own node. This option is intended for API setup.",
     "category": "utilities",
     "placement": "anywhere",
     "fields": [
-      { "key": "url", "label": "API URL", "description": "The complete HTTPS endpoint URL. Its host must be listed in EXECUTION_HTTP_ALLOWED_HOSTS.", "kind": "string", "required": true, "nullable": false, "min_length": 8, "max_length": 2048, "choices": [] }
+      { "key": "url", "label": "HTTPS address", "description": "Paste the full address supplied by the app or its administrator. Example: https://api.example.com/orders. The server administrator must allow this address.", "kind": "string", "required": true, "nullable": false, "min_length": 8, "max_length": 2048, "choices": [] }
     ],
-    "inputs": [{ "id": "in", "label": "Start this step" }],
+    "inputs": [{ "id": "in", "label": "Start" }],
     "outputs": [{ "id": "out", "label": "Data received", "max_connections": null }],
     "execution": {
       "kind": "http",
@@ -25,7 +25,7 @@
       "timeout_seconds": 30,
       "max_retries": 2
     },
-    "data_outputs": [{ "key": "response", "label": "API response", "description": "The JSON object returned by the API.", "kind": "object", "nullable": false }],
+    "data_outputs": [{ "key": "response", "label": "Information received", "description": "The JSON data returned by the other app.", "kind": "object", "nullable": false }],
     "duration_hint": { "min_ms": 150, "default_ms": 1000, "max_ms": 8000 }
   }
 }

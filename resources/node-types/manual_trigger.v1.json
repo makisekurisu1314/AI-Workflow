@@ -2,8 +2,8 @@
   "node_type": "manual_trigger",
   "version": 1,
   "definition": {
-    "name": "Run manually",
-    "description": "Start this path when you choose Run.",
+    "name": "Manual Trigger",
+    "description": "Start a one-off run or test by clicking Run.",
     "category": "triggers",
     "placement": "start_only",
     "fields": [],

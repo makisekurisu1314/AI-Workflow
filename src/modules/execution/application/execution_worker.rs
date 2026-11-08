@@ -222,7 +222,13 @@ async fn execute(
                         .map(|port| port.id.clone())
                         .collect(),
                 },
-                Err(_) => NodeResult::Failed("EMAIL_DELIVERY_FAILED"),
+                Err(error) => {
+                    eprintln!(
+                        "workflow email delivery failed execution={} node={} error={error}",
+                        job.execution.id, job.execution.nodes[job.index].node_id
+                    );
+                    NodeResult::Failed("EMAIL_DELIVERY_FAILED")
+                }
             }
         }
         Some(ExecutionDefinition::Http { .. }) => {

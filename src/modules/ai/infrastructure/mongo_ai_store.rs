@@ -258,6 +258,35 @@ impl MongoAiStore {
                     "workflow_draft",
                 )
             }
+            AiSource::WorkflowAnalysis {
+                workflow,
+                request_key,
+            } => {
+                if !scope.can(context.actor, WorkspacePermission::ReadWorkflows) {
+                    return Err("AI_FORBIDDEN");
+                }
+                let exists = self
+                    .database
+                    .collection::<Document>("workflows")
+                    .find_one(doc! {
+                        "id":workflow.to_string(),
+                        "workspace_id":context.workspace.to_string(),
+                        "deleted":false
+                    })
+                    .session(&mut session)
+                    .await
+                    .map_err(|_| "AI_STORAGE_UNAVAILABLE")?
+                    .is_some();
+                if !exists {
+                    return Err("AI_NOT_FOUND");
+                }
+                (
+                    format!("workflow_analysis:{workflow}:{request_key}"),
+                    None,
+                    None,
+                    "workflow_analysis",
+                )
+            }
             AiSource::Execution {
                 execution,
                 node,

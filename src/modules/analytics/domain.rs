@@ -170,3 +170,21 @@ pub struct NodePerformanceReport {
     pub to: DateTime<Utc>,
     pub nodes: Vec<NodePerformance>,
 }
+
+#[derive(Serialize)]
+pub struct AnalyticsRecommendation {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub node_id: Option<crate::shared::types::id::NodeId>,
+    pub message: String,
+    pub suggestion: String,
+}
+
+#[derive(Serialize)]
+pub struct WorkflowAnalyticsReport {
+    pub generated_at: DateTime<Utc>,
+    pub statistics: WorkflowStatistics,
+    pub trend: ExecutionTrend,
+    pub nodes: NodePerformanceReport,
+    pub recommendations: Vec<AnalyticsRecommendation>,
+}

@@ -29,7 +29,7 @@ JSON 中必须提供 data_outputs，无数据输出时填 []。字段格式及�
 
 当前新增的节点目录、连接配置、设置示例见 [starter-nodes.md](starter-nodes.md)。所有第三方节点均通过 JSON 声明 HTTP 请求和输出映射，没有按平台硬编码执行器。
 
-condition v2 的显示名称为 Choose a path，出口为 Yes / No；底层标识 condition、true、false 不变。v1 文件保持原样，遵守已发布定义不可变规则。节点选择器应按 node_type 分组并优先展示最高 published version；既有画布按自己固定的版本加载。这里的版本记录不是旧结构兼容层。
+系统节点安装时允许同步展示文案：名称、说明、分类、字段标签、选择项标签、连接点标签和结果说明。设置字段、输出结构、连接点标识及执行定义仍不可变；行为变化必须创建新版本。当前条件节点在界面显示为 If / Else，出口仍显示 Yes / No；底层标识 condition、true、false 不变。节点选择器按 node_type 分组并优先展示最高 published version；既有画布仍按保存的版本加载。
 
 设置字段支持可选 choice_labels，将机器选项映射到易懂名称。setting_schema 会同时提供 enum 和 oneOf 中的 const/title，前端显示 title、保存 const。HTTP api_key 凭据注入支持可选 prefix，例如 Discord 使用 "Bot "；前缀最多 64 个可打印 ASCII 字节，用户保存原始 token 即可。
 

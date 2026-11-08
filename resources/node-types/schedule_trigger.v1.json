@@ -2,15 +2,15 @@
   "node_type": "schedule_trigger",
   "version": 1,
   "definition": {
-    "name": "Run on a schedule",
-    "description": "Start this path automatically using your schedule and timezone.",
+    "name": "Schedule Trigger",
+    "description": "Start this workflow automatically at a regular time, such as every day at 9:00 AM.",
     "category": "triggers",
     "placement": "start_only",
     "fields": [
       {
         "key": "cron",
         "label": "Schedule",
-        "description": "Minute hour day month weekday (1=Sunday, 7=Saturday).",
+        "description": "Set Minute to 0 and Hour to 9, then leave Day, Month, and Weekday as * to run every day at 9:00 AM.",
         "kind": "string",
         "required": true,
         "nullable": false,
@@ -21,8 +21,8 @@
       },
       {
         "key": "timezone",
-        "label": "Timezone",
-        "description": "IANA timezone name, for example Asia/Kuala_Lumpur.",
+        "label": "Time zone",
+        "description": "Choose the local time zone for the schedule, such as Asia/Kuala_Lumpur.",
         "kind": "string",
         "required": true,
         "nullable": false,
@@ -37,7 +37,7 @@
     "outputs": [
       {
         "id": "next",
-        "label": "Continue",
+        "label": "Next step",
         "max_connections": null
       }
     ],

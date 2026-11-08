@@ -3021,6 +3021,70 @@ paths:
         }
       }
     }
+  "/api/workflows/{workflow_id}/duplicate":
+    {
+      "post": {
+        "tags": [
+          "Workflows"
+        ],
+        "operationId": "duplicateWorkflow",
+        "summary": "Create a draft copy of a workflow",
+        "description": "Requires workflows.read on the source and workflows.create in its Workspace. Copies the current graph, variables, settings and bindings into a new draft. Assigns new workflow, node and edge IDs and remaps node-output bindings. Existing Workspace credentials and AI connection references are retained after current permission and node-configuration validation. Does not copy publication history, executions, trigger activation or task links. If name is omitted, uses Copy of {source name}.",
+        "x-implementation-status": "implemented",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workflow_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "New editable workflow draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanvasResponse"
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "500": { "$ref": "#/components/responses/ServerError" }
+        }
+      }
+    }
   "/api/workspaces/{workspace_id}/workflows/import":
     {
       "post": {
@@ -5296,6 +5360,69 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/analytics/workflows/{workflow_id}/report:
+    get:
+      operationId: exportWorkflowAnalyticsReport
+      tags: [Analytics]
+      summary: Download a workflow analytics report as JSON
+      description: Requires workflows.read; draft mode additionally requires workflows.update. Returns a JSON attachment containing statistics, execution trend, node performance and deterministic rule-based recommendations. Uses the same visibility filters and date range rules as analytics endpoints. Recommendations require at least five measured samples for slowest-node and frequent-failure findings. Does not call an AI provider.
+      x-implementation-status: implemented
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: workflow_id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+      - name: entry_node_id
+        in: query
+        schema:
+          $ref: '#/components/schemas/Id'
+      - name: mode
+        in: query
+        schema:
+          $ref: '#/components/schemas/ExecutionMode'
+      - name: from
+        in: query
+        schema:
+          type: string
+          format: date-time
+      - name: to
+        in: query
+        schema:
+          type: string
+          format: date-time
+      - name: version
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: JSON report attachment
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowAnalyticsReport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          description: Analytics storage or aggregation temporarily unavailable (ANALYTICS_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/analytics/workflows/{workflow_id}/nodes:
     get:
       operationId: getNodePerformance
@@ -5444,9 +5571,10 @@ paths:
       tags:
       - Analytics
       summary: Generate recommendations
-      description: Authorize access to workflow data before analysis. Return recommendations without applying
-        workflow changes.
-      x-implementation-status: planned
+      description: Requires workflows.read, credentials.use and an enabled AI connection or platform default. Analyzes aggregate execution statistics and node metrics from the last 30 days. Supports performance, reliability, bottlenecks and optimization. Limited to ten requests per actor per process per 15 minutes; AI workspace quotas also apply. Returns structured, bounded recommendations without applying changes. Model output is not a guarantee that recommendations are correct.
+      x-implementation-status: implemented
+      security:
+      - bearerAuth: []
       responses:
         '200':
           description: Success
@@ -5474,6 +5602,18 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
+        '502':
+          description: AI provider returned an invalid response or failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: AI provider is unavailable or disabled.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
       x-source-table: A.51
       parameters:
       - name: entry_node_id
@@ -10657,7 +10797,8 @@ components:
               "execution",
               "validation",
               "workflow_draft",
-              "workflow_edit"
+              "workflow_edit",
+              "workflow_analysis"
             ]
           },
           "structured_output": {
@@ -14514,13 +14655,35 @@ components:
           type: integer
           format: int64
           minimum: 0
+    WorkflowAnalyticsReport:
+      type: object
+      additionalProperties: false
+      required: [generated_at, statistics, trend, nodes, recommendations]
+      properties:
+        generated_at:
+          type: string
+          format: date-time
+        statistics:
+          $ref: '#/components/schemas/Statistics'
+        trend:
+          $ref: '#/components/schemas/ExecutionTrend'
+        nodes:
+          $ref: '#/components/schemas/NodePerformanceReport'
+        recommendations:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/Recommendation'
     Recommendation:
       type: object
+      additionalProperties: false
+      required: [type, node_id, message, suggestion]
       properties:
         type:
           type: string
         node_id:
           $ref: '#/components/schemas/Id'
+          nullable: true
         message:
           type: string
         suggestion:
@@ -15545,7 +15708,7 @@ components:
       properties:
         analysis_type:
           type: string
-          minLength: 1
+          enum: [performance, reliability, bottlenecks, optimization]
           example: performance
       required:
       - analysis_type

@@ -2,15 +2,15 @@
   "node_type": "ai_generate_text",
   "version": 1,
   "definition": {
-    "name": "Generate text",
-    "description": "Ask AI to write, summarize, translate or answer a question.",
+    "name": "AI: Generate Text",
+    "description": "Draft a customer reply, summarize an order, or translate text from an earlier step.",
     "category": "ai",
     "placement": "anywhere",
     "fields": [
       {
         "key": "connection",
-        "label": "AI connection",
-        "description": "Leave empty to use the workspace or platform default.",
+        "label": "AI service",
+        "description": "Choose an AI service. Leave blank to use the workspace default.",
         "kind": "string",
         "required": false,
         "nullable": false,
@@ -21,8 +21,8 @@
       },
       {
         "key": "model",
-        "label": "Model override",
-        "description": "Leave empty to use the selected connection model.",
+        "label": "AI model (optional)",
+        "description": "Choose a different model if needed. Leave blank to use the selected service default.",
         "kind": "string",
         "required": false,
         "nullable": false,
@@ -33,8 +33,8 @@
       },
       {
         "key": "instruction",
-        "label": "Instructions",
-        "description": "Describe what the AI should do.",
+        "label": "Instruction",
+        "description": "Example: Summarize this order in one sentence.",
         "kind": "string",
         "required": false,
         "nullable": false,
@@ -45,8 +45,8 @@
       },
       {
         "key": "input",
-        "label": "Text or question",
-        "description": "Enter text or bind an earlier step output.",
+        "label": "Text",
+        "description": "Enter text or connect text from an earlier step.",
         "kind": "string",
         "required": true,
         "nullable": false,
@@ -56,8 +56,8 @@
       },
       {
         "key": "max_output_tokens",
-        "label": "Maximum response tokens",
-        "description": "Limits response length and reserves workspace allowance.",
+        "label": "Answer length",
+        "description": "Use the default for most tasks. Increase it only when you need a longer answer.",
         "kind": "integer",
         "required": true,
         "nullable": false,
@@ -76,7 +76,7 @@
     "outputs": [
       {
         "id": "next",
-        "label": "Continue",
+        "label": "Next step",
         "max_connections": null
       }
     ],
@@ -86,22 +86,22 @@
     "data_outputs": [
       {
         "key": "text",
-        "label": "Generated text",
-        "description": "Generated text",
+        "label": "AI answer",
+        "description": "The text written by AI.",
         "kind": "string",
         "nullable": false
       },
       {
         "key": "model",
-        "label": "Reported model",
-        "description": "Reported model",
+        "label": "AI model used",
+        "description": "The model that produced the answer.",
         "kind": "string",
         "nullable": false
       },
       {
         "key": "usage",
-        "label": "Reported token usage",
-        "description": "Reported token usage",
+        "label": "AI usage",
+        "description": "Token usage reported by the AI service.",
         "kind": "object",
         "nullable": false
       }

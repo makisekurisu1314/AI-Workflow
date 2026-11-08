@@ -1,0 +1,39 @@
+{
+  "node_type": "zoho_inventory_find_items",
+  "version": 1,
+  "definition": {
+    "name": "Zoho Inventory: Find Items",
+    "description": "Search products and services in Zoho Inventory, for example to check whether an item already exists.",
+    "category": "inventory",
+    "placement": "anywhere",
+    "fields": [
+      { "key": "connection", "label": "Zoho Inventory connection", "description": "Choose a connection with permission to read items.", "kind": "string", "required": true, "nullable": false, "min_length": 26, "max_length": 26, "choices": [] },
+      { "key": "organization_id", "label": "Organization ID", "description": "Enter the ID for the Zoho Inventory organization to search.", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 64, "choices": [] },
+      { "key": "search_text", "label": "Item name or code", "description": "Enter all or part of an item name or SKU.", "kind": "string", "required": true, "nullable": false, "min_length": 1, "max_length": 200, "choices": [] }
+    ],
+    "inputs": [{ "id": "in", "label": "Start" }],
+    "outputs": [{ "id": "out", "label": "Search complete", "max_connections": null }],
+    "execution": {
+      "kind": "http", "method": "GET", "url": "https://www.zohoapis.com",
+      "path": [
+        { "source": "literal", "value": "inventory" },
+        { "source": "literal", "value": "v1" },
+        { "source": "literal", "value": "items" }
+      ],
+      "query": {
+        "organization_id": { "source": "setting", "field": "organization_id" },
+        "search_text": { "source": "setting", "field": "search_text" },
+        "per_page": { "source": "literal", "value": "1" }
+      },
+      "headers": { "accept": { "source": "literal", "value": "application/json" } }, "body": null,
+      "credential_injection": { "mode": "api_key", "header": "authorization", "prefix": "Zoho-oauthtoken " },
+      "response": { "items": { "source": "json", "pointer": "/items" }, "has_more": { "source": "json", "pointer": "/page_context/has_more_page" } },
+      "success_statuses": [200], "max_response_bytes": 524288, "credential_field": "connection", "timeout_seconds": 30, "max_retries": 0
+    },
+    "data_outputs": [
+      { "key": "items", "label": "Matching items", "description": "The matching products and services on the current page.", "kind": "array", "nullable": false },
+      { "key": "has_more", "label": "More pages available", "description": "True when Zoho Inventory has more matching items to fetch.", "kind": "boolean", "nullable": true }
+    ],
+    "duration_hint": { "min_ms": 300, "default_ms": 1800, "max_ms": 10000 }
+  }
+}

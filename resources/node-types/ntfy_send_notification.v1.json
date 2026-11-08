@@ -2,15 +2,15 @@
   "node_type": "ntfy_send_notification",
   "version": 1,
   "definition": {
-    "name": "ntfy: Send a phone notification",
-    "description": "Send a notification to a topic you follow in the ntfy mobile app or website.",
+    "name": "ntfy: Send Notification",
+    "description": "Send an update to your phone, such as a notice that a report is ready.",
     "category": "communication",
     "placement": "anywhere",
     "fields": [
       {
         "key": "connection",
         "label": "ntfy connection",
-        "description": "Choose a saved ntfy.sh access token with permission to publish to this topic.",
+        "description": "Choose the saved connection that can publish to your topic.",
         "kind": "string",
         "required": true,
         "nullable": false,
@@ -20,8 +20,8 @@
       },
       {
         "key": "topic",
-        "label": "Notification topic",
-        "description": "Enter the topic you follow in ntfy. Use a reserved topic with access controls for private notifications.",
+        "label": "Topic",
+        "description": "Enter the topic you subscribed to in the ntfy app. Example: weekly-sales-report. Use a private topic for private information.",
         "kind": "string",
         "required": true,
         "nullable": false,
@@ -31,8 +31,8 @@
       },
       {
         "key": "title",
-        "label": "Title",
-        "description": "Optional heading for the notification. Example: Report ready.",
+        "label": "Title (optional)",
+        "description": "Example: Weekly report ready.",
         "kind": "string",
         "required": false,
         "nullable": false,
@@ -44,7 +44,7 @@
       {
         "key": "message",
         "label": "Message",
-        "description": "What should the notification say? Example: Your weekly report is ready to open.",
+        "description": "Example: The sales report is ready to review.",
         "kind": "string",
         "required": true,
         "nullable": false,
@@ -56,13 +56,13 @@
     "inputs": [
       {
         "id": "in",
-        "label": "Start this step"
+        "label": "Start"
       }
     ],
     "outputs": [
       {
         "id": "out",
-        "label": "Done",
+        "label": "Notification sent",
         "max_connections": null
       }
     ],
@@ -120,13 +120,13 @@
       {
         "key": "notification_id",
         "label": "Notification ID",
-        "description": "The ID ntfy assigned to this notification.",
+        "description": "The ID ntfy assigned to the notification.",
         "kind": "string",
         "nullable": false
       },
       {
         "key": "topic",
-        "label": "Notification topic",
+        "label": "Topic",
         "description": "The topic that received the notification.",
         "kind": "string",
         "nullable": false

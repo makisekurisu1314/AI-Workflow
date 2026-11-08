@@ -1453,7 +1453,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
                         {node.name || definition?.name || node.node_type}
                       </strong>
                       <small>
-                        {index + 1}. {node.node_type}
+                        {definition?.description || `Node ${index + 1}`}
                       </small>
                     </span>
                   </button>
