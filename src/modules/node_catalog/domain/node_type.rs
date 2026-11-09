@@ -289,10 +289,12 @@ pub fn validate_nodes(
                 }
             }
         }
-        if matches!(
-            definition.execution,
-            Some(ExecutionDefinition::AiStructured)
-        ) {
+        if complete
+            && matches!(
+                definition.execution,
+                Some(ExecutionDefinition::AiStructured)
+            )
+        {
             if node
                 .setting
                 .get("schema")
@@ -358,7 +360,7 @@ pub fn validate_nodes(
                         "Required setting is missing",
                     )
                 }
-                Some(value) if !field.valid(value) => issue(
+                Some(value) if complete && !field.valid(value) => issue(
                     &format!("setting.{}", field.key),
                     "INVALID_SETTING",
                     "Setting does not match its type, nullability or constraints",
@@ -419,6 +421,71 @@ pub fn validate_nodes(
         ),
     );
     issues
+}
+
+#[cfg(test)]
+mod draft_settings_tests {
+    use super::*;
+    use crate::modules::workflow::domain::{Node, Position, Workflow};
+    use crate::shared::types::id::{NodeId, UserId, WorkspaceId};
+
+    #[test]
+    fn incomplete_configuration_is_saved_as_draft_but_rejected_for_publication() {
+        let mut workflow = Workflow::new(WorkspaceId::new(), UserId::new(), "Draft".into(), None);
+        let mut definition: NodeType = serde_json::from_value(json!({
+            "workspace_id": null, "status": "published", "revision": 1,
+            "placement": "anywhere", "execution": null,
+            "node_type": "draft_test", "version": 1, "name": "Test",
+            "description": "", "category": "test", "builtin": true,
+            "fields": [{"key": "message", "label": "Message", "description": "",
+                "kind": "string", "required": true, "nullable": false,
+                "default": null, "min_length": 5, "max_length": null,
+                "minimum": null, "maximum": null, "choices": []}],
+            "data_outputs": [], "inputs": [], "outputs": []
+        }))
+        .unwrap();
+        workflow.nodes.push(Node {
+            id: NodeId::new(),
+            node_type: definition.node_type.clone(),
+            node_type_version: 1,
+            name: "Test".into(),
+            position: Position { x: 0.0, y: 0.0 },
+            setting: Map::new(),
+            bindings: Default::default(),
+        });
+        assert!(validate_nodes(&workflow, &[definition.clone()], false).is_empty());
+        assert!(
+            validate_nodes(&workflow, &[definition.clone()], true)
+                .iter()
+                .any(|i| i.code == "REQUIRED_SETTING")
+        );
+        workflow.nodes[0]
+            .setting
+            .insert("message".into(), json!("hi"));
+        assert!(validate_nodes(&workflow, &[definition.clone()], false).is_empty());
+        assert!(
+            validate_nodes(&workflow, &[definition.clone()], true)
+                .iter()
+                .any(|i| i.code == "INVALID_SETTING")
+        );
+        workflow.nodes[0]
+            .setting
+            .insert("message".into(), json!("hello"));
+        assert!(validate_nodes(&workflow, &[definition.clone()], true).is_empty());
+
+        definition.execution = Some(ExecutionDefinition::AiStructured);
+        let mut schema = definition.fields[0].clone();
+        schema.key = "schema".into();
+        schema.kind = SettingKind::Object;
+        definition.fields.push(schema);
+        workflow.nodes[0].setting.insert("schema".into(), json!({}));
+        assert!(validate_nodes(&workflow, &[definition.clone()], false).is_empty());
+        assert!(
+            validate_nodes(&workflow, &[definition], true)
+                .iter()
+                .any(|i| i.code == "AI_INVALID_SCHEMA")
+        );
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -71,6 +71,7 @@ export function refreshAccessToken() {
 }
 
 async function sendRequest(path, options, token) {
+  const { responseType, ...fetchOptions } = options
   const headers = new Headers(options.headers || {})
   if (options.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
@@ -81,7 +82,7 @@ async function sendRequest(path, options, token) {
   let response
   try {
     response = await fetch(path, {
-      ...options,
+      ...fetchOptions,
       headers,
       credentials: 'include',
     })
@@ -91,7 +92,9 @@ async function sendRequest(path, options, token) {
     )
   }
 
-  const payload = await response.json().catch(() => null)
+  const payload = response.ok && responseType === 'blob'
+    ? { data: await response.blob() }
+    : await response.json().catch(() => null)
   if (!response.ok || payload?.success === false) {
     return { response, payload }
   }

@@ -9,6 +9,7 @@ import React, {
   useState,
 } from 'react'
 import { api } from '../api'
+import { workflowErrorMessage } from '../components/WorkflowConfigurationError'
 import { Icon } from '../components/Icon'
 import { WorkflowNodeInspector } from '../components/WorkflowNodeInspector'
 import { WorkflowNodeLibrary } from '../components/WorkflowNodeLibrary'
@@ -202,7 +203,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
   const [contextMenu, setContextMenu] = useState(null)
   const [pendingConnection, setPendingConnection] = useState(null)
   const [libraryCollapsed, setLibraryCollapsed] = useState(false)
-  const [layerPanelCollapsed, setLayerPanelCollapsed] = useState(false)
+  const [layerPanelCollapsed, setLayerPanelCollapsed] = useState(true)
   const [inspectorCollapsed, setInspectorCollapsed] = useState(false)
   const [saving, setSaving] = useState(false)
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
@@ -658,6 +659,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
           })),
         }
         setCurrentCanvas(desiredCanvas)
+        setSelectedNodeId((id) => replaceId(id))
       }
 
       const currentEdgeIdentities = new Set(
@@ -711,7 +713,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
     } catch (err) {
       setCurrentCanvas(desiredCanvas)
       setHasUnsavedChanges(true)
-      setError(err.message || 'Could not save workflow changes.')
+      setError(workflowErrorMessage(err, desiredCanvas, definitions))
       return false
     } finally {
       setSaving(false)
@@ -897,7 +899,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
     if (
       event.button !== 0 ||
       event.target.closest(
-        '.workflow-canvas-node, .workflow-edge-hit-target, .workflow-node-context-menu, .workflow-float-panel, .workflow-zoom-controls, .workflow-canvas-empty-state',
+        '.workflow-canvas-node, .workflow-edge-hit-target, .workflow-node-context-menu, .workflow-float-panel, .workflow-zoom-controls, .workflow-canvas-empty-state, .workflow-editor-error',
       )
     )
       return
@@ -927,7 +929,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
 
   const handleCanvasWheel = useCallback(
     (event) => {
-      if (event.target.closest('.workflow-float-panel')) return
+      if (event.target.closest('.workflow-float-panel, .workflow-editor-error')) return
       event.preventDefault()
       const bounds = canvasRef.current?.getBoundingClientRect()
       if (!bounds) return
@@ -1453,7 +1455,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
                         {node.name || definition?.name || node.node_type}
                       </strong>
                       <small>
-                        {definition?.description || `Node ${index + 1}`}
+                        {index + 1}. {node.node_type}
                       </small>
                     </span>
                   </button>

@@ -1,7 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { Icon } from '../components/Icon'
 import { Pagination } from '../components/Pagination'
+import { DialogShell } from '../components/DialogShell'
+import { TaskDetailsTools } from '../components/TaskDetailsTools'
 
 const pageSize = 8
 
@@ -28,6 +30,7 @@ export default function WorkspaceTasksPage({
   canManage,
   canWork,
   canReview,
+  onOpenWorkflow,
 }) {
   const [tasks, setTasks] = useState([])
   const [roles, setRoles] = useState([])
@@ -38,9 +41,23 @@ export default function WorkspaceTasksPage({
   const [page, setPage] = useState(1)
   const [selectedId, setSelectedId] = useState('')
   const [selectedTask, setSelectedTask] = useState(null)
+  const [detailTab, setDetailTab] = useState('overview')
+  const detailRequest = useRef(0)
   const [executionStatus, setExecutionStatus] = useState('')
   const [busy, setBusy] = useState(false)
+  const [taskToCancel, setTaskToCancel] = useState(null)
+  const [cancelError, setCancelError] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
+  const [batchCreate, setBatchCreate] = useState(false)
+  const [batchAssignees, setBatchAssignees] = useState([])
+  const batchRequest = useRef(null)
+  const listRequest = useRef(0)
+  const [listScope, setListScope] = useState('workspace')
+  const [search, setSearch] = useState('')
+  const [priorityFilter, setPriorityFilter] = useState('')
+  const [overdueOnly, setOverdueOnly] = useState(false)
+  const [moreTasks, setMoreTasks] = useState(false)
+  const [selectedAttachments, setSelectedAttachments] = useState([])
   const [entryChoices, setEntryChoices] = useState([])
   const [entryChoice, setEntryChoice] = useState('')
   const [runTask, setRunTask] = useState(null)
@@ -78,31 +95,46 @@ export default function WorkspaceTasksPage({
     )
   })
 
-  async function loadTasks() {
+  async function loadTasks(more = false) {
+    more = more === true
+    const request = ++listRequest.current
     setLoading(true)
     setError('')
     try {
-      const items = await api(
-        `/api/workspaces/${encodeURIComponent(workspaceId)}/tasks?limit=100`,
-      )
-      setTasks(items || [])
+      const query = new URLSearchParams({ limit: '100' })
+      if (listScope !== 'workspace') { query.set('workspace_id', workspaceId); query.set('role', listScope) }
+      if (filter !== 'all') query.set('status', filter)
+      if (search.trim()) query.set('q', search.trim())
+      if (priorityFilter) query.set('priority', priorityFilter)
+      if (overdueOnly) query.set('overdue', 'true')
+      if (more && tasks.length) query.set('before', tasks.at(-1).id)
+      const path = listScope === 'workspace' ? `/api/workspaces/${encodeURIComponent(workspaceId)}/tasks` : '/api/tasks/my'
+      const items = await api(`${path}?${query}`)
+      if (request !== listRequest.current) return
+      setTasks((current) => more ? [...current, ...(items || [])] : items || [])
+      setMoreTasks(items?.length === 100)
     } catch (err) {
+      if (request !== listRequest.current) return
       setError(
         err.code === 'TASK_FORBIDDEN'
           ? 'Your role needs workflows.read and at least one task permission (tasks.manage, tasks.work, or tasks.review) to access this tab.'
           : err.message,
       )
     } finally {
-      setLoading(false)
+      if (request === listRequest.current) setLoading(false)
     }
   }
 
   useEffect(() => {
     setSelectedId('')
     setSelectedTask(null)
+    setTaskToCancel(null)
+    setCancelError('')
     setPage(1)
-    loadTasks()
-  }, [workspaceId])
+    setSelectedAttachments([])
+    const timer = setTimeout(() => loadTasks(), 250)
+    return () => { clearTimeout(timer); listRequest.current += 1 }
+  }, [workspaceId, listScope, filter, search, priorityFilter, overdueOnly])
 
   useEffect(() => {
     if (!canManage) {
@@ -136,22 +168,31 @@ export default function WorkspaceTasksPage({
         (item) => item.id === createForm.workflow_id,
       )
       if (!workflow) throw new Error('Choose a published workflow.')
-      if (!createForm.assigned_to || !createForm.reviewer_id)
+      if (batchCreate && (!batchAssignees.length || batchAssignees.length > 25))
+        throw new Error('Choose between 1 and 25 assignees.')
+      if ((!batchCreate && !createForm.assigned_to) || !createForm.reviewer_id)
         throw new Error('Choose an assignee and a different reviewer.')
-      await api(`/api/workspaces/${encodeURIComponent(workspaceId)}/tasks`, {
-        method: 'POST',
-        body: JSON.stringify({
+      if ((batchCreate ? batchAssignees : [createForm.assigned_to]).includes(createForm.reviewer_id))
+        throw new Error('The reviewer must be different from every assignee.')
+      const payload = {
           title: createForm.title,
           description: createForm.description,
           workflow_id: workflow.id,
           workflow_version: workflow.published_version,
-          assigned_to: createForm.assigned_to,
           reviewer_id: createForm.reviewer_id,
           priority: createForm.priority,
           due_at: createForm.due_at
             ? new Date(createForm.due_at).toISOString()
             : null,
-        }),
+      }
+      if (batchCreate) {
+        payload.assignee_ids = batchAssignees
+        const signature = JSON.stringify(payload)
+        if (batchRequest.current?.signature !== signature) batchRequest.current = { signature, key: crypto.randomUUID().replaceAll('-', '') }
+        payload.request_key = batchRequest.current.key
+      } else payload.assigned_to = createForm.assigned_to
+      await api(`/api/workspaces/${encodeURIComponent(workspaceId)}/tasks${batchCreate ? '/batch' : ''}`, {
+        method: 'POST', body: JSON.stringify(payload),
       })
       setCreateForm({
         title: '',
@@ -163,7 +204,9 @@ export default function WorkspaceTasksPage({
         due_at: '',
       })
       setCreateOpen(false)
-      setNotice('Task created.')
+      setBatchAssignees([])
+      batchRequest.current = null
+      setNotice(batchCreate ? 'Tasks created for the selected assignees.' : 'Task created.')
       await loadTasks()
     } catch (err) {
       setError(
@@ -177,27 +220,38 @@ export default function WorkspaceTasksPage({
   }
 
   async function openTask(task) {
-    if (selectedId === task.id) {
-      setSelectedId('')
-      setSelectedTask(null)
-      return
-    }
+    const request = ++detailRequest.current
+    setDetailTab('overview')
     setSelectedId(task.id)
+    setSelectedAttachments([])
+    setResult('')
+    setFeedback('')
     setSelectedTask(null)
     setExecutionStatus('')
     setError('')
+    setNotice('')
     try {
       const detail = await api(`/api/tasks/${encodeURIComponent(task.id)}`)
+      if (request !== detailRequest.current) return
       setSelectedTask(detail)
       if (detail.current_execution_id) {
         const execution = await api(
           `/api/executions/${encodeURIComponent(detail.current_execution_id)}`,
         )
-        setExecutionStatus(execution.status)
+        if (request === detailRequest.current) setExecutionStatus(execution.status)
       }
     } catch (err) {
-      setError(err.message)
+      if (request === detailRequest.current) setError(err.message)
     }
+  }
+
+  function closeTask() {
+    if (busy) return
+    detailRequest.current += 1
+    setSelectedId('')
+    setSelectedTask(null)
+    setRunTask(null)
+    setError('')
   }
 
   async function refreshSelectedTask() {
@@ -220,6 +274,10 @@ export default function WorkspaceTasksPage({
   }
 
   async function prepareRun(task) {
+    if (onOpenWorkflow) {
+      onOpenWorkflow(task)
+      return
+    }
     setBusy(true)
     setError('')
     try {
@@ -309,12 +367,13 @@ export default function WorkspaceTasksPage({
             revision: selectedTask.revision,
             execution_id: selectedTask.current_execution_id,
             result,
-            attachment_ids: [],
+            attachment_ids: selectedAttachments,
           }),
         },
       )
       setSelectedTask(updated)
       setResult('')
+      setSelectedAttachments([])
       setNotice('Task submitted for review.')
       await loadTasks()
     } catch (err) {
@@ -351,9 +410,40 @@ export default function WorkspaceTasksPage({
     }
   }
 
+  async function cancelTask(task) {
+    if (busy || !canManage || task.active_execution_count > 0) return
+    setBusy(true)
+    setCancelError('')
+    setError('')
+    setNotice('')
+    try {
+      const updated = await api(`/api/tasks/${encodeURIComponent(task.id)}/cancel`, {
+        method: 'POST',
+        body: JSON.stringify({ revision: task.revision }),
+      })
+      setTasks((current) => current.map((item) => item.id === updated.id ? { ...item, ...updated } : item))
+      setSelectedTask((current) => current?.id === updated.id ? updated : current)
+      setRunTask((current) => current?.id === updated.id ? null : current)
+      setNotice('Task cancelled.')
+      setTaskToCancel(null)
+    } catch (err) {
+      setCancelError(err.code === 'TASK_CONFLICT'
+        ? 'This task changed or has an active execution. Refresh tasks and try again.'
+        : err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   function memberName(id) {
     const member = members.find((item) => item.user_id === id)
     return member?.name || member?.email || 'Workspace member'
+  }
+
+  function updateTask(updated) {
+    setSelectedTask(updated)
+    setTasks((current) => current.map((item) => item.id === updated.id ? { ...item, ...updated } : item))
+    if (!updated.current_execution_id) setExecutionStatus('')
   }
 
   return (
@@ -382,6 +472,7 @@ export default function WorkspaceTasksPage({
           onSubmit={createTask}
         >
           <h3>Create a task</h3>
+          <label className="task-checkbox-label"><input type="checkbox" checked={batchCreate} onChange={(event) => setBatchCreate(event.target.checked)} />Create one task per assignee (up to 25)</label>
           <label>
             Title
             <input
@@ -442,16 +533,22 @@ export default function WorkspaceTasksPage({
               </select>
             </label>
             <label>
-              Assignee
+              {batchCreate ? 'Assignees (select multiple members)' : 'Assignee'}
               <select
                 required
-                value={createForm.assigned_to}
-                onChange={(event) =>
-                  setCreateForm({
+                multiple={batchCreate}
+                value={batchCreate ? batchAssignees : createForm.assigned_to}
+                onChange={(event) => {
+                  if (batchCreate) {
+                    const ids = Array.from(event.target.selectedOptions, (option) => option.value).filter(Boolean)
+                    setBatchAssignees(ids)
+                    if (ids.includes(createForm.reviewer_id)) setCreateForm({ ...createForm, reviewer_id: '' })
+                  } else setCreateForm({
                     ...createForm,
                     assigned_to: event.target.value,
+                    reviewer_id: createForm.reviewer_id === event.target.value ? '' : createForm.reviewer_id,
                   })
-                }
+                }}
               >
                 <option value="">Choose member</option>
                 {taskAssignees.map((item) => (
@@ -475,7 +572,7 @@ export default function WorkspaceTasksPage({
               >
                 <option value="">Choose reviewer</option>
                 {taskReviewers
-                  .filter((item) => item.user_id !== createForm.assigned_to)
+                  .filter((item) => batchCreate ? !batchAssignees.includes(item.user_id) : item.user_id !== createForm.assigned_to)
                   .map((item) => (
                     <option key={item.user_id} value={item.user_id}>
                       {item.name || item.email}
@@ -514,23 +611,29 @@ export default function WorkspaceTasksPage({
               !taskReviewers.length
             }
           >
-            {busy ? 'Creating…' : 'Create task'}
+            {busy ? 'Creating…' : batchCreate ? 'Create tasks' : 'Create task'}
           </button>
         </form>
       )}
 
-      {error && (
+      {error && !selectedId && (
         <p className="form-alert" role="alert">
           {error}
         </p>
       )}
-      {notice && (
+      {notice && !selectedId && (
         <p className="workspace-task-notice" role="status">
           {notice}
         </p>
       )}
 
       <div className="workspace-tasks-toolbar">
+        <div className="task-list-filters">
+          <label>View<select value={listScope} onChange={(event) => setListScope(event.target.value)}><option value="workspace">Workspace tasks</option><option value="assigned">Assigned to me</option><option value="reviewer">My reviews</option></select></label>
+          <label>Search<input type="search" maxLength={100} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search tasks" /></label>
+          <label>Priority<select value={priorityFilter} onChange={(event) => setPriorityFilter(event.target.value)}><option value="">All priorities</option>{['low', 'medium', 'high', 'urgent'].map((value) => <option key={value}>{value}</option>)}</select></label>
+          <label className="task-checkbox-label"><input type="checkbox" checked={overdueOnly} onChange={(event) => setOverdueOnly(event.target.checked)} />Overdue only</label>
+        </div>
         <div className="filter-tabs">
           {[
             'all',
@@ -565,9 +668,10 @@ export default function WorkspaceTasksPage({
         ) : (
           visibleTasks.map((task) => (
             <article
-              className={`reference-card workspace-task-card ${selectedId === task.id ? 'is-expanded' : ''}`}
+              className="reference-card workspace-task-card"
               key={task.id}
             >
+              <div className="workspace-task-card-heading">
               <button
                 className="workspace-task-summary"
                 type="button"
@@ -599,51 +703,98 @@ export default function WorkspaceTasksPage({
                   {displayDate(task.due_at)}
                 </small>
               </button>
-              {selectedId === task.id && selectedTask && (
+              {canManage && !['completed', 'cancelled'].includes(task.status) && (
+                <button
+                  className="button button-outline workspace-task-cancel"
+                  type="button"
+                  disabled={busy || task.active_execution_count > 0}
+                  title={task.active_execution_count > 0 ? 'Wait for the active execution to finish before cancelling.' : 'Cancel this task'}
+                  aria-label={`Cancel task: ${task.title}`}
+                  onClick={() => {
+                    setCancelError('')
+                    setTaskToCancel(task)
+                  }}
+                >
+                  Cancel
+                </button>
+              )}
+              </div>
+            </article>
+          ))
+        )}
+        {!loading && !filteredTasks.length && (
+          <div className="reference-empty">No tasks match this status.</div>
+        )}
+      </div>
+      {selectedId && (
+        <DialogShell
+          title="Task details"
+          backdropClassName="workspace-action-backdrop task-detail-backdrop"
+          dialogClassName="workspace-action-dialog task-detail-window"
+          onClose={closeTask}
+        >
+          {!selectedTask ? (
+            <div className="task-window-loading" role="status">
+              {error ? <><p className="form-alert" role="alert">{error}</p><button className="button button-outline" onClick={() => openTask({ id: selectedId })}>Retry</button></> : 'Loading task details...'}
+            </div>
+          ) : (
                 <div className="workspace-task-detail">
-                  <p>
+                  <div className="task-window-hero">
+                    <div className="task-window-title"><span className="task-window-eyebrow">{workflows.find((item) => item.id === selectedTask.workflow_id)?.name || 'Workflow'} · Version {selectedTask.workflow_version}</span><h3>{selectedTask.title}</h3><span className={`workspace-task-status status-${selectedTask.status}`}>{label(selectedTask.status)}</span></div>
+                    <div className="task-window-primary-actions">
+                      <button className="button button-outline" type="button" disabled={busy} onClick={refreshSelectedTask}>Refresh</button>
+                      {canWork && selectedTask.assigned_to === userId && <button className="button button-primary" type="button" disabled={busy} onClick={() => prepareRun(selectedTask)}>Open workflow <Icon name="arrow" size={14} /></button>}
+                    </div>
+                  </div>
+                  <div className="task-window-tabs" role="tablist" aria-label="Task details">
+                    {['overview', 'attachments', 'executions', 'submissions'].map((value) => <button key={value} id={`task-tab-${value}`} role="tab" type="button" aria-selected={detailTab === value} aria-controls="task-window-panel" tabIndex={detailTab === value ? 0 : -1} onClick={() => setDetailTab(value)} onKeyDown={(event) => {
+                      const tabs = Array.from(event.currentTarget.parentElement.querySelectorAll('[role="tab"]'))
+                      const index = tabs.indexOf(event.currentTarget)
+                      const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : null
+                      if (next !== null) { event.preventDefault(); tabs[next].click(); tabs[next].focus() }
+                    }}>{label(value)}{['attachments', 'submissions'].includes(value) && <span>{selectedTask[value]?.length || 0}</span>}</button>)}
+                  </div>
+                  <div className="task-window-body" id="task-window-panel" role="tabpanel" aria-labelledby={`task-tab-${detailTab}`} tabIndex={0}>
+                  {error && <div className="form-alert" role="alert">{error}</div>}
+                  {notice && <div className="form-notice" role="status">{notice}</div>}
+                  <section className="task-overview-panel" hidden={detailTab !== 'overview'}>
+                  <h4>Description</h4>
+                  <p className="task-window-description">
                     {selectedTask.description || 'No description provided.'}
                   </p>
-                  <button
-                    className="text-button workspace-task-refresh"
-                    type="button"
-                    onClick={refreshSelectedTask}
-                  >
-                    Refresh task details
-                  </button>
-                  <div className="workspace-task-meta">
-                    <span>
-                      Reviewer: {memberName(selectedTask.reviewer_id)}
-                    </span>
-                    <span>Priority: {label(selectedTask.priority)}</span>
-                    <span>Created: {displayDate(selectedTask.created_at)}</span>
-                  </div>
-                  {selectedTask.submissions?.map((submission) => (
+                  <dl className="task-window-meta">
+                    <div><dt>Assignee</dt><dd>{memberName(selectedTask.assigned_to)}</dd></div>
+                    <div><dt>Reviewer</dt><dd>{memberName(selectedTask.reviewer_id)}</dd></div>
+                    <div><dt>Priority</dt><dd><span className={`task-priority priority-${selectedTask.priority}`}>{label(selectedTask.priority)}</span></dd></div>
+                    <div><dt>Due date</dt><dd className={selectedTask.overdue ? 'workspace-task-overdue' : ''}>{displayDate(selectedTask.due_at)}</dd></div>
+                    <div><dt>Created</dt><dd>{displayDate(selectedTask.created_at)}</dd></div>
+                  </dl>
+                  </section>
+                  <TaskDetailsTools
+                    key={selectedTask.id}
+                    activeTab={detailTab}
+                    task={selectedTask} canManage={canManage} canWork={canWork} userId={userId}
+                    assignees={taskAssignees} reviewers={taskReviewers}
+                    busy={busy} setBusy={setBusy} onChange={updateTask}
+                    selectedAttachments={selectedAttachments} onSelectAttachments={setSelectedAttachments}
+                  />
+                  <section className="task-submissions-panel" hidden={detailTab !== 'submissions'}>
+                  {!selectedTask.submissions?.length && <div className="task-window-empty"><Icon name="grid" size={24} /><strong>No submissions yet</strong><p>The assignee's results and reviewer feedback will appear here.</p></div>}
+                  {selectedTask.submissions?.map((submission, index) => (
                     <div
                       className="workspace-task-submission"
                       key={submission.execution_id}
                     >
-                      <strong>Submission</strong>
+                      <div className="task-submission-heading"><strong>Submission {index + 1}</strong><span>{submission.approved === true ? 'Approved' : submission.approved === false ? 'Changes requested' : 'Awaiting review'}</span></div>
+                      <small>{new Date(submission.submitted_at).toLocaleString()}</small>
                       <p>{submission.result}</p>
                       {submission.feedback && (
                         <small>Reviewer feedback: {submission.feedback}</small>
                       )}
                     </div>
                   ))}
-                  {canWork &&
-                    selectedTask.assigned_to === userId &&
-                    ['pending', 'changes_requested'].includes(
-                      selectedTask.status,
-                    ) && (
-                      <button
-                        className="button button-outline"
-                        type="button"
-                        disabled={busy}
-                        onClick={() => prepareRun(selectedTask)}
-                      >
-                        Run workflow
-                      </button>
-                    )}
+                  </section>
+                  <div className="task-window-actions-panel" hidden={detailTab !== 'overview'}>
                   {runTask?.id === selectedTask.id && (
                     <form
                       className="workspace-task-action-form"
@@ -750,15 +901,40 @@ export default function WorkspaceTasksPage({
                         </div>
                       </div>
                     )}
+                  </div>
+                  </div>
+                  <div className="task-window-footer"><small>Revision {selectedTask.revision}{selectedTask.active_execution_count > 0 ? ' · Workflow execution in progress' : ''}</small><button className="button button-subtle" type="button" disabled={busy} onClick={closeTask}>Done</button></div>
                 </div>
-              )}
-            </article>
-          ))
-        )}
-        {!loading && !filteredTasks.length && (
-          <div className="reference-empty">No tasks match this status.</div>
-        )}
-      </div>
+          )}
+        </DialogShell>
+      )}
+      {taskToCancel && (
+        <DialogShell title="Cancel task?" onClose={() => { if (!busy) setTaskToCancel(null) }}>
+          <div className="modal-form workspace-action-form">
+            <p>Cancel <strong>{taskToCancel.title}</strong>? This task will be marked as cancelled.</p>
+            {cancelError && <div className="form-alert" role="alert">{cancelError}</div>}
+            <div className="modal-actions">
+              <button
+                className="button button-subtle"
+                type="button"
+                autoFocus
+                disabled={busy}
+                onClick={() => setTaskToCancel(null)}
+              >
+                Keep task
+              </button>
+              <button
+                className="button button-danger"
+                type="button"
+                disabled={busy}
+                onClick={() => cancelTask(taskToCancel)}
+              >
+                {busy ? 'Cancelling...' : 'Cancel task'}
+              </button>
+            </div>
+          </div>
+        </DialogShell>
+      )}
       {filteredTasks.length > pageSize && (
         <Pagination
           page={page}
@@ -769,6 +945,7 @@ export default function WorkspaceTasksPage({
           caption={`Showing ${(page - 1) * pageSize + 1} to ${Math.min(page * pageSize, filteredTasks.length)} of ${filteredTasks.length} tasks`}
         />
       )}
+      {moreTasks && <button className="button button-outline" type="button" disabled={loading} onClick={() => loadTasks(true)}>Load more tasks</button>}
     </section>
   )
 }

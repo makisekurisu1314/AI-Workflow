@@ -18,7 +18,9 @@ function initialValues(node, definition) {
   }
   for (const field of fields) {
     if (field.kind === 'object' || field.kind === 'array') {
-      settings[field.key] = JSON.stringify(settings[field.key] ?? (field.kind === 'array' ? [] : {}), null, 2)
+      settings[field.key] = settings[field.key] === undefined
+        ? ''
+        : JSON.stringify(settings[field.key], null, 2)
     }
   }
   return settings
@@ -109,6 +111,11 @@ export function WorkflowNodeInspector({
   const [aiDefaults, setAiDefaults] = useState(null)
   const [platformAiDefault, setPlatformAiDefault] = useState(null)
   const [bindingChanges, setBindingChanges] = useState({})
+  const autoSaveTimer = useRef(null)
+  const latestSave = useRef(null)
+  const formRef = useRef(null)
+
+  useEffect(() => () => clearTimeout(autoSaveTimer.current), [])
 
   const credentialField = definition?.execution?.credential_field
   const credentialMode = definition?.execution?.credential_injection?.mode
@@ -218,10 +225,11 @@ export function WorkflowNodeInspector({
     setValues(initialValues(node, definition))
     setBindingChanges({})
     setError('')
-    setActiveTab('parameters')
   }, [node?.id, node?.name, node?.position?.x, node?.position?.y, node?.setting, definition])
 
-  if (!node || collapsed) return null
+  useEffect(() => {
+    setActiveTab('parameters')
+  }, [node?.id])
 
   function changeValue(key, value) {
     setValues((current) => ({ ...current, [key]: value }))
@@ -236,17 +244,20 @@ export function WorkflowNodeInspector({
   }
 
   async function save(event) {
-    event.preventDefault()
-    if (readOnly) return
+    event?.preventDefault()
+    clearTimeout(autoSaveTimer.current)
+    autoSaveTimer.current = null
+    if (readOnly || saving || !node) return
     setError('')
     try {
       const setting = { ...(node.setting || {}) }
       for (const field of definition?.fields || []) {
         const value = values[field.key]
-        if (field.kind === 'object' || field.kind === 'array') {
-          setting[field.key] = JSON.parse(value || (field.kind === 'array' ? '[]' : '{}'))
-        } else if (!field.required && value === '') {
+        // Missing parameters are valid in a draft; publication checks completeness.
+        if (value === undefined || (typeof value === 'string' && value.trim() === '')) {
           delete setting[field.key]
+        } else if (field.kind === 'object' || field.kind === 'array') {
+          setting[field.key] = JSON.parse(value)
         } else if (value !== undefined) {
           setting[field.key] = value
         }
@@ -274,6 +285,15 @@ export function WorkflowNodeInspector({
       setError(err.message || 'Check the JSON values and try again.')
     }
   }
+
+  latestSave.current = save
+
+  function scheduleAutoSave() {
+    clearTimeout(autoSaveTimer.current)
+    autoSaveTimer.current = setTimeout(() => latestSave.current?.(), 600)
+  }
+
+  if (!node || collapsed) return null
 
   return (
     <aside className="workflow-float-panel workflow-node-inspector">
@@ -324,7 +344,19 @@ export function WorkflowNodeInspector({
           Settings
         </button>
       </div>
-      <form className="workflow-inspector-form" onSubmit={save}>
+      <form
+        ref={formRef}
+        className="workflow-inspector-form"
+        noValidate
+        inert={saving || undefined}
+        onSubmit={save}
+        onChange={scheduleAutoSave}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget) && autoSaveTimer.current) {
+            latestSave.current?.()
+          }
+        }}
+      >
         {activeTab === 'parameters' && (
           <div className="workflow-inspector-fields">
             {definition?.fields?.length ? (
@@ -359,7 +391,7 @@ export function WorkflowNodeInspector({
                         changeValue(field.key, event.target.value)
                       }
                     >
-                      {!field.required && <option value="">Not set</option>}
+                      <option value="">Not set</option>
                       {field.choices.map((choice) => (
                         <option value={choice} key={choice}>
                           {field.choice_labels?.[choice] || choice}
@@ -531,10 +563,7 @@ export function WorkflowNodeInspector({
             <span>View-only access. You cannot edit this node.</span>
           ) : (
             <>
-              <span>{saving ? 'Saving...' : 'Save to keep changes in this draft.'}</span>
-              <button className="button button-primary" disabled={saving}>
-                {saving ? 'Saving...' : 'Save changes'}
-              </button>
+              <span role="status">{saving ? 'Saving...' : 'Fields update the draft automatically. Click Save in the workflow toolbar to save your changes.'}</span>
             </>
           )}
         </div>

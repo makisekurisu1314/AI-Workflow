@@ -6,6 +6,7 @@ import React, {
   useState,
 } from 'react'
 import { api } from '../api'
+import { workflowErrorMessage } from '../components/WorkflowConfigurationError'
 import { useAuth } from '../auth/AuthContext'
 import { CreateModal } from '../components/CreateModal'
 import { DialogShell } from '../components/DialogShell'
@@ -34,6 +35,7 @@ import { NotificationsPage } from './NotificationsPage'
 import { WorkspaceActivityPage } from './WorkspaceActivityPage'
 import { WorkspaceDashboardPage } from './WorkspaceDashboardPage'
 import WorkflowBuilder from './WorkflowBuilder'
+import { TaskWorkflowExecution } from '../components/TaskWorkflowExecution'
 import MyWorkspacesPage from './MyWorkspacesPage'
 import HelpCenterPage from './HelpCenterPage'
 import SettingsPage from './SettingsPage'
@@ -195,6 +197,10 @@ export default function AppShell({ session }) {
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState(false)
   const [publishing, setPublishing] = useState(false)
+  const [taskViewer, setTaskViewer] = useState(() => window.history.state?.taskViewer || null)
+  useEffect(() => {
+    window.history.replaceState({ ...window.history.state, taskViewer }, '', window.location.href)
+  }, [taskViewer])
   const [restoringVersion, setRestoringVersion] = useState(false)
   const [confirmRestoreVersion, setConfirmRestoreVersion] = useState(false)
   const [testingWorkflow, setTestingWorkflow] = useState(false)
@@ -388,6 +394,7 @@ export default function AppShell({ session }) {
     }
     if (currentLocation !== path) window.history.pushState({}, '', path)
     setPageState(nextPage)
+    setTaskViewer(null)
     setTabState(nextTab)
     setRouteWorkflowId(workflowId)
     setRouteWorkflowVersion(workflowVersion)
@@ -425,6 +432,7 @@ export default function AppShell({ session }) {
         return
       }
       setPageState(route.page)
+      setTaskViewer(window.history.state?.taskViewer || null)
       setTabState(route.tab || 'dashboard')
       setRouteWorkflowId(route.workflowId || '')
       setRouteWorkflowVersion(route.workflowVersion || null)
@@ -751,6 +759,7 @@ export default function AppShell({ session }) {
   }, [page, workspaces])
   useEffect(() => {
     if (!error && !notice) return undefined
+    if (React.isValidElement(error)) return undefined
     const timeout = window.setTimeout(() => {
       setError('')
       setNotice('')
@@ -1071,7 +1080,7 @@ export default function AppShell({ session }) {
       )
       setNotice(`Published version ${version.version}.`)
     } catch (err) {
-      setError(err.message)
+      setError(workflowErrorMessage(err, canvas))
     } finally {
       setPublishing(false)
     }
@@ -1125,7 +1134,7 @@ export default function AppShell({ session }) {
           : `Test run is still ${latestRun.status}.`,
       )
     } catch (err) {
-      setError(err.message)
+      setError(workflowErrorMessage(err, canvas))
     } finally {
       setTestingWorkflow(false)
     }
@@ -2326,6 +2335,12 @@ export default function AppShell({ session }) {
                   canManage={hasConfirmedWorkspacePermission('tasks.manage')}
                   canWork={hasConfirmedWorkspacePermission('tasks.work')}
                   canReview={hasConfirmedWorkspacePermission('tasks.review')}
+                  onOpenWorkflow={(task) => {
+                    setError('')
+                    setNotice('')
+                    navigate('editor', 'tasks', workspaceId, task.workflow_id, false, task.workflow_version)
+                    setTaskViewer(task)
+                  }}
                 />
               )}
               {tab === 'notifications' && (
@@ -2466,15 +2481,19 @@ export default function AppShell({ session }) {
           )}
 
           {page === 'editor' && (
-            <section className="editor-page">
+            <section className={`editor-page ${taskViewer ? 'task-workflow-viewer-page' : ''}`}>
               <button
                 className="back-link"
                 onClick={() => {
+                  if (taskViewer) {
+                    navigate('workspace', 'tasks', workspaceId)
+                    return
+                  }
                   setPage('workspace')
                   setTab(routeWorkflowVersion ? 'activity' : 'workflows')
                 }}
               >
-                &larr; Workflows
+                &larr; {taskViewer ? 'Tasks' : 'Workflows'}
               </button>
               <div className="editor-heading">
                 <div
@@ -2500,7 +2519,9 @@ export default function AppShell({ session }) {
                   </h1>
                   <p>
                     {routeWorkflowVersion
-                      ? `Published version ${routeWorkflowVersion} \u00b7 View only`
+                      ? taskViewer
+                        ? `Published version ${routeWorkflowVersion} · Task viewer`
+                        : `Published version ${routeWorkflowVersion} · View only`
                       : `Draft revision ${canvas?.workflow?.revision || selectedWorkflow?.revision || 1}`}
                   </p>
                 </div>
@@ -2587,7 +2608,7 @@ export default function AppShell({ session }) {
                     />
                   </div>
                 )}
-                {canEditWorkflow && routeWorkflowVersion && (
+                {canEditWorkflow && routeWorkflowVersion && !taskViewer && (
                   <div className="editor-actions">
                     <button
                       className="button button-primary"
@@ -2603,6 +2624,16 @@ export default function AppShell({ session }) {
                   </div>
                 )}
               </div>
+              {taskViewer && (
+                <TaskWorkflowExecution
+                  key={taskViewer.id}
+                  task={taskViewer}
+                  canvas={canvas}
+                  loading={canvasLoading || Boolean(canvasLoadError) || !canvas}
+                  canExecute={hasConfirmedWorkspacePermission('tasks.work') && taskViewer.assigned_to === (user.id || user.user_id)}
+                  onTaskChange={setTaskViewer}
+                />
+              )}
               {testRun && (
                 <section className="workflow-test-result" aria-live="polite">
                   <div className="workflow-test-result-heading">
