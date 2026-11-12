@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { useAuth } from '../auth/AuthContext'
+import { api } from '../api'
 import { Icon } from '../components/Icon'
 import { GoogleLoginButton } from '../components/GoogleLoginButton'
 
@@ -32,7 +33,16 @@ export default function AuthScreen() {
     setError('')
     setNotice('')
     try {
-      if (mode === 'login') await signIn(email, password)
+      if (mode === 'forgot') {
+        const result = await api('/api/auth/forgot-password', {
+          method: 'POST',
+          body: JSON.stringify({ email }),
+        })
+        setNotice(
+          result?.message ||
+            'If the account is eligible, a password reset email will be sent.',
+        )
+      } else if (mode === 'login') await signIn(email, password)
       else {
         await signUp(name, email, password)
         setNotice(
@@ -118,11 +128,19 @@ export default function AuthScreen() {
             flowstate
           </div>
           <span className="eyebrow">YOUR AUTOMATION SPACE</span>
-          <h2>{mode === 'login' ? 'Welcome back' : 'Create your account'}</h2>
+          <h2>
+            {mode === 'login'
+              ? 'Welcome back'
+              : mode === 'forgot'
+                ? 'Reset your password'
+                : 'Create your account'}
+          </h2>
           <p className="muted auth-intro">
             {mode === 'login'
               ? 'Sign in to pick up where you left off.'
-              : 'Start building workflows with your team.'}
+              : mode === 'forgot'
+                ? 'We will email a reset link if your account is eligible.'
+                : 'Start building workflows with your team.'}
           </p>
           <form className="auth-form" onSubmit={submit}>
             {mode === 'register' && (
@@ -148,20 +166,22 @@ export default function AuthScreen() {
                 placeholder="you@company.com"
               />
             </label>
-            <label>
-              Password
-              <input
-                type="password"
-                autoComplete={
-                  mode === 'login' ? 'current-password' : 'new-password'
-                }
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                minLength={8}
-                required
-                placeholder="At least 8 characters"
-              />
-            </label>
+            {mode !== 'forgot' && (
+              <label>
+                Password
+                <input
+                  type="password"
+                  autoComplete={
+                    mode === 'login' ? 'current-password' : 'new-password'
+                  }
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  minLength={8}
+                  required
+                  placeholder="At least 8 characters"
+                />
+              </label>
+            )}
             {error && (
               <div className="form-alert" role="alert">
                 {error}
@@ -180,7 +200,9 @@ export default function AuthScreen() {
                 ? 'Please wait…'
                 : mode === 'login'
                   ? 'Sign in'
-                  : 'Create account'}
+                  : mode === 'forgot'
+                    ? 'Send reset link'
+                    : 'Create account'}
               <Icon name="chevron" size={16} />
             </button>
           </form>
@@ -195,26 +217,49 @@ export default function AuthScreen() {
               />
             </>
           )}
-          <button
-            className="auth-resend"
-            type="button"
-            onClick={resend}
-            disabled={busy}
-          >
-            Resend verification email
-          </button>
-          <p className="auth-switch">
-            {mode === 'login'
-              ? 'New to Flowstate?'
-              : 'Already have an account?'}{' '}
+          {mode === 'login' && (
             <button
+              className="auth-resend"
+              type="button"
               onClick={() => {
-                setMode(mode === 'login' ? 'register' : 'login')
+                setMode('forgot')
                 setError('')
                 setNotice('')
               }}
             >
-              {mode === 'login' ? 'Create an account' : 'Sign in'}
+              Forgot password?
+            </button>
+          )}
+          {mode !== 'forgot' && (
+            <button
+              className="auth-resend"
+              type="button"
+              onClick={resend}
+              disabled={busy}
+            >
+              Resend verification email
+            </button>
+          )}
+          <p className="auth-switch">
+            {mode === 'register'
+              ? 'Already have an account?'
+              : mode === 'forgot'
+                ? 'Remembered your password?'
+                : 'New to Flowstate?'}{' '}
+            <button
+              onClick={() => {
+                setMode(
+                  mode === 'forgot'
+                    ? 'login'
+                    : mode === 'register'
+                      ? 'login'
+                      : 'register',
+                )
+                setError('')
+                setNotice('')
+              }}
+            >
+              {mode !== 'register' ? 'Sign in' : 'Create an account'}
             </button>
           </p>
           <p className="auth-terms">

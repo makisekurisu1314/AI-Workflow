@@ -14,24 +14,36 @@ export function NotificationsPage({
   reload,
   onReadAll,
 }) {
-  const [filter, setFilter] = useState('all')
+  const [typeFilter, setTypeFilter] = useState('all')
+  const [readFilter, setReadFilter] = useState('all')
+  const [timeFilter, setTimeFilter] = useState('all')
   const [page, setPage] = useState(1)
   const [selectedNotification, setSelectedNotification] = useState(null)
   const [selectedWorkflowName, setSelectedWorkflowName] = useState('')
   const [workflowNameLoading, setWorkflowNameLoading] = useState(false)
+  const [detailError, setDetailError] = useState('')
+  const [deleting, setDeleting] = useState(false)
+  const [selectedIds, setSelectedIds] = useState(() => new Set())
+  const notificationTypes = [...new Set(notifications.map((item) => item.kind))]
+    .filter(Boolean)
+    .sort((left, right) => humanizeKind(left).localeCompare(humanizeKind(right)))
   const items = notifications.filter(
-    (item) =>
-      filter === 'all' ||
-      (filter === 'unread'
-        ? !item.read_at
-        : item.kind.toLowerCase().includes(filter)),
+    (item) => {
+      if (typeFilter !== 'all' && item.kind !== typeFilter) return false
+      if (readFilter === 'unread' && item.read_at) return false
+      if (readFilter === 'read' && !item.read_at) return false
+      const age = Date.now() - new Date(item.created_at).getTime()
+      const cutoff = { day: 86400000, week: 7 * 86400000, month: 30 * 86400000 }[timeFilter]
+      return !cutoff || age <= cutoff
+    },
   )
   const pageSize = 5
   const pageCount = Math.max(1, Math.ceil(items.length / pageSize))
   const visibleItems = items.slice((page - 1) * pageSize, page * pageSize)
   useEffect(() => {
     setPage(1)
-  }, [filter])
+    setSelectedIds(new Set())
+  }, [typeFilter, readFilter, timeFilter])
   useEffect(() => {
     setPage((current) => Math.min(current, pageCount))
   }, [pageCount])
@@ -43,9 +55,14 @@ export function NotificationsPage({
   }
   async function openDetails(item) {
     setSelectedNotification(item)
+    setDetailError('')
     setSelectedWorkflowName('')
     setWorkflowNameLoading(true)
     try {
+      const detail = await api(
+        `/api/notifications/${encodeURIComponent(item.id)}`,
+      )
+      setSelectedNotification(detail)
       let workflowId = item.resource_type === 'workflow' ? item.resource_id : ''
       if (item.resource_type === 'execution') {
         const execution = await api(
@@ -63,8 +80,9 @@ export function NotificationsPage({
         workflow = await api(`/api/workflows/${encodeURIComponent(workflowId)}`)
       }
       setSelectedWorkflowName(workflow?.name || '')
-    } catch {
+    } catch (error) {
       setSelectedWorkflowName('')
+      setDetailError(error.message || 'Could not load notification details.')
     } finally {
       setWorkflowNameLoading(false)
     }
@@ -75,6 +93,61 @@ export function NotificationsPage({
       } catch {
         // Keep the detail view available even if marking it read fails.
       }
+    }
+  }
+
+  async function deleteSelected() {
+    if (!selectedNotification || deleting) return
+    setDeleting(true)
+    setDetailError('')
+    try {
+      await api(
+        `/api/notifications/${encodeURIComponent(selectedNotification.id)}`,
+        { method: 'DELETE' },
+      )
+      setSelectedNotification(null)
+      await reload()
+    } catch (error) {
+      setDetailError(error.message)
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  const allVisibleSelected =
+    visibleItems.length > 0 && visibleItems.every((item) => selectedIds.has(item.id))
+  function toggleNotification(id) {
+    setSelectedIds((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+  function toggleVisible() {
+    setSelectedIds((current) => {
+      const next = new Set(current)
+      if (allVisibleSelected) visibleItems.forEach((item) => next.delete(item.id))
+      else visibleItems.forEach((item) => next.add(item.id))
+      return next
+    })
+  }
+  async function deleteSelectedMany() {
+    if (!selectedIds.size || deleting) return
+    setDeleting(true)
+    setDetailError('')
+    try {
+      await Promise.all(
+        [...selectedIds].map((id) =>
+          api(`/api/notifications/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+        ),
+      )
+      setSelectedIds(new Set())
+      await reload()
+    } catch (cause) {
+      setDetailError(cause.message || 'Could not delete selected notifications.')
+    } finally {
+      setDeleting(false)
     }
   }
   return (
@@ -88,20 +161,48 @@ export function NotificationsPage({
         />
       )}
       <div className="notifications-toolbar">
-        <div className="filter-tabs">
-          {['all', 'unread', 'task', 'execution'].map((item) => (
-            <button
-              key={item}
-              className={filter === item ? 'selected' : ''}
-              onClick={() => setFilter(item)}
-            >
-              {item[0].toUpperCase() + item.slice(1)}
-            </button>
-          ))}
+        <div className="notification-filters">
+          <label>Type
+            <select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}>
+              <option value="all">All types</option>
+              {notificationTypes.map((type) => <option key={type} value={type}>{humanizeKind(type)}</option>)}
+            </select>
+          </label>
+          <label>Status
+            <select value={readFilter} onChange={(event) => setReadFilter(event.target.value)}>
+              <option value="all">All</option><option value="unread">Unread</option><option value="read">Read</option>
+            </select>
+          </label>
+          <label>Time
+            <select value={timeFilter} onChange={(event) => setTimeFilter(event.target.value)}>
+              <option value="all">Any time</option><option value="day">Last 24 hours</option><option value="week">Last 7 days</option><option value="month">Last 30 days</option>
+            </select>
+          </label>
         </div>
-        <button className="text-button" onClick={onReadAll}>
-          Mark all as read
-        </button>
+        <div className="notification-bulk-actions">
+          <label>
+            <input
+              type="checkbox"
+              checked={allVisibleSelected}
+              onChange={toggleVisible}
+              aria-label="Select all notifications on this page"
+            />
+            Select all on page
+          </label>
+          {selectedIds.size > 0 && (
+            <button
+              className="button button-danger"
+              type="button"
+              disabled={deleting}
+              onClick={deleteSelectedMany}
+            >
+              {deleting ? 'Deleting…' : `Delete selected (${selectedIds.size})`}
+            </button>
+          )}
+          <button className="text-button" onClick={onReadAll}>
+            Mark all as read
+          </button>
+        </div>
       </div>
       <div className="notification-list">
         {visibleItems.map((item) => (
@@ -118,6 +219,14 @@ export function NotificationsPage({
               }
             }}
           >
+            <input
+              className="notification-select"
+              type="checkbox"
+              checked={selectedIds.has(item.id)}
+              onChange={() => toggleNotification(item.id)}
+              onClick={(event) => event.stopPropagation()}
+              aria-label={`Select ${humanizeKind(item.kind)}`}
+            />
             <span className="notification-mark">
               <Icon
                 name={
@@ -170,6 +279,11 @@ export function NotificationsPage({
           onClose={() => setSelectedNotification(null)}
         >
           <div className="notification-detail">
+            {detailError && (
+              <div className="form-alert" role="alert">
+                {detailError}
+              </div>
+            )}
             <dl>
               <div>
                 <dt>Type</dt>
@@ -222,6 +336,16 @@ export function NotificationsPage({
                 <dd>{selectedNotification.read_at ? 'Read' : 'Unread'}</dd>
               </div>
             </dl>
+            <div className="modal-actions">
+              <button
+                className="button button-danger"
+                type="button"
+                disabled={deleting}
+                onClick={deleteSelected}
+              >
+                {deleting ? 'Deleting…' : 'Delete notification'}
+              </button>
+            </div>
           </div>
         </DialogShell>
       )}

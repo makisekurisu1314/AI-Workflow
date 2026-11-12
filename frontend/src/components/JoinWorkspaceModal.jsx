@@ -74,7 +74,11 @@ export function JoinWorkspaceModal({ onClose, onJoin }) {
             spellCheck={false}
           />
           <small>Codes contain 8 letters and numbers.</small>
-          {error && <div className="form-alert" role="alert">{error}</div>}
+          {error && (
+            <div className="form-alert" role="alert">
+              {error}
+            </div>
+          )}
           <div className="modal-actions">
             <button
               type="button"
@@ -84,7 +88,10 @@ export function JoinWorkspaceModal({ onClose, onJoin }) {
             >
               Cancel
             </button>
-            <button className="button button-primary" disabled={busy || code.trim().length !== 8}>
+            <button
+              className="button button-primary"
+              disabled={busy || code.trim().length !== 8}
+            >
               {busy ? 'Joining…' : 'Join workspace'}
             </button>
           </div>

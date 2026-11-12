@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { Pagination } from '../components/Pagination'
 import { WorkflowActions } from '../components/WorkflowActions'
@@ -11,6 +11,62 @@ function formatAnalyticsDuration(value) {
   return value >= 1000
     ? `${(value / 1000).toFixed(2)} s`
     : `${Math.round(value)} ms`
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(
+    /[&<>"']/g,
+    (character) =>
+      ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      })[character],
+  )
+}
+
+function workflowReportHtml(report, workflowName) {
+  const stats = report.statistics || {}
+  const nodes = report.nodes?.nodes || []
+  const points = report.trend?.points || []
+  const recommendations = report.recommendations || []
+  const rows = (items, renderCells, columnCount) =>
+    items.length
+      ? items
+          .map(
+            (item) =>
+              `<tr>${renderCells(item)
+                .map((cell) => `<td>${escapeHtml(cell)}</td>`)
+                .join('')}</tr>`,
+          )
+          .join('')
+      : `<tr><td colspan="${columnCount}" class="empty">No data</td></tr>`
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(workflowName)} analytics</title><style>
+    @page{size:A4;margin:16mm}*{box-sizing:border-box}body{font:12px/1.45 Arial,sans-serif;color:#233044;margin:0}h1{font-size:24px;margin:0 0 4px}h2{font-size:16px;margin:24px 0 8px;border-bottom:1px solid #dce4ed;padding-bottom:5px}.meta{color:#64748b;font-size:10px}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:18px 0}.card{border:1px solid #dce4ed;border-radius:7px;padding:10px}.card span{display:block;color:#64748b;font-size:10px}.card strong{font-size:18px}table{width:100%;border-collapse:collapse;font-size:10px;margin:8px 0 16px}th,td{text-align:left;padding:6px;border-bottom:1px solid #e7edf3;vertical-align:top}th{background:#f2f5f8;color:#475569}.empty{color:#64748b}.recommendation{padding:8px 10px;border:1px solid #dce4ed;border-radius:6px;margin:8px 0;break-inside:avoid}.recommendation strong{color:#3859a6;text-transform:capitalize}.recommendation p{margin:5px 0 0}.footer{margin-top:24px;color:#64748b;font-size:9px}@media print{h2{break-after:avoid}tr,.card{break-inside:avoid}}
+    </style></head><body><h1>${escapeHtml(workflowName)} analytics</h1>
+    <div class="meta">${escapeHtml(stats.mode || '')} · ${escapeHtml(stats.from || '')} to ${escapeHtml(stats.to || '')} · Generated ${escapeHtml(report.generated_at || '')}</div>
+    <div class="cards">${[
+      ['Executions', stats.total_executions],
+      ['Completed', stats.completed_executions],
+      ['Failed', stats.failed_executions],
+      [
+        'Success rate',
+        stats.success_rate == null
+          ? 'N/A'
+          : `${Math.round(stats.success_rate * 100)}%`,
+      ],
+    ]
+      .map(
+        ([label, value]) =>
+          `<div class="card"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value ?? 0)}</strong></div>`,
+      )
+      .join('')}</div>
+    <h2>Execution trend (${escapeHtml(report.trend?.interval || '')})</h2><table><thead><tr><th>Bucket</th><th>Total</th><th>Completed</th><th>Failed</th><th>Running</th></tr></thead><tbody>${rows(points, (item) => [item.bucket_start, item.total_executions, item.completed_executions, item.failed_executions, item.running_executions], 5)}</tbody></table>
+    <h2>Node performance</h2><table><thead><tr><th>Node</th><th>Runs</th><th>Completed</th><th>Failed</th><th>Failure rate</th><th>Average duration</th></tr></thead><tbody>${rows(nodes, (item) => [item.node_name || item.node_type || item.node_id, item.total_runs, item.completed_runs, item.failed_runs, item.failure_rate == null ? 'N/A' : `${Math.round(item.failure_rate * 100)}%`, formatAnalyticsDuration(item.average_duration_ms)], 6)}</tbody></table>
+    <h2>Recommendations</h2>${recommendations.length ? recommendations.map((item) => `<div class="recommendation"><strong>${escapeHtml(item.type)}</strong>${item.node_id ? `<span> · ${escapeHtml(nodes.find((node) => node.node_id === item.node_id)?.node_name || item.node_id)}</span>` : ''}<p>${escapeHtml(item.message)}</p><p>${escapeHtml(item.suggestion)}</p></div>`).join('') : '<p class="empty">No recommendations available.</p>'}
+    <div class="footer">Report generated from visible workflow execution data.</div></body></html>`
 }
 
 export default function WorkspaceWorkflowsPage({
@@ -36,12 +92,16 @@ export default function WorkspaceWorkflowsPage({
   onToggle,
   onMoveToFolder,
   onCreateFolder,
+  onDuplicateWorkflow,
+  canExecuteWorkflow = false,
   notifications,
   page,
   pageCount,
   pageSize,
   onPageChange,
   onAddFolder,
+  workspaceId,
+  onImported,
 }) {
   const [analyticsWorkflow, setAnalyticsWorkflow] = useState(null)
   const [analyticsPeriod, setAnalyticsPeriod] = useState('month')
@@ -54,6 +114,66 @@ export default function WorkspaceWorkflowsPage({
   const [analyticsNodes, setAnalyticsNodes] = useState(null)
   const [analyticsError, setAnalyticsError] = useState('')
   const [analyticsLoading, setAnalyticsLoading] = useState(false)
+  const [analyticsReportBusy, setAnalyticsReportBusy] = useState(false)
+  const [recommendationType, setRecommendationType] = useState('performance')
+  const [recommendations, setRecommendations] = useState(null)
+  const [recommendationBusy, setRecommendationBusy] = useState(false)
+  const [recommendationError, setRecommendationError] = useState('')
+  const [importPreview, setImportPreview] = useState(null)
+  const [importBusy, setImportBusy] = useState(false)
+  const [importError, setImportError] = useState('')
+  const importFileRef = useRef(null)
+
+  async function readImportFile(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    setImportBusy(true)
+    setImportError('')
+    try {
+      let packageData
+      try {
+        packageData = JSON.parse(await file.text())
+      } catch {
+        throw new Error(
+          'This file is not valid workflow JSON. Export the workflow again, then choose the new .json file.',
+        )
+      }
+      const preview = await api(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/workflows/import/preview`,
+        {
+          method: 'POST',
+          body: JSON.stringify(packageData),
+        },
+      )
+      setImportPreview({ packageData, preview })
+    } catch (error) {
+      setImportError(error.message || 'Could not read this workflow file.')
+    } finally {
+      setImportBusy(false)
+    }
+  }
+
+  async function importWorkflow() {
+    if (!importPreview?.preview?.can_import || importBusy) return
+    setImportBusy(true)
+    setImportError('')
+    try {
+      await api(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/workflows/import`,
+        {
+          method: 'POST',
+          body: JSON.stringify(importPreview.packageData),
+        },
+      )
+      setImportPreview(null)
+      await onImported?.()
+    } catch (error) {
+      setImportError(error.message)
+    } finally {
+      setImportBusy(false)
+    }
+  }
 
   useEffect(() => {
     if (!analyticsWorkflow) return undefined
@@ -124,18 +244,7 @@ export default function WorkspaceWorkflowsPage({
     let active = true
     setAnalyticsLoading(true)
     setAnalyticsError('')
-    const to = new Date()
-    const days =
-      { day: 1, week: 7, month: 30, year: 365 }[analyticsPeriod] || 30
-    const from = new Date(to.getTime() - days * 24 * 60 * 60 * 1000)
-    const query = new URLSearchParams({
-      mode: analyticsMode,
-      from: from.toISOString(),
-      to: to.toISOString(),
-    })
-    if (analyticsMode === 'published' && analyticsVersion)
-      query.set('version', analyticsVersion)
-    if (analyticsEntryNodeId) query.set('entry_node_id', analyticsEntryNodeId)
+    const query = buildAnalyticsQuery()
     Promise.all([
       api(
         `/api/analytics/workflows/${encodeURIComponent(analyticsWorkflow.id)}/statistics?${query}`,
@@ -169,6 +278,86 @@ export default function WorkspaceWorkflowsPage({
   const selectedFolderName = folders.find(
     (folder) => folder.id === folderFilter,
   )?.name
+
+  function buildAnalyticsQuery() {
+    const to = new Date()
+    const days =
+      { day: 1, week: 7, month: 30, year: 365 }[analyticsPeriod] || 30
+    const from = new Date(to.getTime() - days * 24 * 60 * 60 * 1000)
+    const query = new URLSearchParams({
+      mode: analyticsMode,
+      from: from.toISOString(),
+      to: to.toISOString(),
+    })
+    if (analyticsMode === 'published' && analyticsVersion)
+      query.set('version', analyticsVersion)
+    if (analyticsEntryNodeId) query.set('entry_node_id', analyticsEntryNodeId)
+    return query
+  }
+
+  async function downloadAnalyticsReport() {
+    if (!analyticsWorkflow || analyticsReportBusy) return
+    const printFrame = document.createElement('iframe')
+    printFrame.setAttribute('aria-hidden', 'true')
+    printFrame.title = 'Workflow analytics PDF print view'
+    printFrame.style.position = 'fixed'
+    printFrame.style.width = '0'
+    printFrame.style.height = '0'
+    printFrame.style.border = '0'
+    printFrame.style.right = '0'
+    printFrame.style.bottom = '0'
+    document.body.appendChild(printFrame)
+    setAnalyticsReportBusy(true)
+    setAnalyticsError('')
+    try {
+      const blob = await api(
+        `/api/analytics/workflows/${encodeURIComponent(analyticsWorkflow.id)}/report?${buildAnalyticsQuery()}`,
+        { responseType: 'blob' },
+      )
+      const report = JSON.parse(await blob.text())
+      const frameWindow = printFrame.contentWindow
+      frameWindow.document.open()
+      frameWindow.document.write(
+        workflowReportHtml(report, analyticsWorkflow.name),
+      )
+      frameWindow.document.close()
+      const cleanup = () => window.setTimeout(() => printFrame.remove(), 1000)
+      frameWindow.addEventListener('afterprint', cleanup, { once: true })
+      window.setTimeout(() => {
+        frameWindow.focus()
+        frameWindow.print()
+      }, 350)
+    } catch (error) {
+      printFrame.remove()
+      setAnalyticsError(error.message)
+    } finally {
+      setAnalyticsReportBusy(false)
+    }
+  }
+
+  async function generateRecommendations() {
+    if (!analyticsWorkflow || recommendationBusy) return
+    setRecommendationBusy(true)
+    setRecommendationError('')
+    try {
+      const query = new URLSearchParams()
+      if (analyticsEntryNodeId) query.set('entry_node_id', analyticsEntryNodeId)
+      const queryString = query.toString()
+      const suffix = queryString ? `?${queryString}` : ''
+      const result = await api(
+        `/api/analytics/ai/recommendation/${encodeURIComponent(analyticsWorkflow.id)}${suffix}`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ analysis_type: recommendationType }),
+        },
+      )
+      setRecommendations(result || [])
+    } catch (error) {
+      setRecommendationError(error.message)
+    } finally {
+      setRecommendationBusy(false)
+    }
+  }
 
   return (
     <section className="reference-section workflow-list-section">
@@ -232,6 +421,21 @@ export default function WorkspaceWorkflowsPage({
         </label>
         {canCreateWorkflow && (
           <div className="workflow-header-actions">
+            <input
+              ref={importFileRef}
+              className="workflow-import-file"
+              type="file"
+              accept="application/json,.json"
+              onChange={readImportFile}
+            />
+            <button
+              className="button button-outline"
+              type="button"
+              disabled={importBusy}
+              onClick={() => importFileRef.current?.click()}
+            >
+              <Icon name="upload" /> {importBusy ? 'Checking…' : 'Import'}
+            </button>
             <button className="button button-outline" onClick={onOpenAiBuilder}>
               <Icon name="spark" /> AI Builder
             </button>
@@ -300,18 +504,16 @@ export default function WorkspaceWorkflowsPage({
                   </button>
                   <WorkflowActions
                     workflow={item}
-                    onAnalytics={(selected) => {
-                      setAnalyticsWorkflow(selected)
-                      setAnalyticsVersion('')
-                      setAnalyticsEntryNodeId('')
-                      setAnalyticsStats(null)
-                      setAnalyticsNodes(null)
-                    }}
+                    onAnalytics={() => setAnalyticsWorkflow(item)}
                     onOpenWorkflowVersion={onOpenWorkflowVersion}
                     onRename={(name, description) =>
                       onRename(item, name, description)
                     }
                     onDelete={onDelete}
+                    onDuplicate={
+                      canCreateWorkflow ? onDuplicateWorkflow : undefined
+                    }
+                    canExecuteWorkflow={canExecuteWorkflow}
                     onToggle={onToggle}
                     onTriggerStatusChange={(enabled) =>
                       onTriggerStatusChange(item.id, enabled)
@@ -439,6 +641,40 @@ export default function WorkspaceWorkflowsPage({
                 </select>
               </label>
             </div>
+            <div className="workflow-analytics-actions">
+              <button
+                className="button button-outline"
+                type="button"
+                onClick={downloadAnalyticsReport}
+                disabled={analyticsReportBusy}
+              >
+                <Icon name="download" size={15} />{' '}
+                {analyticsReportBusy ? 'Preparing PDF…' : 'Export PDF'}
+              </button>
+              <label>
+                Recommendation type
+                <select
+                  value={recommendationType}
+                  onChange={(event) =>
+                    setRecommendationType(event.target.value)
+                  }
+                >
+                  <option value="performance">Performance</option>
+                  <option value="reliability">Reliability</option>
+                  <option value="bottlenecks">Bottlenecks</option>
+                  <option value="optimization">Optimization</option>
+                </select>
+              </label>
+              <button
+                className="button button-primary"
+                type="button"
+                onClick={generateRecommendations}
+                disabled={recommendationBusy}
+              >
+                <Icon name="spark" size={15} />{' '}
+                {recommendationBusy ? 'Analyzing…' : 'Get AI recommendations'}
+              </button>
+            </div>
             {analyticsLoading && <p className="muted">Loading analytics…</p>}
             {analyticsError && (
               <div className="form-alert" role="alert">
@@ -474,6 +710,36 @@ export default function WorkspaceWorkflowsPage({
                   </strong>
                 </div>
               </div>
+            )}
+            {recommendationError && (
+              <div className="form-alert" role="alert">
+                {recommendationError}
+              </div>
+            )}
+            {recommendations && (
+              <section className="workflow-analytics-recommendations">
+                <h3>AI recommendations</h3>
+                {recommendations.length ? (
+                  recommendations.map((item, index) => (
+                    <article
+                      key={`${item.type}:${item.node_id || 'workflow'}:${index}`}
+                    >
+                      <strong>{item.type.replaceAll('_', ' ')}</strong>
+                      {item.node_id && (
+                        <small>
+                          {analyticsNodes?.find(
+                            (node) => node.node_id === item.node_id,
+                          )?.node_name || item.node_id}
+                        </small>
+                      )}
+                      <p>{item.message}</p>
+                      <p>{item.suggestion}</p>
+                    </article>
+                  ))
+                ) : (
+                  <p className="muted">No recommendations returned.</p>
+                )}
+              </section>
             )}
             <section className="workflow-analytics-node-list">
               <h3>Node performance</h3>
@@ -513,6 +779,82 @@ export default function WorkspaceWorkflowsPage({
             </section>
           </div>
         </DialogShell>
+      )}
+      {importPreview && (
+        <DialogShell
+          title="Import workflow"
+          onClose={() => !importBusy && setImportPreview(null)}
+          dialogClassName="workspace-action-dialog"
+        >
+          <div className="workflow-import-preview">
+            <p>
+              <strong>{importPreview.preview.workflow?.name}</strong>
+            </p>
+            <p>
+              {importPreview.preview.workflow?.description || 'No description'}
+            </p>
+            <p>
+              {importPreview.preview.nodes} nodes ·{' '}
+              {importPreview.preview.edges} connections
+            </p>
+            <p>
+              Node types to install:{' '}
+              {importPreview.preview.node_definitions?.to_install?.length || 0}
+            </p>
+            {!!importPreview.preview.reconfigure_required?.length && (
+              <p>
+                Some settings need to be reconfigured after import (
+                {importPreview.preview.reconfigure_required.length}).
+              </p>
+            )}
+            {!!importPreview.preview.issues?.length && (
+              <ul>
+                {importPreview.preview.issues.map((issue, index) => (
+                  <li key={index}>
+                    {issue.message || issue.code || JSON.stringify(issue)}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {!!importPreview.preview.required_settings?.length && (
+              <ul>
+                {importPreview.preview.required_settings.map((issue, index) => (
+                  <li key={index}>
+                    {issue.message || issue.code || JSON.stringify(issue)}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {importError && (
+              <div className="form-alert" role="alert">
+                {importError}
+              </div>
+            )}
+            <div className="modal-actions">
+              <button
+                className="button button-outline"
+                type="button"
+                disabled={importBusy}
+                onClick={() => setImportPreview(null)}
+              >
+                Cancel
+              </button>
+              <button
+                className="button button-primary"
+                type="button"
+                disabled={importBusy || !importPreview.preview.can_import}
+                onClick={importWorkflow}
+              >
+                {importBusy ? 'Importing…' : 'Import workflow'}
+              </button>
+            </div>
+          </div>
+        </DialogShell>
+      )}
+      {importError && !importPreview && (
+        <div className="form-alert workflow-import-error" role="alert">
+          {importError}
+        </div>
       )}
     </section>
   )

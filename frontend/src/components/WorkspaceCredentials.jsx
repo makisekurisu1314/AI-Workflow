@@ -75,19 +75,20 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const [rows, aiRows, providerData, defaults, oauthData] = await Promise.all([
-        api(
-          `/api/workspaces/${encodeURIComponent(workspaceId)}/credentials?limit=100`,
-        ),
-        api(
-          `/api/workspaces/${encodeURIComponent(workspaceId)}/ai/connections`,
-        ).catch(() => []),
-        api('/api/ai/providers').catch(() => ({ providers: [] })),
-        api(
-          `/api/workspaces/${encodeURIComponent(workspaceId)}/ai/defaults`,
-        ).catch(() => null),
-        api('/api/oauth/providers').catch(() => []),
-      ])
+      const [rows, aiRows, providerData, defaults, oauthData] =
+        await Promise.all([
+          api(
+            `/api/workspaces/${encodeURIComponent(workspaceId)}/credentials?limit=100`,
+          ),
+          api(
+            `/api/workspaces/${encodeURIComponent(workspaceId)}/ai/connections`,
+          ).catch(() => []),
+          api('/api/ai/providers').catch(() => ({ providers: [] })),
+          api(
+            `/api/workspaces/${encodeURIComponent(workspaceId)}/ai/defaults`,
+          ).catch(() => null),
+          api('/api/oauth/providers').catch(() => []),
+        ])
       setCredentials(rows || [])
       setAiConnections(aiRows || [])
       setAiProviders(providerData?.providers || [])
@@ -163,7 +164,11 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
       return
     }
 
-    const popup = window.open('about:blank', '_blank', 'popup,width=640,height=760')
+    const popup = window.open(
+      'about:blank',
+      '_blank',
+      'popup,width=640,height=760',
+    )
     if (!popup) {
       setError('Allow popups to connect this account.')
       return
@@ -200,15 +205,20 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
           })
           completed = true
           setOauthName('')
-          setNotice(`${providerLabel(provider)} connected as ${saved.oauth?.account_name || saved.name}.`)
+          setNotice(
+            `${providerLabel(provider)} connected as ${saved.oauth?.account_name || saved.name}.`,
+          )
           await load()
           break
         }
         if (['denied', 'failed', 'expired'].includes(status.status)) {
-          throw new Error(`The ${providerLabel(provider)} authorization was ${status.status}.`)
+          throw new Error(
+            `The ${providerLabel(provider)} authorization was ${status.status}.`,
+          )
         }
       }
-      if (!completed) throw new Error('The authorization expired. Please try again.')
+      if (!completed)
+        throw new Error('The authorization expired. Please try again.')
     } catch (err) {
       setError(err.message)
     } finally {
@@ -218,7 +228,11 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
   }
 
   function providerLabel(provider) {
-    return ({ github: 'GitHub', google: 'Google Sheets', microsoft: 'Microsoft 365' })[provider] || provider
+    return (
+      { github: 'GitHub', google: 'Google Sheets', microsoft: 'Microsoft 365' }[
+        provider
+      ] || provider
+    )
   }
 
   async function createAiConnection(event) {
@@ -449,21 +463,24 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
               />
             </label>
             <div className="credential-row-actions">
-              {oauthProviders.map(({ id, enabled }) => (
-                enabled && (
-                  <button
-                    className="button button-subtle"
-                    type="button"
-                    key={id}
-                    disabled={Boolean(connectingProvider) || !oauthName.trim()}
-                    onClick={() => connectOAuth(id)}
-                  >
-                    {connectingProvider === id
-                      ? 'Connecting...'
-                      : `Connect ${providerLabel(id)}`}
-                  </button>
-                )
-              ))}
+              {oauthProviders.map(
+                ({ id, enabled }) =>
+                  enabled && (
+                    <button
+                      className="button button-subtle"
+                      type="button"
+                      key={id}
+                      disabled={
+                        Boolean(connectingProvider) || !oauthName.trim()
+                      }
+                      onClick={() => connectOAuth(id)}
+                    >
+                      {connectingProvider === id
+                        ? 'Connecting...'
+                        : `Connect ${providerLabel(id)}`}
+                    </button>
+                  ),
+              )}
             </div>
           </div>
         )}
@@ -493,26 +510,32 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
                     >
                       Copy ID
                     </button>
-                    {canManage && (
-                      item.oauth ? (
+                    {canManage &&
+                      (item.oauth ? (
                         item.oauth.state === 'connected' ? (
-                        <button
-                          className="button button-subtle credential-delete-button"
-                          type="button"
-                          disabled={Boolean(deletingId)}
-                          onClick={() => disconnectOAuth(item)}
-                        >
-                          {deletingId === item.id ? 'Disconnecting...' : 'Disconnect'}
-                        </button>
+                          <button
+                            className="button button-subtle credential-delete-button"
+                            type="button"
+                            disabled={Boolean(deletingId)}
+                            onClick={() => disconnectOAuth(item)}
+                          >
+                            {deletingId === item.id
+                              ? 'Disconnecting...'
+                              : 'Disconnect'}
+                          </button>
                         ) : (
-                        <button
-                          className="button button-subtle"
-                          type="button"
-                          disabled={Boolean(connectingProvider)}
-                          onClick={() => connectOAuth(item.oauth.provider, item)}
-                        >
-                          {connectingProvider === item.oauth.provider ? 'Connecting...' : 'Reconnect'}
-                        </button>
+                          <button
+                            className="button button-subtle"
+                            type="button"
+                            disabled={Boolean(connectingProvider)}
+                            onClick={() =>
+                              connectOAuth(item.oauth.provider, item)
+                            }
+                          >
+                            {connectingProvider === item.oauth.provider
+                              ? 'Connecting...'
+                              : 'Reconnect'}
+                          </button>
                         )
                       ) : (
                         <button
@@ -523,8 +546,7 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
                         >
                           {deletingId === item.id ? 'Deleting...' : 'Delete'}
                         </button>
-                      )
-                    )}
+                      ))}
                   </div>
                 </div>
               ))}

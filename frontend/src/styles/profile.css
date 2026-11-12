@@ -11,6 +11,31 @@
   width: min(100%, 1120px);
 }
 
+.profile-tabs {
+  display: flex;
+  gap: 6px;
+  width: min(100%, 1120px);
+  padding-bottom: 8px;
+  border-bottom: 1px solid #e5eaf0;
+}
+
+.profile-tabs button {
+  padding: 8px 13px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #65758a;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.profile-tabs button.selected {
+  background: #f0efff;
+  color: #4c3db6;
+  font-weight: 650;
+}
+
 .profile-card {
   display: grid;
   align-self: start;
@@ -138,6 +163,35 @@
 .profile-form .button {
   justify-self: end;
   min-width: 132px;
+}
+
+.profile-sessions-heading,
+.profile-session-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.profile-session-row {
+  padding: 10px 0;
+  border-bottom: 1px solid #e8edf2;
+}
+
+.profile-session-row > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.profile-session-row small {
+  color: #8995a4;
+}
+
+.profile-google-intent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .profile-feedback {

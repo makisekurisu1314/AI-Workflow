@@ -1,5 +1,7 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { PageHeader } from '../components/PageHeader'
+import { GoogleLoginButton } from '../components/GoogleLoginButton'
+import { api } from '../api'
 import '../styles/profile.css'
 
 export default function ProfilePage({
@@ -7,6 +9,7 @@ export default function ProfilePage({
   onUpdateProfile,
   onChangePassword,
   onSignOut,
+  onSignOutAll,
 }) {
   const [name, setName] = useState(user?.name || '')
   const [currentPassword, setCurrentPassword] = useState('')
@@ -15,6 +18,30 @@ export default function ProfilePage({
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const [sessions, setSessions] = useState([])
+  const [sessionError, setSessionError] = useState('')
+  const [email, setEmail] = useState('')
+  const [emailPassword, setEmailPassword] = useState('')
+  const [emailGoogleToken, setEmailGoogleToken] = useState('')
+  const [linkPassword, setLinkPassword] = useState('')
+  const [linkGoogleToken, setLinkGoogleToken] = useState('')
+  const [passwordGoogleToken, setPasswordGoogleToken] = useState('')
+  const [googleIntent, setGoogleIntent] = useState('email')
+  const [activeTab, setActiveTab] = useState('account')
+
+  async function loadSessions() {
+    setSessionError('')
+    try {
+      const result = await api('/api/users/me/sessions?limit=100')
+      setSessions(result?.sessions || [])
+    } catch (cause) {
+      setSessionError(cause.message)
+    }
+  }
+
+  useEffect(() => {
+    void loadSessions()
+  }, [])
 
   async function saveProfile(event) {
     event.preventDefault()
@@ -41,16 +68,96 @@ export default function ProfilePage({
     }
     setBusy(true)
     try {
-      await onChangePassword(currentPassword, newPassword)
+      if (passwordGoogleToken) {
+        await api('/api/users/me/password', {
+          method: 'PUT',
+          body: JSON.stringify({
+            google_token: passwordGoogleToken,
+            new_password: newPassword,
+          }),
+        })
+      } else {
+        await onChangePassword(currentPassword, newPassword)
+      }
       setMessage('Password changed. Please sign in again.')
       setCurrentPassword('')
       setNewPassword('')
       setConfirmPassword('')
+      setPasswordGoogleToken('')
       await onSignOut()
     } catch (err) {
       setError(err.message)
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function requestEmailChange(event) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      const body = { email: email.trim() }
+      if (emailGoogleToken) body.google_token = emailGoogleToken
+      else body.current_password = emailPassword
+      const result = await api('/api/users/me/email', {
+        method: 'PUT',
+        body: JSON.stringify(body),
+      })
+      setMessage(
+        result?.message ||
+          'Check the new email address for a confirmation link.',
+      )
+      setEmailPassword('')
+      setEmailGoogleToken('')
+    } catch (cause) {
+      setError(cause.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function linkGoogle() {
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      await api('/api/users/me/google', {
+        method: 'POST',
+        body: JSON.stringify({
+          current_password: linkPassword,
+          google_token: linkGoogleToken,
+        }),
+      })
+      await onSignOut()
+    } catch (cause) {
+      setError(cause.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function revokeSession(session) {
+    setSessionError('')
+    try {
+      await api(
+        `/api/users/me/sessions/${encodeURIComponent(session.session_id)}`,
+        { method: 'DELETE' },
+      )
+      if (session.is_current) await onSignOut()
+      else await loadSessions()
+    } catch (cause) {
+      setSessionError(cause.message)
+    }
+  }
+
+  async function signOutEverywhere() {
+    if (!window.confirm('Sign out of all devices, including this one?')) return
+    try {
+      await onSignOutAll()
+    } catch (cause) {
+      setSessionError(cause.message)
     }
   }
 
@@ -74,7 +181,27 @@ export default function ProfilePage({
         </p>
       )}
 
+      <div className="profile-tabs" role="tablist" aria-label="Profile sections">
+        {[
+          ['account', 'Account'],
+          ['security', 'Security'],
+          ['sessions', 'Sessions'],
+        ].map(([tab, label]) => (
+          <button
+            key={tab}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab}
+            className={activeTab === tab ? 'selected' : ''}
+            onClick={() => setActiveTab(tab)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       <div className="profile-card-grid">
+        {activeTab === 'account' && <>
         <article className="reference-card profile-card">
           <h2>Personal information</h2>
           <form className="profile-form" onSubmit={saveProfile}>
@@ -103,6 +230,50 @@ export default function ProfilePage({
         </article>
 
         <article className="reference-card profile-card">
+          <h2>Change email</h2>
+          <form className="profile-form" onSubmit={requestEmailChange}>
+            <label>
+              New email
+              <input
+                type="email"
+                required
+                maxLength={254}
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+              />
+            </label>
+            <label>
+              Current password
+              <input
+                type="password"
+                autoComplete="current-password"
+                value={emailPassword}
+                onChange={(event) => setEmailPassword(event.target.value)}
+              />
+            </label>
+            {emailGoogleToken && <small>Google verification received.</small>}
+            <button
+              className="text-button"
+              type="button"
+              onClick={() => setGoogleIntent('email')}
+            >
+              Use Google verification instead
+            </button>
+            <button
+              className="button button-outline"
+              type="submit"
+              disabled={
+                busy || !email.trim() || (!emailPassword && !emailGoogleToken)
+              }
+            >
+              Send confirmation link
+            </button>
+          </form>
+        </article>
+        </>}
+
+        {activeTab === 'security' && <>
+        <article className="reference-card profile-card">
           <h2>Change password</h2>
           <form className="profile-form" onSubmit={savePassword}>
             <label>
@@ -110,11 +281,21 @@ export default function ProfilePage({
               <input
                 type="password"
                 autoComplete="current-password"
-                required
+                required={!passwordGoogleToken}
                 value={currentPassword}
                 onChange={(event) => setCurrentPassword(event.target.value)}
               />
             </label>
+            <button
+              className="text-button"
+              type="button"
+              onClick={() => setGoogleIntent('password')}
+            >
+              Use linked Google account instead
+            </button>
+            {passwordGoogleToken && (
+              <small>Google verification received.</small>
+            )}
             <label>
               New password
               <input
@@ -147,6 +328,137 @@ export default function ProfilePage({
             </button>
           </form>
         </article>
+
+        <article className="reference-card profile-card">
+          <h2>Link Google account</h2>
+          <p className="muted">
+            Link a Google account with the same email. Linking signs you out so
+            you can sign in again.
+          </p>
+          <label className="profile-form">
+            Current password
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={linkPassword}
+              onChange={(event) => setLinkPassword(event.target.value)}
+            />
+          </label>
+          <button
+            className="text-button"
+            type="button"
+            onClick={() => setGoogleIntent('link')}
+          >
+            Use Google verification
+          </button>
+          <button
+            className="button button-outline"
+            type="button"
+            disabled={busy || !linkPassword || !linkGoogleToken}
+            onClick={linkGoogle}
+          >
+            Link Google account
+          </button>
+        </article>
+
+        <article className="reference-card profile-card">
+          <h2>Google verification</h2>
+          <p className="muted">
+            Choose what this Google sign-in should authorize.
+          </p>
+          <div className="profile-google-intent">
+            <button
+              className={`button ${googleIntent === 'email' ? 'button-primary' : 'button-outline'}`}
+              type="button"
+              onClick={() => setGoogleIntent('email')}
+            >
+              Verify email change
+            </button>
+            <button
+              className={`button ${googleIntent === 'password' ? 'button-primary' : 'button-outline'}`}
+              type="button"
+              onClick={() => setGoogleIntent('password')}
+            >
+              Set password
+            </button>
+            <button
+              className={`button ${googleIntent === 'link' ? 'button-primary' : 'button-outline'}`}
+              type="button"
+              onClick={() => setGoogleIntent('link')}
+            >
+              Link account
+            </button>
+          </div>
+          <GoogleLoginButton
+            onCredential={(token) =>
+              googleIntent === 'email'
+                ? setEmailGoogleToken(token)
+                : googleIntent === 'password'
+                  ? setPasswordGoogleToken(token)
+                  : setLinkGoogleToken(token)
+            }
+            disabled={busy}
+          />
+          {(emailGoogleToken || linkGoogleToken || passwordGoogleToken) && (
+            <small>Verification received. Tokens stay in memory only.</small>
+          )}
+        </article>
+        </>}
+
+        {activeTab === 'sessions' &&
+        <article className="reference-card profile-card profile-sessions-card">
+          <div className="profile-sessions-heading">
+            <h2>Active sessions</h2>
+            <button
+              className="text-button"
+              type="button"
+              onClick={loadSessions}
+            >
+              Refresh
+            </button>
+          </div>
+          {sessionError && (
+            <div className="form-alert" role="alert">
+              {sessionError}
+            </div>
+          )}
+          {!sessions.length && !sessionError && (
+            <p className="muted">No session records found.</p>
+          )}
+          {sessions.map((session) => (
+            <div className="profile-session-row" key={session.session_id}>
+              <div>
+                <strong>
+                  {session.is_current
+                    ? 'This device'
+                    : session.user_agent || 'Unknown browser'}
+                </strong>
+                <small>
+                  Last used{' '}
+                  {new Date(session.last_used_at * 1000).toLocaleString()} ·
+                  Expires {new Date(session.expires_at * 1000).toLocaleString()}
+                </small>
+              </div>
+              {!session.is_current && (
+                <button
+                  className="text-button"
+                  type="button"
+                  onClick={() => revokeSession(session)}
+                >
+                  Revoke
+                </button>
+              )}
+            </div>
+          ))}
+          <button
+            className="button button-danger"
+            type="button"
+            onClick={signOutEverywhere}
+          >
+            Sign out all devices
+          </button>
+        </article>
+        }
       </div>
     </section>
   )

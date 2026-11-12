@@ -929,7 +929,8 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
 
   const handleCanvasWheel = useCallback(
     (event) => {
-      if (event.target.closest('.workflow-float-panel, .workflow-editor-error')) return
+      if (event.target.closest('.workflow-float-panel, .workflow-editor-error'))
+        return
       event.preventDefault()
       const bounds = canvasRef.current?.getBoundingClientRect()
       if (!bounds) return

@@ -1,6 +1,12 @@
 import React from 'react'
 
-export function PageHeader({ eyebrow, title, description, className = '', children }) {
+export function PageHeader({
+  eyebrow,
+  title,
+  description,
+  className = '',
+  children,
+}) {
   return (
     <header className={`my-workspaces-heading ${className}`.trim()}>
       {eyebrow && <span className="eyebrow">{eyebrow}</span>}

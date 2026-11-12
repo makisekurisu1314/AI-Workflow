@@ -116,6 +116,14 @@ export function AuthProvider({ children }) {
         setAccessToken(null)
         setSession(null)
       },
+      async signOutAll() {
+        try {
+          await api('/api/auth/logout-all', { method: 'POST' })
+        } finally {
+          setAccessToken(null)
+          setSession(null)
+        }
+      },
     }),
     [session, checking],
   )

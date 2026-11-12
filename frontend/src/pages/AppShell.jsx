@@ -5,13 +5,15 @@ import React, {
   useRef,
   useState,
 } from 'react'
-import { api } from '../api'
+import { api, apiStream, refreshAccessToken } from '../api'
 import { workflowErrorMessage } from '../components/WorkflowConfigurationError'
 import { useAuth } from '../auth/AuthContext'
 import { CreateModal } from '../components/CreateModal'
 import { DialogShell } from '../components/DialogShell'
 import { WorkspaceActivityDialog } from '../components/WorkspaceActivityDialog'
 import WorkflowAiBuilderDialog from '../components/WorkflowAiBuilderDialog'
+import WorkflowAiEditDialog from '../components/WorkflowAiEditDialog'
+import WorkflowAnalyticsPanel from '../components/WorkflowAnalyticsPanel'
 import {
   LogoColorPicker,
   logoColorPresets,
@@ -132,7 +134,7 @@ function routePath(
 }
 
 export default function AppShell({ session }) {
-  const { signOut, updateProfile, changePassword } = useAuth()
+  const { signOut, signOutAll, updateProfile, changePassword } = useAuth()
   const user = session?.user || {}
   const [initialRoute] = useState(routeFromLocation)
   const [siteAppearance, setSiteAppearance] = useState(readSiteAppearance)
@@ -172,6 +174,7 @@ export default function AppShell({ session }) {
   const [createFolderOpen, setCreateFolderOpen] = useState(false)
   const [newFolderName, setNewFolderName] = useState('')
   const [notifications, setNotifications] = useState([])
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0)
   const [homeActivity, setHomeActivity] = useState([])
   const [homeActivityLoading, setHomeActivityLoading] = useState(false)
   const [homeActivityError, setHomeActivityError] = useState(false)
@@ -197,19 +200,21 @@ export default function AppShell({ session }) {
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState(false)
   const [publishing, setPublishing] = useState(false)
-  const [taskViewer, setTaskViewer] = useState(() => window.history.state?.taskViewer || null)
+  const [taskViewer, setTaskViewer] = useState(
+    () => window.history.state?.taskViewer || null,
+  )
   useEffect(() => {
-    window.history.replaceState({ ...window.history.state, taskViewer }, '', window.location.href)
+    window.history.replaceState(
+      { ...window.history.state, taskViewer },
+      '',
+      window.location.href,
+    )
   }, [taskViewer])
   const [restoringVersion, setRestoringVersion] = useState(false)
   const [confirmRestoreVersion, setConfirmRestoreVersion] = useState(false)
   const [testingWorkflow, setTestingWorkflow] = useState(false)
   const [testRun, setTestRun] = useState(null)
   const [workflowAnalyticsOpen, setWorkflowAnalyticsOpen] = useState(false)
-  const [workflowAnalytics, setWorkflowAnalytics] = useState(null)
-  const [workflowAnalyticsLoading, setWorkflowAnalyticsLoading] =
-    useState(false)
-  const [workflowAnalyticsError, setWorkflowAnalyticsError] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [workspaceForm, setWorkspaceForm] = useState({
@@ -231,6 +236,7 @@ export default function AppShell({ session }) {
   ] = useState(logoColorPresets[0].background)
   const [workflowModal, setWorkflowModal] = useState(false)
   const [workflowAiBuilderOpen, setWorkflowAiBuilderOpen] = useState(false)
+  const [workflowAiEditOpen, setWorkflowAiEditOpen] = useState(false)
   const [editingWorkspace, setEditingWorkspace] = useState(null)
   const [deletingWorkspace, setDeletingWorkspace] = useState(null)
   const [removingMember, setRemovingMember] = useState(null)
@@ -298,7 +304,7 @@ export default function AppShell({ session }) {
   )
   const workspaceStats = useWorkspaceStats(workspacesForStats)
   const firstName = user.name?.split(' ')[0] || 'there'
-  const unreadCount = notifications.filter((item) => !item.read_at).length
+  const unreadCount = unreadNotificationCount
   routeStateRef.current = {
     page,
     tab,
@@ -478,8 +484,68 @@ export default function AppShell({ session }) {
   }
 
   async function loadNotifications() {
-    setNotifications((await api('/api/notifications?limit=100')) || [])
+    const [items, count] = await Promise.all([
+      api('/api/notifications?limit=100'),
+      api('/api/notifications/unread-count'),
+    ])
+    setNotifications(items || [])
+    setUnreadNotificationCount(count?.unread_count ?? 0)
   }
+
+  useEffect(() => {
+    if (!user?.id && !user?.user_id) return undefined
+    const controller = new AbortController()
+    let active = true
+    let reconnectTimer
+    async function connect() {
+      try {
+        const response = await apiStream('/api/notifications/stream', {
+          signal: controller.signal,
+        })
+        const reader = response.body.getReader()
+        const decoder = new TextDecoder()
+        let buffer = ''
+        while (active) {
+          const { done, value } = await reader.read()
+          if (done) break
+          buffer += decoder.decode(value, { stream: true })
+          const events = buffer.split(/\r?\n\r?\n/)
+          buffer = events.pop() || ''
+          for (const eventText of events) {
+            const eventName = eventText.match(/^event:\s*(.+)$/m)?.[1]?.trim()
+            const dataLine = eventText.match(/^data:\s*(.+)$/m)?.[1]
+            if (eventName === 'reauthenticate') {
+              await refreshAccessToken().catch(() => {})
+              continue
+            }
+            if (!dataLine) continue
+            try {
+              const data = JSON.parse(dataLine)
+              if (Number.isFinite(data.unread_count))
+                setUnreadNotificationCount(data.unread_count)
+              if (
+                data.refresh &&
+                (page === 'notifications' || tab === 'notifications')
+              ) {
+                loadNotifications().catch(() => {})
+              }
+            } catch {
+              // Ignore malformed stream hints and keep the connection alive.
+            }
+          }
+        }
+      } catch (error) {
+        if (error.name === 'AbortError') return
+      }
+      if (active) reconnectTimer = window.setTimeout(connect, 1500)
+    }
+    void connect()
+    return () => {
+      active = false
+      controller.abort()
+      window.clearTimeout(reconnectTimer)
+    }
+  }, [user?.id, user?.user_id, page, tab])
 
   async function loadWorkspaceRoleData(id = workspaceId) {
     if (!id) return
@@ -1140,42 +1206,6 @@ export default function AppShell({ session }) {
     }
   }
 
-  useEffect(() => {
-    const workflowId = routeWorkflowId || selectedWorkflow?.id
-    if (!workflowAnalyticsOpen || !workflowId) return undefined
-    let active = true
-    setWorkflowAnalyticsLoading(true)
-    setWorkflowAnalyticsError('')
-    const to = new Date()
-    const from = new Date(to.getTime() - 30 * 24 * 60 * 60 * 1000)
-    const query = new URLSearchParams({
-      mode: 'published',
-      from: from.toISOString(),
-      to: to.toISOString(),
-    })
-    Promise.all([
-      api(
-        `/api/analytics/workflows/${encodeURIComponent(workflowId)}/statistics?${query}`,
-      ),
-      api(
-        `/api/analytics/workflows/${encodeURIComponent(workflowId)}/nodes?${query}`,
-      ),
-    ])
-      .then(([statistics, nodes]) => {
-        if (active)
-          setWorkflowAnalytics({ statistics, nodes: nodes?.nodes || [] })
-      })
-      .catch((error) => {
-        if (active) setWorkflowAnalyticsError(error.message)
-      })
-      .finally(() => {
-        if (active) setWorkflowAnalyticsLoading(false)
-      })
-    return () => {
-      active = false
-    }
-  }, [workflowAnalyticsOpen, routeWorkflowId, selectedWorkflow?.id])
-
   function updateWorkflowOrganization(update) {
     setWorkflowOrganization((current) => {
       const next = typeof update === 'function' ? update(current) : update
@@ -1341,6 +1371,19 @@ export default function AppShell({ session }) {
       `Updated workflow details for "${updated.name}"`,
       updated.id,
     )
+  }
+
+  async function duplicateWorkflow(item) {
+    const copied = await api(
+      `/api/workflows/${encodeURIComponent(item.id)}/duplicate`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ name: `Copy of ${item.name}`.slice(0, 100) }),
+      },
+    )
+    await loadWorkflows(workspaceId)
+    setNotice(`Created a copy of "${item.name}".`)
+    return copied
   }
 
   async function deleteWorkflow() {
@@ -2282,6 +2325,8 @@ export default function AppShell({ session }) {
               )}
               {tab === 'workflows' && (
                 <WorkspaceWorkflowsPage
+                  workspaceId={workspaceId}
+                  onImported={() => loadWorkflows(workspaceId)}
                   workflows={workflows}
                   folders={workflowOrganization.folders}
                   assignments={workflowOrganization.assignments}
@@ -2312,6 +2357,10 @@ export default function AppShell({ session }) {
                   onOpenWorkflowVersion={openWorkflowVersion}
                   onRename={updateWorkflowDetails}
                   onDelete={deleteWorkflowItem}
+                  onDuplicateWorkflow={duplicateWorkflow}
+                  canExecuteWorkflow={hasConfirmedWorkspacePermission(
+                    'workflows.execute',
+                  )}
                   onToggle={toggleWorkflow}
                   onMoveToFolder={moveWorkflowToFolder}
                   onCreateFolder={createWorkflowFolder}
@@ -2334,11 +2383,21 @@ export default function AppShell({ session }) {
                   userId={user.id || user.user_id}
                   canManage={hasConfirmedWorkspacePermission('tasks.manage')}
                   canWork={hasConfirmedWorkspacePermission('tasks.work')}
+                  canExecuteWorkflow={hasConfirmedWorkspacePermission(
+                    'workflows.execute',
+                  )}
                   canReview={hasConfirmedWorkspacePermission('tasks.review')}
                   onOpenWorkflow={(task) => {
                     setError('')
                     setNotice('')
-                    navigate('editor', 'tasks', workspaceId, task.workflow_id, false, task.workflow_version)
+                    navigate(
+                      'editor',
+                      'tasks',
+                      workspaceId,
+                      task.workflow_id,
+                      false,
+                      task.workflow_version,
+                    )
                     setTaskViewer(task)
                   }}
                 />
@@ -2481,7 +2540,9 @@ export default function AppShell({ session }) {
           )}
 
           {page === 'editor' && (
-            <section className={`editor-page ${taskViewer ? 'task-workflow-viewer-page' : ''}`}>
+            <section
+              className={`editor-page ${taskViewer ? 'task-workflow-viewer-page' : ''}`}
+            >
               <button
                 className="back-link"
                 onClick={() => {
@@ -2530,23 +2591,14 @@ export default function AppShell({ session }) {
                     <button
                       className="button button-outline"
                       type="button"
-                      disabled={
-                        !Number(
-                          (canvas?.workflow || selectedWorkflow)
-                            ?.published_version,
-                        )
-                      }
-                      title={
-                        Number(
-                          (canvas?.workflow || selectedWorkflow)
-                            ?.published_version,
-                        )
-                          ? 'View performance for published runs.'
-                          : 'Publish this workflow to enable analytics.'
-                      }
-                      onClick={() => setWorkflowAnalyticsOpen(true)}
+                      onClick={async () => {
+                        const saved =
+                          await workflowBuilderRef.current?.saveChanges()
+                        if (saved) setWorkflowAiEditOpen(true)
+                      }}
+                      disabled={!canvas || testingWorkflow}
                     >
-                      Analytics
+                      <Icon name="spark" size={14} /> AI Edit
                     </button>
                     <button
                       className="button button-outline"
@@ -2583,7 +2635,12 @@ export default function AppShell({ session }) {
                       workflow={canvas?.workflow || selectedWorkflow}
                       onOpenWorkflowVersion={openWorkflowVersion}
                       onRename={renameWorkflow}
+                      onAnalytics={() => setWorkflowAnalyticsOpen(true)}
                       onDelete={deleteWorkflow}
+                      onDuplicate={
+                        canCreateWorkflow ? duplicateWorkflow : undefined
+                      }
+                      canExecuteWorkflow={canExecuteWorkflow}
                       onToggle={toggleWorkflow}
                       onFolder={moveWorkflowToFolder}
                       onCreateFolder={createWorkflowFolder}
@@ -2630,8 +2687,12 @@ export default function AppShell({ session }) {
                   task={taskViewer}
                   canvas={canvas}
                   loading={canvasLoading || Boolean(canvasLoadError) || !canvas}
-                  canExecute={hasConfirmedWorkspacePermission('tasks.work') && taskViewer.assigned_to === (user.id || user.user_id)}
+                  canExecute={
+                    hasConfirmedWorkspacePermission('tasks.work') &&
+                    taskViewer.assigned_to === (user.id || user.user_id)
+                  }
                   onTaskChange={setTaskViewer}
+                  testRun={testRun}
                 />
               )}
               {testRun && (
@@ -2722,6 +2783,7 @@ export default function AppShell({ session }) {
               onUpdateProfile={updateProfile}
               onChangePassword={changePassword}
               onSignOut={signOut}
+              onSignOutAll={signOutAll}
             />
           )}
 
@@ -2740,6 +2802,13 @@ export default function AppShell({ session }) {
           workspaceId={workspaceId}
           onClose={() => setWorkflowAiBuilderOpen(false)}
           onCreated={handleAiWorkflowCreated}
+        />
+      )}
+      {workflowAiEditOpen && (canvas?.workflow || selectedWorkflow) && (
+        <WorkflowAiEditDialog
+          workflow={canvas?.workflow || selectedWorkflow}
+          onClose={() => setWorkflowAiEditOpen(false)}
+          onApplied={(updated) => setCanvas(updated)}
         />
       )}
       {createFolderOpen && (
@@ -2890,82 +2959,9 @@ export default function AppShell({ session }) {
           onClose={() => setWorkflowAnalyticsOpen(false)}
           dialogClassName="workspace-action-dialog workflow-analytics-dialog"
         >
-          <div className="workflow-analytics-content">
-            <p className="muted">Published runs · Last 30 days</p>
-            {workflowAnalyticsLoading && (
-              <p className="muted">Loading analytics…</p>
-            )}
-            {workflowAnalyticsError && (
-              <div className="form-alert" role="alert">
-                {workflowAnalyticsError}
-              </div>
-            )}
-            {workflowAnalytics?.statistics && (
-              <div className="workflow-analytics-stats">
-                <div>
-                  <small>Executions</small>
-                  <strong>
-                    {workflowAnalytics.statistics.counts?.total_executions ?? 0}
-                  </strong>
-                </div>
-                <div>
-                  <small>Completed</small>
-                  <strong>
-                    {workflowAnalytics.statistics.counts
-                      ?.completed_executions ?? 0}
-                  </strong>
-                </div>
-                <div>
-                  <small>Failed</small>
-                  <strong>
-                    {workflowAnalytics.statistics.counts?.failed_executions ??
-                      0}
-                  </strong>
-                </div>
-                <div>
-                  <small>Success rate</small>
-                  <strong>
-                    {workflowAnalytics.statistics.success_rate == null
-                      ? '—'
-                      : `${Math.round(workflowAnalytics.statistics.success_rate * 100)}%`}
-                  </strong>
-                </div>
-              </div>
-            )}
-            <section className="workflow-analytics-node-list">
-              <h3>Node performance</h3>
-              {workflowAnalytics?.nodes?.length
-                ? workflowAnalytics.nodes.map((node) => (
-                    <div
-                      className="workflow-analytics-node"
-                      key={`${node.version ?? 'draft'}:${node.node_id}`}
-                    >
-                      <div>
-                        <strong>
-                          {node.node_name || node.node_type || 'Node'}
-                        </strong>
-                        <small>
-                          {node.total_runs} runs · {node.failed_runs} failed ·
-                          Avg{' '}
-                          {node.average_duration_ms == null
-                            ? '—'
-                            : `${Math.round(node.average_duration_ms)} ms`}
-                        </small>
-                      </div>
-                      <span>
-                        {node.failure_rate == null
-                          ? '—'
-                          : `${Math.round(node.failure_rate * 100)}%`}
-                      </span>
-                    </div>
-                  ))
-                : !workflowAnalyticsLoading && (
-                    <p className="muted">
-                      No node execution data for this period.
-                    </p>
-                  )}
-            </section>
-          </div>
+          <WorkflowAnalyticsPanel
+            workflow={canvas?.workflow || selectedWorkflow}
+          />
         </DialogShell>
       )}
       {confirmRestoreVersion && (

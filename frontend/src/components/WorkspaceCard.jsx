@@ -14,9 +14,8 @@ export function WorkspaceCard({
   const menuRef = useRef(null)
   const preferences =
     JSON.parse(
-      localStorage.getItem(
-        `ai-workflow-workspace-style:${workspace.id}`,
-      ) || 'null',
+      localStorage.getItem(`ai-workflow-workspace-style:${workspace.id}`) ||
+        'null',
     ) || {}
   const borderColor = preferences.borderColor || preferences.color
 

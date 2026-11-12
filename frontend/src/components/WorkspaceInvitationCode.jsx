@@ -74,7 +74,9 @@ export function WorkspaceInvitationCode({ workspaceId }) {
           <h2>Invitation Code</h2>
           <p>Share this code so verified users can join the workspace.</p>
         </div>
-        <span className={`invitation-code-status ${joinCode?.enabled ? 'is-enabled' : 'is-disabled'}`}>
+        <span
+          className={`invitation-code-status ${joinCode?.enabled ? 'is-enabled' : 'is-disabled'}`}
+        >
           <i /> {joinCode?.enabled ? 'Enabled' : 'Disabled'}
         </span>
       </div>
@@ -83,7 +85,10 @@ export function WorkspaceInvitationCode({ workspaceId }) {
         <p className="invitation-code-muted">Loading invitation code…</p>
       ) : joinCode ? (
         <>
-          <label className="invitation-code-label" htmlFor="workspace-invitation-code">
+          <label
+            className="invitation-code-label"
+            htmlFor="workspace-invitation-code"
+          >
             Current code
           </label>
           <div className="invitation-code-value-row">
@@ -94,7 +99,11 @@ export function WorkspaceInvitationCode({ workspaceId }) {
               readOnly
               spellCheck={false}
             />
-            <button className="button button-outline" type="button" onClick={copyCode}>
+            <button
+              className="button button-outline"
+              type="button"
+              onClick={copyCode}
+            >
               Copy code
             </button>
           </div>
@@ -135,8 +144,16 @@ export function WorkspaceInvitationCode({ workspaceId }) {
         </>
       ) : null}
 
-      {error && <p className="invitation-code-feedback is-error" role="alert">{error}</p>}
-      {message && <p className="invitation-code-feedback" role="status">{message}</p>}
+      {error && (
+        <p className="invitation-code-feedback is-error" role="alert">
+          {error}
+        </p>
+      )}
+      {message && (
+        <p className="invitation-code-feedback" role="status">
+          {message}
+        </p>
+      )}
     </article>
   )
 }

@@ -18,19 +18,30 @@ export function LogoColorPicker({
   icon = 'spark',
 }) {
   const selectedPreset = logoColorPresets.find(
-    (preset) => preset.border.toLowerCase() === borderColor.toLowerCase()
-      && preset.background.toLowerCase() === backgroundColor.toLowerCase(),
+    (preset) =>
+      preset.border.toLowerCase() === borderColor.toLowerCase() &&
+      preset.background.toLowerCase() === backgroundColor.toLowerCase(),
   )
 
   return (
     <div className="logo-color-picker">
       <div className="logo-color-picker-heading">
-        <span className="logo-color-preview" style={{ borderColor, backgroundColor, color: borderColor }}>
+        <span
+          className="logo-color-preview"
+          style={{ borderColor, backgroundColor, color: borderColor }}
+        >
           <Icon name={icon} size={20} />
         </span>
-        <div><strong>Logo colors</strong><small>Choose a preset or customize each color.</small></div>
+        <div>
+          <strong>Logo colors</strong>
+          <small>Choose a preset or customize each color.</small>
+        </div>
       </div>
-      <div className="logo-color-presets" role="group" aria-label="Default logo color combinations">
+      <div
+        className="logo-color-presets"
+        role="group"
+        aria-label="Default logo color combinations"
+      >
         {logoColorPresets.map((preset) => (
           <button
             type="button"
@@ -42,7 +53,14 @@ export function LogoColorPicker({
               onBackgroundColorChange(preset.background)
             }}
           >
-            <span className="logo-preset-swatch" style={{ borderColor: preset.border, backgroundColor: preset.background, color: preset.border }}>
+            <span
+              className="logo-preset-swatch"
+              style={{
+                borderColor: preset.border,
+                backgroundColor: preset.background,
+                color: preset.border,
+              }}
+            >
               <Icon name={icon} size={15} />
             </span>
             <small>{preset.name}</small>
@@ -50,8 +68,22 @@ export function LogoColorPicker({
         ))}
       </div>
       <div className="logo-custom-colors">
-        <label>Border color<input type="color" value={borderColor} onChange={(event) => onBorderColorChange(event.target.value)} /></label>
-        <label>Background color<input type="color" value={backgroundColor} onChange={(event) => onBackgroundColorChange(event.target.value)} /></label>
+        <label>
+          Border color
+          <input
+            type="color"
+            value={borderColor}
+            onChange={(event) => onBorderColorChange(event.target.value)}
+          />
+        </label>
+        <label>
+          Background color
+          <input
+            type="color"
+            value={backgroundColor}
+            onChange={(event) => onBackgroundColorChange(event.target.value)}
+          />
+        </label>
       </div>
     </div>
   )

@@ -4,6 +4,7 @@ import { Icon } from './components/Icon'
 import AppShell from './pages/AppShell'
 import AuthScreen from './pages/AuthScreen'
 import VerifyEmailScreen from './pages/VerifyEmailScreen'
+import AccountTokenScreen from './pages/AccountTokenScreen'
 
 export default function App() {
   const { session, checking } = useAuth()
@@ -29,6 +30,10 @@ export default function App() {
   }, [])
 
   if (window.location.pathname === '/verify-email') return <VerifyEmailScreen />
+  if (window.location.pathname === '/reset-password')
+    return <AccountTokenScreen kind="reset-password" />
+  if (window.location.pathname === '/confirm-email-change')
+    return <AccountTokenScreen kind="confirm-email-change" />
   if (checking)
     return (
       <main className="boot-screen">

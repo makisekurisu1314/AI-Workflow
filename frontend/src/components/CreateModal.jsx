@@ -45,14 +45,19 @@ export function CreateModal({ kind, onClose, onCreate }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [borderColor, setBorderColor] = useState(logoColorPresets[0].border)
-  const [backgroundColor, setBackgroundColor] = useState(logoColorPresets[0].background)
+  const [backgroundColor, setBackgroundColor] = useState(
+    logoColorPresets[0].background,
+  )
   const isWorkspace = kind === 'workspace'
   async function submit(event) {
     event.preventDefault()
     setBusy(true)
     setError('')
     try {
-      await onCreate(name.trim(), description.trim(), { borderColor, backgroundColor })
+      await onCreate(name.trim(), description.trim(), {
+        borderColor,
+        backgroundColor,
+      })
       onClose()
     } catch (err) {
       setError(err.message)

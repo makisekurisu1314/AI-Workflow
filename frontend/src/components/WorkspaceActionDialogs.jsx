@@ -6,9 +6,11 @@ import { LogoColorPicker, logoColorPresets } from './LogoColorPicker'
 export function WorkspaceRenameDialog({ workspace, busy, onClose, onSave }) {
   const [name, setName] = useState(workspace.name)
   const [description, setDescription] = useState(workspace.description || '')
-  const preferences = JSON.parse(
-    localStorage.getItem(`ai-workflow-workspace-style:${workspace.id}`) || 'null',
-  ) || {}
+  const preferences =
+    JSON.parse(
+      localStorage.getItem(`ai-workflow-workspace-style:${workspace.id}`) ||
+        'null',
+    ) || {}
   const [borderColor, setBorderColor] = useState(
     preferences.borderColor || preferences.color || logoColorPresets[0].border,
   )
@@ -195,8 +197,13 @@ export function MemberRoleDialog({ member, roles, busy, onClose, onSave }) {
 
   return (
     <DialogShell title="Edit member role" onClose={onClose}>
-      <form className="modal-form workspace-action-form member-role-form" onSubmit={submit}>
-        <p>Choose a role for <strong>{member.name || member.email}</strong>.</p>
+      <form
+        className="modal-form workspace-action-form member-role-form"
+        onSubmit={submit}
+      >
+        <p>
+          Choose a role for <strong>{member.name || member.email}</strong>.
+        </p>
         <div className="member-role-field">
           <label htmlFor="member-role-select">Workspace role</label>
           <div className="member-role-select-wrap">
@@ -206,12 +213,16 @@ export function MemberRoleDialog({ member, roles, busy, onClose, onSave }) {
               onChange={(event) => setRoleId(event.target.value)}
             >
               {roles.map((role) => (
-                <option value={role.id} key={role.id}>{role.name}</option>
+                <option value={role.id} key={role.id}>
+                  {role.name}
+                </option>
               ))}
             </select>
             <Icon name="chevron" size={14} />
           </div>
-          <small>Changing the role updates this member’s workspace permissions.</small>
+          <small>
+            Changing the role updates this member’s workspace permissions.
+          </small>
         </div>
         {error && (
           <div className="form-alert" role="alert">
@@ -219,7 +230,12 @@ export function MemberRoleDialog({ member, roles, busy, onClose, onSave }) {
           </div>
         )}
         <div className="modal-actions">
-          <button type="button" className="button button-subtle" onClick={onClose} disabled={busy}>
+          <button
+            type="button"
+            className="button button-subtle"
+            onClick={onClose}
+            disabled={busy}
+          >
             Cancel
           </button>
           <button className="button button-primary" disabled={busy || !roleId}>
@@ -231,7 +247,13 @@ export function MemberRoleDialog({ member, roles, busy, onClose, onSave }) {
   )
 }
 
-export function WorkflowNodeDeleteDialog({ node, busy, error, onClose, onConfirm }) {
+export function WorkflowNodeDeleteDialog({
+  node,
+  busy,
+  error,
+  onClose,
+  onConfirm,
+}) {
   async function confirm() {
     const deleted = await onConfirm(node)
     if (deleted) onClose()
@@ -271,4 +293,3 @@ export function WorkflowNodeDeleteDialog({ node, busy, error, onClose, onConfirm
     </DialogShell>
   )
 }
-

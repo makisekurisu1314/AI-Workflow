@@ -92,9 +92,10 @@ async function sendRequest(path, options, token) {
     )
   }
 
-  const payload = response.ok && responseType === 'blob'
-    ? { data: await response.blob() }
-    : await response.json().catch(() => null)
+  const payload =
+    response.ok && responseType === 'blob'
+      ? { data: await response.blob() }
+      : await response.json().catch(() => null)
   if (!response.ok || payload?.success === false) {
     return { response, payload }
   }
@@ -124,4 +125,32 @@ export async function api(path, options = {}) {
     throw createApiError(result.payload, result.response.status)
   }
   return result.payload?.data
+}
+
+export async function apiStream(path, { signal } = {}) {
+  const send = async (token) => {
+    const headers = new Headers({ Accept: 'text/event-stream' })
+    if (token) headers.set('Authorization', `Bearer ${token}`)
+    return fetch(path, { headers, credentials: 'include', signal })
+  }
+  let response
+  try {
+    response = await send(accessToken)
+    if (response.status === 401 && accessToken) {
+      await refreshAccessToken()
+      response = await send(accessToken)
+      if (response.status === 401) {
+        setAccessToken(null)
+        authFailureHandler?.()
+      }
+    }
+  } catch (error) {
+    if (error.name === 'AbortError') throw error
+    throw new Error('Could not connect to the notification stream.')
+  }
+  if (!response.ok || !response.body) {
+    const payload = await response.json().catch(() => null)
+    throw createApiError(payload, response.status)
+  }
+  return response
 }

@@ -29,9 +29,17 @@ export function DialogShell({
       document.body.style.overflow = 'hidden'
     }
     dialogStack.push(currentToken)
-    const focusable = () => Array.from(dialogRef.current?.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])') || []).filter((element) => element.getClientRects().length > 0)
+    const focusable = () =>
+      Array.from(
+        dialogRef.current?.querySelectorAll(
+          'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])',
+        ) || [],
+      ).filter((element) => element.getClientRects().length > 0)
     if (!dialogRef.current?.contains(document.activeElement)) {
-      const initial = dialogRef.current?.querySelector('[autofocus]') || focusable()[0] || dialogRef.current
+      const initial =
+        dialogRef.current?.querySelector('[autofocus]') ||
+        focusable()[0] ||
+        dialogRef.current
       initial?.focus()
     }
     function handleKeyDown(event) {
@@ -45,9 +53,26 @@ export function DialogShell({
         const elements = focusable()
         const first = elements[0]
         const last = elements.at(-1)
-        if (!first) { event.preventDefault(); dialogRef.current?.focus(); return }
-        if (event.shiftKey && (document.activeElement === first || !elements.includes(document.activeElement))) { event.preventDefault(); last.focus() }
-        else if (!event.shiftKey && (document.activeElement === last || !elements.includes(document.activeElement))) { event.preventDefault(); first.focus() }
+        if (!first) {
+          event.preventDefault()
+          dialogRef.current?.focus()
+          return
+        }
+        if (
+          event.shiftKey &&
+          (document.activeElement === first ||
+            !elements.includes(document.activeElement))
+        ) {
+          event.preventDefault()
+          last.focus()
+        } else if (
+          !event.shiftKey &&
+          (document.activeElement === last ||
+            !elements.includes(document.activeElement))
+        ) {
+          event.preventDefault()
+          first.focus()
+        }
       }
     }
     window.addEventListener('keydown', handleKeyDown)
@@ -55,7 +80,8 @@ export function DialogShell({
       window.removeEventListener('keydown', handleKeyDown)
       const index = dialogStack.indexOf(currentToken)
       if (index !== -1) dialogStack.splice(index, 1)
-      if (!dialogStack.length) document.body.style.overflow = previousBodyOverflow
+      if (!dialogStack.length)
+        document.body.style.overflow = previousBodyOverflow
       if (previousFocus?.isConnected) previousFocus.focus()
     }
   }, [])

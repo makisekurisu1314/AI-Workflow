@@ -18,8 +18,15 @@ export class AppErrorBoundary extends React.Component {
       <main className="app-crash-screen" role="alert">
         <section>
           <h1>The page could not be displayed</h1>
-          <p>{this.state.error.message || 'An unexpected application error occurred.'}</p>
-          <button className="button button-primary" type="button" onClick={() => window.location.reload()}>
+          <p>
+            {this.state.error.message ||
+              'An unexpected application error occurred.'}
+          </p>
+          <button
+            className="button button-primary"
+            type="button"
+            onClick={() => window.location.reload()}
+          >
             Reload page
           </button>
         </section>

@@ -3,9 +3,17 @@ import { Icon } from './Icon'
 
 function visiblePages(page, pageCount) {
   const windowSize = Math.min(3, pageCount)
-  const start = Math.max(1, Math.min(page - Math.floor(windowSize / 2), pageCount - windowSize + 1))
-  const windowPages = Array.from({ length: windowSize }, (_, index) => start + index)
-  return [...new Set([1, ...windowPages, pageCount])].sort((left, right) => left - right)
+  const start = Math.max(
+    1,
+    Math.min(page - Math.floor(windowSize / 2), pageCount - windowSize + 1),
+  )
+  const windowPages = Array.from(
+    { length: windowSize },
+    (_, index) => start + index,
+  )
+  return [...new Set([1, ...windowPages, pageCount])].sort(
+    (left, right) => left - right,
+  )
 }
 
 export function Pagination({
@@ -39,7 +47,11 @@ export function Pagination({
   function pageGap(position) {
     if (jumpPosition === position) {
       return (
-        <form className="pagination-gap-form" onSubmit={submitPageJump} key={`jump-${position}`}>
+        <form
+          className="pagination-gap-form"
+          onSubmit={submitPageJump}
+          key={`jump-${position}`}
+        >
           <input
             ref={jumpInputRef}
             type="number"
@@ -51,8 +63,17 @@ export function Pagination({
             aria-label={`Jump to page, 1 to ${totalPages}`}
             onChange={(event) => setJumpValue(event.target.value)}
           />
-          <button className="button button-outline" type="submit">Go</button>
-          <button className="pagination-gap-cancel" type="button" aria-label="Cancel page jump" onClick={() => setJumpPosition('')}>×</button>
+          <button className="button button-outline" type="submit">
+            Go
+          </button>
+          <button
+            className="pagination-gap-cancel"
+            type="button"
+            aria-label="Cancel page jump"
+            onClick={() => setJumpPosition('')}
+          >
+            ×
+          </button>
         </form>
       )
     }
@@ -87,7 +108,9 @@ export function Pagination({
         </button>
         {pages.map((pageNumber, index) => (
           <React.Fragment key={pageNumber}>
-            {index > 0 && pageNumber - pages[index - 1] > 1 && pageGap(`between-${index}`)}
+            {index > 0 &&
+              pageNumber - pages[index - 1] > 1 &&
+              pageGap(`between-${index}`)}
             <button
               className={`button ${currentPage === pageNumber ? 'button-primary' : 'button-outline'}`}
               type="button"

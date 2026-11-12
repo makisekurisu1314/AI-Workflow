@@ -2,6 +2,28 @@
   margin-top: 14px;
 }
 
+.ai-workflow-usage-history {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid #e5ebf2;
+  border-radius: 9px;
+  color: #536176;
+  font-size: 11px;
+}
+
+.ai-workflow-usage-history > div {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 10px;
+  padding-top: 5px;
+  border-top: 1px solid #edf1f5;
+}
+
+.ai-workflow-usage-history small {
+  color: #8490a0;
+}
+
 .workflow-editor-mode {
   height: 100vh;
   overflow: hidden;
@@ -78,7 +100,7 @@
   color: #8a95a5;
   font-size: 10px;
   font-weight: 700;
-  letter-spacing: .07em;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
 }
 
@@ -116,7 +138,7 @@
 .task-execution-fields {
   display: grid;
   grid-column: 1 / -1;
-  grid-template-columns: minmax(180px, .55fr) minmax(280px, 1.45fr);
+  grid-template-columns: minmax(180px, 0.55fr) minmax(280px, 1.45fr);
   align-items: start;
   gap: 16px;
   padding: 16px;
@@ -132,6 +154,41 @@
 
 .task-execution-fields > label:only-child {
   grid-column: 1 / -1;
+}
+
+.task-execution-input {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+
+.task-execution-input > label {
+  display: grid;
+  gap: 7px;
+  color: #526177;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.task-input-toggle {
+  justify-self: start;
+}
+
+.task-workflow-test-result {
+  grid-column: 1 / -1;
+  margin: 0 16px 16px;
+}
+
+.workflow-test-output {
+  max-width: 100%;
+  margin: 6px 0 0;
+  padding: 8px;
+  overflow: auto;
+  border-radius: 6px;
+  background: #f5f7fa;
+  font-size: 11px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .task-execution-fields label > span {
@@ -159,7 +216,10 @@
   background: #fbfcfe;
   font: inherit;
   font-size: 12px;
-  transition: border-color 120ms ease, box-shadow 120ms ease, background 120ms ease;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease,
+    background 120ms ease;
 }
 
 .task-execution-fields textarea {
@@ -172,7 +232,8 @@
 .task-execution-fields :is(textarea, select):focus {
   border-color: var(--site-accent, #6956d8);
   background: #fff;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--site-accent, #6956d8) 12%, transparent);
+  box-shadow: 0 0 0 3px
+    color-mix(in srgb, var(--site-accent, #6956d8) 12%, transparent);
 }
 
 .task-execution-fields :is(textarea, select):disabled {

@@ -3,6 +3,7 @@ import bellIcon from '../assets/bell.svg'
 import chevronIcon from '../assets/chevron.svg'
 import clockIcon from '../assets/clock.svg'
 import crossIcon from '../assets/cross.svg'
+import downloadIcon from '../assets/download.svg'
 import editIcon from '../assets/edit.svg'
 import exitIcon from '../assets/exit.svg'
 import gridIcon from '../assets/grid.svg'
@@ -17,6 +18,7 @@ import searchIcon from '../assets/search.svg'
 import settingsSlidersIcon from '../assets/settings-sliders.svg'
 import sparkIcon from '../assets/spark.svg'
 import userIcon from '../assets/user.svg'
+import uploadIcon from '../assets/upload.svg'
 import trashIcon from '../assets/trash.svg'
 
 const icons = {
@@ -26,6 +28,7 @@ const icons = {
   clock: clockIcon,
   close: crossIcon,
   cross: crossIcon,
+  download: downloadIcon,
   dots: menuDotsIcon,
   dotsVertical: menuDotsVerticalIcon,
   edit: editIcon,
@@ -41,6 +44,7 @@ const icons = {
   settings: settingsSlidersIcon,
   spark: sparkIcon,
   user: userIcon,
+  upload: uploadIcon,
   trash: trashIcon,
 }
 

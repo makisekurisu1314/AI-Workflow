@@ -25,7 +25,8 @@ const roleSections = [
   },
   {
     title: 'Tasks',
-    description: 'Task roles also need Read workflows to access the linked workflow.',
+    description:
+      'Task roles also need Read workflows to access the linked workflow.',
     permissions: [
       ['tasks.manage', 'Manage and assign tasks'],
       ['tasks.work', 'Work on assigned tasks'],
@@ -63,7 +64,9 @@ const roleSections = [
 ]
 
 const editablePermissions = new Set(
-  roleSections.flatMap((section) => section.permissions.map(([permission]) => permission)),
+  roleSections.flatMap((section) =>
+    section.permissions.map(([permission]) => permission),
+  ),
 )
 const taskPermissions = ['tasks.manage', 'tasks.work', 'tasks.review']
 
@@ -109,7 +112,9 @@ export default function WorkspaceRoleManager({
     .map((section) => ({
       ...section,
       permissions: permissions.length
-        ? section.permissions.filter(([permission]) => permissions.includes(permission))
+        ? section.permissions.filter(([permission]) =>
+            permissions.includes(permission),
+          )
         : section.permissions,
     }))
     .filter((section) => section.permissions.length)
@@ -131,7 +136,9 @@ export default function WorkspaceRoleManager({
       } else {
         next.delete(permission)
         if (permission === 'workflows.read')
-          taskPermissions.forEach((taskPermission) => next.delete(taskPermission))
+          taskPermissions.forEach((taskPermission) =>
+            next.delete(taskPermission),
+          )
       }
       return [...next]
     })
@@ -181,58 +188,72 @@ export default function WorkspaceRoleManager({
         <div className="role-list-heading">
           <h2>Roles &amp; Permissions</h2>
           {canManage && (
-            <button className="button button-outline" type="button" onClick={() => openEditor()}>
+            <button
+              className="button button-outline"
+              type="button"
+              onClick={() => openEditor()}
+            >
               <Icon name="plus" /> Add Role
             </button>
           )}
         </div>
         {loading && <p className="muted">Loading roles…</p>}
-        {!loading && visibleRoles.map((role) => (
-          <article
-            className={`role-card ${canManage && !role.builtin ? 'role-card-editable' : ''}`}
-            key={role.id}
-            role={canManage && !role.builtin ? 'button' : undefined}
-            tabIndex={canManage && !role.builtin ? 0 : undefined}
-            aria-label={canManage && !role.builtin ? `Edit ${role.name} role` : undefined}
-            onClick={() => canManage && !role.builtin && openEditor(role)}
-            onKeyDown={(event) => {
-              if (!canManage || role.builtin) return
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault()
-                openEditor(role)
+        {!loading &&
+          visibleRoles.map((role) => (
+            <article
+              className={`role-card ${canManage && !role.builtin ? 'role-card-editable' : ''}`}
+              key={role.id}
+              role={canManage && !role.builtin ? 'button' : undefined}
+              tabIndex={canManage && !role.builtin ? 0 : undefined}
+              aria-label={
+                canManage && !role.builtin
+                  ? `Edit ${role.name} role`
+                  : undefined
               }
-            }}
-          >
-            <span className={`role-avatar ${role.id === 'owner' ? 'role-avatar-owner' : ''}`}>
-              <Icon name={role.id === 'owner' ? 'layers' : 'user'} size={15} />
-            </span>
-            <div className="role-card-copy">
-              <strong>{role.name}</strong>
-              <small>
-                {role.id === 'owner'
-                  ? 'Full access to all workspace permissions'
-                  : role.id === 'admin'
-                    ? 'Existing built-in role with full backend permissions'
-                    : role.id === 'member'
-                      ? 'Can work on assigned tasks and review submissions; cannot assign tasks by default'
-                      : role.id === 'viewer'
-                        ? 'Read-only access; no task permissions by default'
-                    : role.builtin
-                      ? 'Default workspace role'
-                      : `${role.permissions.length} permissions`}
-              </small>
-            </div>
-            {role.id === 'owner' ? (
-              <span className="role-badge owner-badge">All</span>
-            ) : role.id === 'admin' ? (
-              <span className="role-badge owner-badge">Full</span>
-            ) : role.builtin ? (
-              <span className="role-badge">Default</span>
-            ) : (
-              canManage && <span className="role-badge">Edit</span>
-            )}
-          </article>
-        ))}
+              onClick={() => canManage && !role.builtin && openEditor(role)}
+              onKeyDown={(event) => {
+                if (!canManage || role.builtin) return
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  openEditor(role)
+                }
+              }}
+            >
+              <span
+                className={`role-avatar ${role.id === 'owner' ? 'role-avatar-owner' : ''}`}
+              >
+                <Icon
+                  name={role.id === 'owner' ? 'layers' : 'user'}
+                  size={15}
+                />
+              </span>
+              <div className="role-card-copy">
+                <strong>{role.name}</strong>
+                <small>
+                  {role.id === 'owner'
+                    ? 'Full access to all workspace permissions'
+                    : role.id === 'admin'
+                      ? 'Existing built-in role with full backend permissions'
+                      : role.id === 'member'
+                        ? 'Can work on assigned tasks and review submissions; cannot assign tasks by default'
+                        : role.id === 'viewer'
+                          ? 'Read-only access; no task permissions by default'
+                          : role.builtin
+                            ? 'Default workspace role'
+                            : `${role.permissions.length} permissions`}
+                </small>
+              </div>
+              {role.id === 'owner' ? (
+                <span className="role-badge owner-badge">All</span>
+              ) : role.id === 'admin' ? (
+                <span className="role-badge owner-badge">Full</span>
+              ) : role.builtin ? (
+                <span className="role-badge">Default</span>
+              ) : (
+                canManage && <span className="role-badge">Edit</span>
+              )}
+            </article>
+          ))}
         {!loading && canManage && (
           <div className="role-permission-note">
             Custom roles use the permissions supported by this workspace API.
@@ -243,15 +264,32 @@ export default function WorkspaceRoleManager({
       {editorOpen && (
         <div
           className="modal-backdrop workspace-role-backdrop"
-          onMouseDown={(event) => event.target === event.currentTarget && !saving && setEditorOpen(false)}
+          onMouseDown={(event) =>
+            event.target === event.currentTarget &&
+            !saving &&
+            setEditorOpen(false)
+          }
         >
-          <section className="modal workspace-role-dialog" role="dialog" aria-modal="true" aria-labelledby="workspace-role-dialog-title">
+          <section
+            className="modal workspace-role-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="workspace-role-dialog-title"
+          >
             <div className="modal-head">
               <div>
-                <h2 id="workspace-role-dialog-title">{editingRole?.id ? 'Edit role' : 'Create role'}</h2>
+                <h2 id="workspace-role-dialog-title">
+                  {editingRole?.id ? 'Edit role' : 'Create role'}
+                </h2>
                 <p>Choose which workspace actions this role can access.</p>
               </div>
-              <button className="icon-button close-button" type="button" onClick={() => setEditorOpen(false)} aria-label="Close" disabled={saving}>
+              <button
+                className="icon-button close-button"
+                type="button"
+                onClick={() => setEditorOpen(false)}
+                aria-label="Close"
+                disabled={saving}
+              >
                 <Icon name="close" size={16} />
               </button>
             </div>
@@ -269,11 +307,14 @@ export default function WorkspaceRoleManager({
               </label>
               <div className="role-permission-groups">
                 {availableSections.map((section) => {
-                  const sectionEnabled = section.permissions.every(([permission]) =>
-                    selectedPermissions.includes(permission),
+                  const sectionEnabled = section.permissions.every(
+                    ([permission]) => selectedPermissions.includes(permission),
                   )
                   return (
-                    <section className="role-permission-section" key={section.title}>
+                    <section
+                      className="role-permission-section"
+                      key={section.title}
+                    >
                       <header>
                         <div>
                           <h3>{section.title}</h3>
@@ -291,7 +332,9 @@ export default function WorkspaceRoleManager({
                             key={permission}
                             label={label}
                             checked={selectedPermissions.includes(permission)}
-                            onChange={(checked) => togglePermission(permission, checked)}
+                            onChange={(checked) =>
+                              togglePermission(permission, checked)
+                            }
                           />
                         ))}
                       </div>
@@ -299,12 +342,25 @@ export default function WorkspaceRoleManager({
                   )
                 })}
               </div>
-              {dialogError && <p className="form-error" role="alert">{dialogError}</p>}
+              {dialogError && (
+                <p className="form-error" role="alert">
+                  {dialogError}
+                </p>
+              )}
               <div className="workspace-role-actions">
-                <button className="button button-outline" type="button" onClick={() => setEditorOpen(false)} disabled={saving}>
+                <button
+                  className="button button-outline"
+                  type="button"
+                  onClick={() => setEditorOpen(false)}
+                  disabled={saving}
+                >
                   Cancel
                 </button>
-                <button className="button button-primary" type="submit" disabled={saving || !roleName.trim()}>
+                <button
+                  className="button button-primary"
+                  type="submit"
+                  disabled={saving || !roleName.trim()}
+                >
                   {saving ? 'Saving…' : 'Save Role'}
                 </button>
               </div>

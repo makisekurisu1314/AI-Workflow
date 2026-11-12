@@ -5,8 +5,8 @@ const GOOGLE_IDENTITY_SCRIPT = 'https://accounts.google.com/gsi/client'
 export function GoogleLoginButton({ onCredential, disabled = false }) {
   const buttonRef = useRef(null)
   const callbackRef = useRef(onCredential)
-  const [scriptReady, setScriptReady] = useState(
-    () => Boolean(window.google?.accounts?.id),
+  const [scriptReady, setScriptReady] = useState(() =>
+    Boolean(window.google?.accounts?.id),
   )
   const [scriptFailed, setScriptFailed] = useState(false)
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim()
@@ -21,7 +21,9 @@ export function GoogleLoginButton({ onCredential, disabled = false }) {
       return undefined
     }
 
-    let script = document.querySelector(`script[src="${GOOGLE_IDENTITY_SCRIPT}"]`)
+    let script = document.querySelector(
+      `script[src="${GOOGLE_IDENTITY_SCRIPT}"]`,
+    )
     let createdScript = false
     const handleLoad = () => setScriptReady(true)
     const handleError = () => setScriptFailed(true)
@@ -82,7 +84,10 @@ export function GoogleLoginButton({ onCredential, disabled = false }) {
   }
 
   return (
-    <div className={`google-login-control ${disabled ? 'is-busy' : ''}`} aria-disabled={disabled}>
+    <div
+      className={`google-login-control ${disabled ? 'is-busy' : ''}`}
+      aria-disabled={disabled}
+    >
       {!scriptReady && !scriptFailed && (
         <button className="google-login-fallback" type="button" disabled>
           <span aria-hidden="true">G</span>

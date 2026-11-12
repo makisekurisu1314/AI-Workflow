@@ -36,19 +36,22 @@ function addNodePresets(definitions) {
       node_type: 'ai_generate_text',
       name: 'AI: Summarize Text',
       description: 'Create a concise summary of the input.',
-      instruction: 'Summarize the provided text in a concise list of key points.',
+      instruction:
+        'Summarize the provided text in a concise list of key points.',
     },
     {
       node_type: 'ai_generate_text',
       name: 'AI: Translate Text',
       description: 'Translate the input while preserving its meaning.',
-      instruction: 'Translate the provided text into the requested language. Preserve its meaning and tone.',
+      instruction:
+        'Translate the provided text into the requested language. Preserve its meaning and tone.',
     },
     {
       node_type: 'ai_generate_text',
       name: 'AI: Extract Action Items',
       description: 'Find clear tasks and next steps in the input.',
-      instruction: 'Extract concrete action items from the provided text. Return a concise numbered list.',
+      instruction:
+        'Extract concrete action items from the provided text. Return a concise numbered list.',
     },
     {
       node_type: 'condition',
@@ -60,7 +63,11 @@ function addNodePresets(definitions) {
       node_type: 'condition',
       name: 'If / Else: Check Rejection',
       description: 'Continue through Yes when approval is not approved.',
-      setting: { variable: 'approval', operator: 'not_equals', value: 'approved' },
+      setting: {
+        variable: 'approval',
+        operator: 'not_equals',
+        value: 'approved',
+      },
     },
   ]
 
@@ -68,16 +75,18 @@ function addNodePresets(definitions) {
     const base = definitions.find((item) => item.node_type === preset.node_type)
     if (!base) return []
     const { instruction, setting } = preset
-    return [{
-      ...base,
-      name: preset.name,
-      description: preset.description,
-      default_setting: {
-        ...(base.default_setting || {}),
-        ...(setting || {}),
-        ...(instruction ? { instruction } : {}),
+    return [
+      {
+        ...base,
+        name: preset.name,
+        description: preset.description,
+        default_setting: {
+          ...(base.default_setting || {}),
+          ...(setting || {}),
+          ...(instruction ? { instruction } : {}),
+        },
       },
-    }]
+    ]
   })
 }
 
@@ -87,10 +96,16 @@ function nodeSearchText(definition) {
     definition.description,
     definition.category,
     definition.node_type,
-    ...(definition.fields || []).flatMap((field) => [field.label, field.key, field.description]),
+    ...(definition.fields || []).flatMap((field) => [
+      field.label,
+      field.key,
+      field.description,
+    ]),
     ...(definition.inputs || []).map((port) => port.label),
     ...(definition.outputs || []).map((port) => port.label),
-  ].join(' ').toLowerCase()
+  ]
+    .join(' ')
+    .toLowerCase()
 }
 
 function NodeDetails({ definition }) {
@@ -103,11 +118,17 @@ function NodeDetails({ definition }) {
       <p>{definition.description || 'No description provided.'}</p>
       <div className="workflow-library-detail-row">
         <span>Inputs</span>
-        <strong>{inputs.length ? inputs.map((port) => port.label).join(', ') : 'None'}</strong>
+        <strong>
+          {inputs.length ? inputs.map((port) => port.label).join(', ') : 'None'}
+        </strong>
       </div>
       <div className="workflow-library-detail-row">
         <span>Outputs</span>
-        <strong>{outputs.length ? outputs.map((port) => port.label).join(', ') : 'None'}</strong>
+        <strong>
+          {outputs.length
+            ? outputs.map((port) => port.label).join(', ')
+            : 'None'}
+        </strong>
       </div>
       {fields.length > 0 && (
         <div className="workflow-library-fields">
@@ -141,36 +162,46 @@ export function WorkflowNodeLibrary({
     [definitions],
   )
   const categories = useMemo(
-    () => [...new Set(allDefinitions.map((item) => item.category || 'other'))]
-      .sort((left, right) => {
-        const leftOrder = categoryOrder.indexOf(left)
-        const rightOrder = categoryOrder.indexOf(right)
-        return (leftOrder < 0 ? categoryOrder.length : leftOrder) -
-          (rightOrder < 0 ? categoryOrder.length : rightOrder)
-      }),
+    () =>
+      [...new Set(allDefinitions.map((item) => item.category || 'other'))].sort(
+        (left, right) => {
+          const leftOrder = categoryOrder.indexOf(left)
+          const rightOrder = categoryOrder.indexOf(right)
+          return (
+            (leftOrder < 0 ? categoryOrder.length : leftOrder) -
+            (rightOrder < 0 ? categoryOrder.length : rightOrder)
+          )
+        },
+      ),
     [allDefinitions],
   )
   const filtered = useMemo(
-    () => allDefinitions.filter((definition) =>
-      (activeCategory === 'all' || (definition.category || 'other') === activeCategory) &&
-      nodeSearchText(definition).includes(query.trim().toLowerCase()),
-    ),
+    () =>
+      allDefinitions.filter(
+        (definition) =>
+          (activeCategory === 'all' ||
+            (definition.category || 'other') === activeCategory) &&
+          nodeSearchText(definition).includes(query.trim().toLowerCase()),
+      ),
     [activeCategory, allDefinitions, query],
   )
   const groups = useMemo(
-    () => Object.entries(
-      filtered.reduce((result, definition) => {
-        const category = definition.category || 'other'
-        result[category] ||= []
-        result[category].push(definition)
-        return result
-      }, {}),
-    ).sort(([left], [right]) => {
-      const leftOrder = categoryOrder.indexOf(left)
-      const rightOrder = categoryOrder.indexOf(right)
-      return (leftOrder < 0 ? categoryOrder.length : leftOrder) -
-        (rightOrder < 0 ? categoryOrder.length : rightOrder)
-    }),
+    () =>
+      Object.entries(
+        filtered.reduce((result, definition) => {
+          const category = definition.category || 'other'
+          result[category] ||= []
+          result[category].push(definition)
+          return result
+        }, {}),
+      ).sort(([left], [right]) => {
+        const leftOrder = categoryOrder.indexOf(left)
+        const rightOrder = categoryOrder.indexOf(right)
+        return (
+          (leftOrder < 0 ? categoryOrder.length : leftOrder) -
+          (rightOrder < 0 ? categoryOrder.length : rightOrder)
+        )
+      }),
     [filtered],
   )
 
@@ -185,7 +216,11 @@ export function WorkflowNodeLibrary({
           <>
             <div>
               <strong>Node library</strong>
-              <small>{readOnly ? 'View-only access' : `${allDefinitions.length} nodes · click or drag to add`}</small>
+              <small>
+                {readOnly
+                  ? 'View-only access'
+                  : `${allDefinitions.length} nodes · click or drag to add`}
+              </small>
             </div>
             <button
               className="workflow-node-guide-button"
@@ -230,12 +265,19 @@ export function WorkflowNodeLibrary({
               aria-label="Search workflow nodes"
             />
             {query && (
-              <button type="button" aria-label="Clear search" onClick={() => setQuery('')}>
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setQuery('')}
+              >
                 <Icon name="close" size={12} />
               </button>
             )}
           </label>
-          <div className="workflow-library-filters" aria-label="Filter nodes by category">
+          <div
+            className="workflow-library-filters"
+            aria-label="Filter nodes by category"
+          >
             <button
               className={activeCategory === 'all' ? 'is-active' : ''}
               type="button"
@@ -251,7 +293,13 @@ export function WorkflowNodeLibrary({
                 onClick={() => setActiveCategory(category)}
               >
                 {categoryLabels[category] || category}
-                <span>{allDefinitions.filter((item) => (item.category || 'other') === category).length}</span>
+                <span>
+                  {
+                    allDefinitions.filter(
+                      (item) => (item.category || 'other') === category,
+                    ).length
+                  }
+                </span>
               </button>
             ))}
           </div>
@@ -259,7 +307,10 @@ export function WorkflowNodeLibrary({
             Showing {filtered.length} of {allDefinitions.length} nodes
           </div>
           {groups.map(([category, items]) => (
-            <section className={`workflow-node-group category-${category}`} key={category}>
+            <section
+              className={`workflow-node-group category-${category}`}
+              key={category}
+            >
               <h3>{categoryLabels[category] || category}</h3>
               {items.map((definition) => {
                 const identity = `${definition.node_type}:${definition.version}:${definition.name}`
@@ -276,27 +327,45 @@ export function WorkflowNodeLibrary({
                         onClick={() => onAdd(definition)}
                         onDragStart={(event) => onDragStart(event, definition)}
                       >
-                        <span className={`workflow-node-glyph category-${category}`}>
+                        <span
+                          className={`workflow-node-glyph category-${category}`}
+                        >
                           <Icon
-                            name={category === 'triggers' ? 'clock' : category === 'control' ? 'settings' : 'spark'}
+                            name={
+                              category === 'triggers'
+                                ? 'clock'
+                                : category === 'control'
+                                  ? 'settings'
+                                  : 'spark'
+                            }
                             size={15}
                           />
                         </span>
-                        <span className="workflow-library-node-name">{definition.name}</span>
-                        <Icon name="plus" size={14} className="workflow-node-add" />
+                        <span className="workflow-library-node-name">
+                          {definition.name}
+                        </span>
+                        <Icon
+                          name="plus"
+                          size={14}
+                          className="workflow-node-add"
+                        />
                       </button>
                       <button
                         className={`workflow-library-details-toggle ${isExpanded ? 'is-open' : ''}`}
                         type="button"
                         aria-label={`${isExpanded ? 'Hide' : 'Show'} details for ${definition.name}`}
                         aria-expanded={isExpanded}
-                        onClick={() => setExpandedNode(isExpanded ? '' : identity)}
+                        onClick={() =>
+                          setExpandedNode(isExpanded ? '' : identity)
+                        }
                       >
                         <Icon name="chevron" size={12} />
                       </button>
                     </div>
                     {!definition.executable && (
-                      <span className="workflow-library-status">Not executable</span>
+                      <span className="workflow-library-status">
+                        Not executable
+                      </span>
                     )}
                     {isExpanded && <NodeDetails definition={definition} />}
                   </article>
@@ -305,7 +374,9 @@ export function WorkflowNodeLibrary({
             </section>
           ))}
           {!filtered.length && (
-            <p className="workflow-library-empty">No nodes match. Try another search or category.</p>
+            <p className="workflow-library-empty">
+              No nodes match. Try another search or category.
+            </p>
           )}
         </div>
       )}
@@ -318,24 +389,47 @@ export function WorkflowNodeLibrary({
           <div className="workflow-node-guide">
             <section>
               <h3>Add and configure nodes</h3>
-              <p>Search for a node by app or action, then click it or drag it onto the canvas. Select a node to configure it. Expand an item to see its inputs, outputs, and required settings.</p>
+              <p>
+                Search for a node by app or action, then click it or drag it
+                onto the canvas. Select a node to configure it. Expand an item
+                to see its inputs, outputs, and required settings.
+              </p>
             </section>
             <section>
               <h3>Connect nodes</h3>
-              <p>Click an output on one node, then click an input on the next node. Connect each path from a trigger through the actions you want to run. Select a line to inspect or remove it.</p>
+              <p>
+                Click an output on one node, then click an input on the next
+                node. Connect each path from a trigger through the actions you
+                want to run. Select a line to inspect or remove it.
+              </p>
             </section>
             <section>
               <h3>Choose a trigger</h3>
               <ul>
-                <li><strong>Run manually:</strong> starts when you choose Run or Test.</li>
-                <li><strong>Run on a schedule:</strong> set the cron time and timezone.</li>
-                <li><strong>When a request arrives:</strong> starts when an external service calls its webhook URL.</li>
+                <li>
+                  <strong>Run manually:</strong> starts when you choose Run or
+                  Test.
+                </li>
+                <li>
+                  <strong>Run on a schedule:</strong> set the cron time and
+                  timezone.
+                </li>
+                <li>
+                  <strong>When a request arrives:</strong> starts when an
+                  external service calls its webhook URL.
+                </li>
               </ul>
-              <p>Automatic schedules and webhooks require a published and enabled workflow. Test runs do not activate automatic triggers.</p>
+              <p>
+                Automatic schedules and webhooks require a published and enabled
+                workflow. Test runs do not activate automatic triggers.
+              </p>
             </section>
             <section>
               <h3>Workflows with multiple triggers</h3>
-              <p>Each trigger starts its own path. When a workflow has multiple triggers, each path must begin with a trigger.</p>
+              <p>
+                Each trigger starts its own path. When a workflow has multiple
+                triggers, each path must begin with a trigger.
+              </p>
             </section>
           </div>
         </DialogShell>
