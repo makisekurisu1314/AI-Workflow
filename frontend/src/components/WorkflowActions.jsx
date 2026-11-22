@@ -4,10 +4,22 @@ import { api } from '../api'
 import { Icon } from './Icon'
 import { DialogShell } from './DialogShell'
 import WorkflowExecutionsDialog from './WorkflowExecutionsDialog'
+import { WorkflowLogoDialog } from './WorkflowLogoDialog'
+
+function readWorkflowLogoStyle(workflowId) {
+  try {
+    return JSON.parse(
+      localStorage.getItem(`ai-workflow-workflow-style:${workflowId}`) || '{}',
+    )
+  } catch {
+    return {}
+  }
+}
 
 export function WorkflowActions({
   workflow,
   onRename,
+  onLogoChange,
   onDelete,
   onToggle,
   onTriggerStatusChange,
@@ -25,8 +37,6 @@ export function WorkflowActions({
   const [dialog, setDialog] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [name, setName] = useState(workflow?.name || '')
-  const [description, setDescription] = useState(workflow?.description || '')
   const [versions, setVersions] = useState([])
   const [historyLoading, setHistoryLoading] = useState(false)
   const [triggerEnabled, setTriggerEnabled] = useState(null)
@@ -41,10 +51,8 @@ export function WorkflowActions({
   const [executionDialog, setExecutionDialog] = useState('')
 
   useEffect(() => {
-    setName(workflow?.name || '')
-    setDescription(workflow?.description || '')
     setSelectedFolder(folderId)
-  }, [workflow?.id, workflow?.name, workflow?.description, folderId])
+  }, [workflow?.id, folderId])
 
   useEffect(() => {
     function closeOnOutsideClick(event) {
@@ -174,20 +182,6 @@ export function WorkflowActions({
     }
   }
 
-  async function saveDetails(event) {
-    event.preventDefault()
-    setBusy(true)
-    setError('')
-    try {
-      await onRename(name.trim(), description.trim())
-      setDialog('')
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
   async function toggleWorkflow() {
     setBusy(true)
     setError('')
@@ -276,6 +270,18 @@ export function WorkflowActions({
             <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setError(''); setExecutionDialog('controls') }}>
               <Icon name="settings" size={15} /> Workflow controls
             </button>
+            {onLogoChange && onRename && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false)
+                  setDialog('logo')
+                }}
+              >
+                <Icon name="settings" size={15} /> Workflow settings
+              </button>
+            )}
             {onAnalytics && (
               <button
                 type="button"
@@ -346,58 +352,6 @@ export function WorkflowActions({
           </div>,
           document.body,
         )}
-
-      {dialog === 'details' && (
-        <DialogShell
-          backdropClassName="workflow-dialog-backdrop"
-          dialogClassName="workspace-action-dialog workflow-action-dialog"
-          title="Edit workflow details"
-          onClose={() => !busy && setDialog('')}
-        >
-          <form
-            className="modal-form workspace-action-form"
-            onSubmit={saveDetails}
-          >
-            <label>
-              Workflow name
-              <input
-                autoFocus
-                required
-                maxLength={100}
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-              />
-            </label>
-            <label>
-              Description
-              <textarea
-                maxLength={500}
-                rows={4}
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-              />
-            </label>
-            {error && (
-              <div className="form-alert" role="alert">
-                {error}
-              </div>
-            )}
-            <div className="modal-actions">
-              <button
-                className="button button-subtle"
-                type="button"
-                onClick={() => setDialog('')}
-                disabled={busy}
-              >
-                Cancel
-              </button>
-              <button className="button button-primary" disabled={busy}>
-                {busy ? 'Saving…' : 'Save changes'}
-              </button>
-            </div>
-          </form>
-        </DialogShell>
-      )}
 
       {dialog === 'folder' && (
         <DialogShell
@@ -583,6 +537,23 @@ export function WorkflowActions({
           </div>
         </DialogShell>
       )}
+      {dialog === 'logo' && onLogoChange && onRename && (
+        <WorkflowLogoDialog
+          workflow={workflow}
+          initialStyle={readWorkflowLogoStyle(workflow.id)}
+          onClose={() => setDialog('')}
+          onSave={async ({ name, description, style }) => {
+            if (
+              name !== workflow.name ||
+              description !== (workflow.description || '')
+            ) {
+              await onRename(name, description)
+            }
+            onLogoChange(workflow, style)
+            setDialog('')
+          }}
+        />
+      )}
       {executionDialog && (
         <WorkflowExecutionsDialog
           workflow={workflow}
@@ -591,7 +562,6 @@ export function WorkflowActions({
           triggerEnabled={triggerEnabled}
           triggerStatusLoading={triggerStatusLoading}
           onToggleWorkflow={toggleWorkflow}
-          onRename={onRename}
           activity={activity}
           onOpenWorkflowVersion={onOpenWorkflowVersion}
           onClose={() => setExecutionDialog('')}

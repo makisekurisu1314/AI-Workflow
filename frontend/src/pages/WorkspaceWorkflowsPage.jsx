@@ -168,6 +168,7 @@ export default function WorkspaceWorkflowsPage({
   onOpenWorkflow,
   onOpenWorkflowVersion,
   onRename,
+  onLogoChange,
   onDelete,
   onToggle,
   onMoveToFolder,
@@ -584,7 +585,7 @@ export default function WorkspaceWorkflowsPage({
                         color: logoColors.borderColor,
                       }}
                     >
-                      <Icon name="spark" />
+                      <Icon name={logoColors.icon || 'spark'} />
                     </span>
                     <strong title={item.name}>{item.name}</strong>
                     <small
@@ -605,6 +606,7 @@ export default function WorkspaceWorkflowsPage({
                   </button>
                   <WorkflowActions
                     workflow={item}
+                    onLogoChange={onLogoChange}
                     onAnalytics={() => setAnalyticsWorkflow(item)}
                     onOpenWorkflowVersion={onOpenWorkflowVersion}
                     onRename={(name, description) =>

@@ -156,6 +156,25 @@
   font-size: 10px;
 }
 
+.workflow-logo-icon-options {
+  display: grid;
+  gap: 7px;
+}
+
+.workflow-logo-icon-options > strong {
+  color: #687586;
+  font-size: 11px;
+}
+
+.workflow-logo-icon-options .icon-options {
+  gap: 6px;
+}
+
+.workflow-logo-icon-options .icon-options button {
+  width: 36px;
+  height: 36px;
+}
+
 .logo-color-presets {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));

@@ -15,7 +15,6 @@ export default function WorkflowExecutionsDialog({
   triggerEnabled,
   triggerStatusLoading,
   onToggleWorkflow,
-  onRename,
   activity = [],
   onOpenWorkflowVersion,
   onClose,
@@ -33,10 +32,7 @@ export default function WorkflowExecutionsDialog({
   const [triggerLoading, setTriggerLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [name, setName] = useState(workflow.name || '')
-  const [description, setDescription] = useState(workflow.description || '')
   const [versions, setVersions] = useState([])
-  const [notice, setNotice] = useState('')
 
   async function toggleActivation() {
     if (
@@ -78,11 +74,6 @@ export default function WorkflowExecutionsDialog({
   }, [workflow.id])
 
   useEffect(() => {
-    setName(workflow.name || '')
-    setDescription(workflow.description || '')
-  }, [workflow.id, workflow.name, workflow.description])
-
-  useEffect(() => {
     let active = true
     api(`/api/workflows/${encodeURIComponent(workflow.id)}/versions?limit=100`)
       .then((items) => {
@@ -95,22 +86,6 @@ export default function WorkflowExecutionsDialog({
       active = false
     }
   }, [workflow.id])
-
-  async function saveSettings(event) {
-    event.preventDefault()
-    if (!onRename || busy) return
-    setBusy(true)
-    setError('')
-    setNotice('')
-    try {
-      await onRename(name.trim(), description.trim())
-      setNotice('Workflow settings saved.')
-    } catch (cause) {
-      setError(cause.message)
-    } finally {
-      setBusy(false)
-    }
-  }
 
   useEffect(() => {
     let active = true
@@ -307,7 +282,6 @@ export default function WorkflowExecutionsDialog({
           {[
             ['executions', 'Executions'],
             ['activity', 'Activity log'],
-            ['settings', 'Settings'],
           ].map(([section, label]) => (
             <button
               key={section}
@@ -321,49 +295,6 @@ export default function WorkflowExecutionsDialog({
             </button>
           ))}
         </div>
-        {notice && (
-          <div className="form-notice" role="status">
-            {notice}
-          </div>
-        )}
-        {activeSection === 'settings' && (
-          <form
-            className="modal-form workspace-action-form"
-            onSubmit={saveSettings}
-          >
-            <label>
-              Workflow name
-              <input
-                required
-                maxLength={100}
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-              />
-            </label>
-            <label>
-              Description
-              <textarea
-                rows={4}
-                maxLength={500}
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-              />
-            </label>
-            {error && (
-              <div className="form-alert" role="alert">
-                {error}
-              </div>
-            )}
-            <div className="modal-actions">
-              <button
-                className="button button-primary"
-                disabled={busy || !onRename}
-              >
-                {busy ? 'Saving…' : 'Save settings'}
-              </button>
-            </div>
-          </form>
-        )}
         {activeSection === 'activity' && (
           <section className="workflow-history-content">
             {activity.length ? (

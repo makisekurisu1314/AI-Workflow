@@ -16,6 +16,7 @@ export function LogoColorPicker({
   onBorderColorChange,
   onBackgroundColorChange,
   icon = 'spark',
+  onIconChange,
 }) {
   const selectedPreset = logoColorPresets.find(
     (preset) =>
@@ -37,6 +38,38 @@ export function LogoColorPicker({
           <small>Choose a preset or customize each color.</small>
         </div>
       </div>
+      {onIconChange && (
+        <div className="workflow-logo-icon-options">
+          <strong>Logo icon</strong>
+          <div
+            className="icon-options"
+            role="group"
+            aria-label="Workflow logo icon"
+          >
+            {[
+              'spark',
+              'layers',
+              'grid',
+              'clock',
+              'bell',
+              'arrow',
+              'settings',
+              'home',
+            ].map((option) => (
+              <button
+                type="button"
+                key={option}
+                className={icon === option ? 'chosen' : ''}
+                aria-pressed={icon === option}
+                aria-label={`${option} icon`}
+                onClick={() => onIconChange(option)}
+              >
+                <Icon name={option} size={17} />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div
         className="logo-color-presets"
         role="group"

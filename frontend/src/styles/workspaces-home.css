@@ -441,6 +441,17 @@
   box-shadow: 0 4px 10px #3293d11c;
 }
 
+.workflow-logo-edit-button {
+  padding: 0;
+  cursor: pointer;
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+
+.workflow-logo-edit-button:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 7px 16px #3293d12b;
+}
+
 .status-dot {
   color: #09b56e;
   font-size: 12px;

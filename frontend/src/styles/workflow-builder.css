@@ -1781,29 +1781,10 @@
   background: #f0f9ff;
 }
 
-.node-brand-icon {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  overflow: hidden;
-  border-radius: 5px;
-  background: var(--node-brand-color);
-  color: #fff;
-  font-family: Arial, sans-serif;
-  font-size: 0.52em;
-  font-weight: 800;
-  letter-spacing: -0.06em;
-  line-height: 1;
-}
-
 .node-brand-image {
   display: block;
   flex: none;
   object-fit: contain;
-}
-
-.node-brand-icon > span {
-  display: block;
 }
 
 .workflow-node-glyph.category-triggers {

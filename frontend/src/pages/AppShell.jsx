@@ -20,6 +20,7 @@ import {
 } from '../components/LogoColorPicker'
 import { Icon } from '../components/Icon'
 import { WorkflowActions } from '../components/WorkflowActions'
+import { WorkflowLogoDialog } from '../components/WorkflowLogoDialog'
 import {
   MemberRemoveDialog,
   MemberRoleDialog,
@@ -161,6 +162,8 @@ export default function AppShell({ session }) {
     workflowId: initialRoute.workflowId || '',
   })
   const [workflows, setWorkflows] = useState([])
+  const [, setWorkflowLogoRevision] = useState(0)
+  const [workflowLogoDialogOpen, setWorkflowLogoDialogOpen] = useState(false)
   const [workflowTriggerStatuses, setWorkflowTriggerStatuses] = useState({})
   const [workflowOrganization, setWorkflowOrganization] = useState({
     folders: [],
@@ -302,6 +305,13 @@ export default function AppShell({ session }) {
             .slice(0, 3),
     [page, workspaces, search],
   )
+  function saveWorkflowLogo(workflow, style) {
+    localStorage.setItem(
+      `ai-workflow-workflow-style:${workflow.id}`,
+      JSON.stringify(style),
+    )
+    setWorkflowLogoRevision((revision) => revision + 1)
+  }
   const workspaceStats = useWorkspaceStats(workspacesForStats)
   const firstName = user.name?.split(' ')[0] || 'there'
   const unreadCount = unreadNotificationCount
@@ -2195,7 +2205,7 @@ export default function AppShell({ session }) {
               </button>
               <div className="create-title">
                 <span
-                  className="workspace-card-icon"
+                  className="workspace-card-icon workflow-logo-edit-button"
                   style={{
                     borderColor: workspaceBorderColor,
                     backgroundColor: workspaceBackgroundColor,
@@ -2420,6 +2430,7 @@ export default function AppShell({ session }) {
                   onOpenWorkflow={openWorkflow}
                   onOpenWorkflowVersion={openWorkflowVersion}
                   onRename={updateWorkflowDetails}
+                  onLogoChange={saveWorkflowLogo}
                   onDelete={deleteWorkflowItem}
                   onDuplicateWorkflow={duplicateWorkflow}
                   canExecuteWorkflow={hasConfirmedWorkspacePermission(
@@ -2621,8 +2632,12 @@ export default function AppShell({ session }) {
                 &larr; {taskViewer ? 'Tasks' : 'Workflows'}
               </button>
               <div className="editor-heading">
-                <div
+                <button
+                  type="button"
                   className="workspace-card-icon"
+                  title="Edit workflow logo"
+                  aria-label="Edit workflow logo"
+                  onClick={() => setWorkflowLogoDialogOpen(true)}
                   style={
                     workflowLogoPrefs.borderColor ||
                     workflowLogoPrefs.backgroundColor
@@ -2634,8 +2649,8 @@ export default function AppShell({ session }) {
                       : undefined
                   }
                 >
-                  <Icon name="spark" />
-                </div>
+                  <Icon name={workflowLogoPrefs.icon || 'spark'} />
+                </button>
                 <div>
                   <h1>
                     {canvas?.workflow?.name ||
@@ -2697,6 +2712,7 @@ export default function AppShell({ session }) {
                     </button>
                     <WorkflowActions
                       workflow={canvas?.workflow || selectedWorkflow}
+                      onLogoChange={saveWorkflowLogo}
                       onOpenWorkflowVersion={openWorkflowVersion}
                       onRename={renameWorkflow}
                       onAnalytics={() => setWorkflowAnalyticsOpen(true)}
@@ -2859,6 +2875,23 @@ export default function AppShell({ session }) {
           kind="workflow"
           onClose={() => setWorkflowModal(false)}
           onCreate={createWorkflow}
+        />
+      )}
+      {workflowLogoDialogOpen && activeWorkflowForHeader && (
+        <WorkflowLogoDialog
+          workflow={activeWorkflowForHeader}
+          initialStyle={workflowLogoPrefs}
+          onClose={() => setWorkflowLogoDialogOpen(false)}
+          onSave={async ({ name, description, style }) => {
+            if (
+              name !== activeWorkflowForHeader.name ||
+              description !== (activeWorkflowForHeader.description || '')
+            ) {
+              await renameWorkflow(name, description)
+            }
+            saveWorkflowLogo(activeWorkflowForHeader, style)
+            setWorkflowLogoDialogOpen(false)
+          }}
         />
       )}
       {workflowAiBuilderOpen && (

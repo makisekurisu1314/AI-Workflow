@@ -48,6 +48,7 @@ export function CreateModal({ kind, onClose, onCreate }) {
   const [backgroundColor, setBackgroundColor] = useState(
     logoColorPresets[0].background,
   )
+  const [logoIcon, setLogoIcon] = useState('spark')
   const isWorkspace = kind === 'workspace'
   async function submit(event) {
     event.preventDefault()
@@ -57,6 +58,7 @@ export function CreateModal({ kind, onClose, onCreate }) {
       await onCreate(name.trim(), description.trim(), {
         borderColor,
         backgroundColor,
+        icon: logoIcon,
       })
       onClose()
     } catch (err) {
@@ -104,7 +106,8 @@ export function CreateModal({ kind, onClose, onCreate }) {
           backgroundColor={backgroundColor}
           onBorderColorChange={setBorderColor}
           onBackgroundColorChange={setBackgroundColor}
-          icon={isWorkspace ? 'layers' : 'spark'}
+          icon={isWorkspace ? 'layers' : logoIcon}
+          onIconChange={isWorkspace ? undefined : setLogoIcon}
         />
         {error && (
           <div className="form-alert" role="alert">

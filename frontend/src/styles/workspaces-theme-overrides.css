@@ -270,6 +270,21 @@
   color: var(--dark-text);
 }
 
+.site-dark-mode .workflow-logo-icon-options > strong {
+  color: var(--dark-muted);
+}
+
+.site-dark-mode .workflow-logo-icon-options .icon-options button {
+  color: var(--dark-text);
+  background: var(--dark-surface);
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .workflow-logo-icon-options .icon-options button.chosen {
+  color: #73bdf0;
+  border-color: #73bdf0;
+}
+
 .site-dark-mode .logo-color-picker-heading small,
 .site-dark-mode .logo-color-presets button,
 .site-dark-mode .logo-custom-colors label {

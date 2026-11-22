@@ -7,6 +7,7 @@ import filterIcon from '../assets/node-icons/filter.svg'
 import googleSheetsIcon from '../assets/node-icons/google-sheets.svg'
 import githubIcon from '../assets/node-icons/github.svg'
 import hubspotIcon from '../assets/node-icons/hubspot.svg'
+import httpIcon from '../assets/node-icons/http.svg'
 import microsoft365Icon from '../assets/node-icons/microsoft-365.svg'
 import manualTriggerIcon from '../assets/node-icons/manual-trigger.svg'
 import notificationIcon from '../assets/node-icons/notification.svg'
@@ -25,6 +26,7 @@ const brandAssets = {
   google_sheets: googleSheetsIcon,
   github: githubIcon,
   hubspot: hubspotIcon,
+  http: httpIcon,
   microsoft_365: microsoft365Icon,
   manual_trigger: manualTriggerIcon,
   ntfy: notificationIcon,
@@ -33,10 +35,6 @@ const brandAssets = {
   trello: trelloIcon,
   webhook: webhookIcon,
   zoho: zohoIcon,
-}
-
-const brandMarks = {
-  http: ['#0f766e', 'API'],
 }
 
 const fallbackIcons = {
@@ -58,19 +56,6 @@ export function NodeIcon({ icon, category, size = 18, className = '' }) {
         alt=""
         aria-hidden="true"
       />
-    )
-  }
-
-  const mark = brandMarks[icon]
-  if (mark) {
-    return (
-      <span
-        className={`node-brand-icon ${className}`.trim()}
-        style={{ '--node-brand-color': mark[0], width: size, height: size }}
-        aria-hidden="true"
-      >
-        <span>{mark[1]}</span>
-      </span>
     )
   }
 
