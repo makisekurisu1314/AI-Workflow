@@ -314,7 +314,9 @@ impl TriggerRepository for MongoTriggerRepository {
         let revision = request.revision.checked_add(1).ok_or(Error::Conflict)?;
         let now = chrono::Utc::now();
         let mut nodes = Vec::new();
-        let mut secrets = Vec::new();
+        let previous_version_matches = previous.as_ref().is_some_and(|value| {
+            value.get_i64("version").ok() == Some(i64::from(request.version))
+        });
         for node in &snapshot.nodes {
             let Some(kind) = snapshot.node_definitions.iter().find_map(|definition| {
                 if definition.node_type != node.node_type
@@ -331,9 +333,8 @@ impl TriggerRepository for MongoTriggerRepository {
             };
             crate::modules::workflow::domain::entry::select(&snapshot, Some(node.id))
                 .map_err(|_| Error::InvalidInput)?;
-            if let Some(old) = previous
+            let old = previous
                 .as_ref()
-                .filter(|value| value.get_i64("version").ok() == Some(i64::from(request.version)))
                 .and_then(|value| value.get_array("nodes").ok())
                 .and_then(|nodes| {
                     nodes
@@ -342,8 +343,8 @@ impl TriggerRepository for MongoTriggerRepository {
                         .find(|value| {
                             value.get_str("node_id").ok() == Some(node.id.to_string().as_str())
                         })
-                })
-            {
+                });
+            if let Some(old) = old.filter(|_| previous_version_matches) {
                 let mut record = old.clone();
                 record.insert("next_run_at", bson::Bson::Null);
                 if kind == TriggerKind::Schedule
@@ -360,8 +361,28 @@ impl TriggerRepository for MongoTriggerRepository {
                 nodes.push(record);
                 continue;
             }
-            let mut record = doc! {"revision":revision,"enabled":true,"run_as":actor.to_string(),"node_id":node.id.to_string(),"kind":bson::serialize_to_bson(&kind).map_err(|_| Error::Storage)?,"next_run_at":null};
-            if kind == TriggerKind::Schedule && request.enabled {
+            let kind_value = bson::serialize_to_bson(&kind).map_err(|_| Error::Storage)?;
+            let previous_same_kind =
+                old.filter(|old| old.get_str("kind").ok() == kind_value.as_str());
+            let mut record = match previous_same_kind {
+                Some(previous_node) => previous_node.clone(),
+                None => doc! {
+                    "revision":revision,
+                    "enabled":kind != TriggerKind::Webhook,
+                    "run_as":actor.to_string(),
+                    "node_id":node.id.to_string(),
+                    "kind":kind_value.clone(),
+                    "next_run_at":null
+                },
+            };
+            record.insert("revision", revision);
+            record.insert("node_id", node.id.to_string());
+            record.insert("kind", kind_value);
+            record.insert("next_run_at", bson::Bson::Null);
+            if kind == TriggerKind::Schedule
+                && request.enabled
+                && record.get_bool("enabled").map_err(|_| Error::Storage)?
+            {
                 record.insert(
                     "next_run_at",
                     bson::DateTime::from_chrono(
@@ -370,17 +391,7 @@ impl TriggerRepository for MongoTriggerRepository {
                 );
             }
             if kind == TriggerKind::Webhook {
-                let config = previous
-                    .as_ref()
-                    .and_then(|value| value.get_array("nodes").ok())
-                    .and_then(|nodes| {
-                        nodes
-                            .iter()
-                            .filter_map(|node| node.as_document())
-                            .find(|old| {
-                                old.get_str("node_id").ok() == Some(node.id.to_string().as_str())
-                            })
-                    })
+                let config = previous_same_kind
                     .and_then(|old| old.get_document("webhook").ok())
                     .cloned()
                     .map(bson::deserialize_from_document::<WebhookConfig>)
@@ -391,14 +402,10 @@ impl TriggerRepository for MongoTriggerRepository {
                     "webhook",
                     bson::serialize_to_bson(&config).map_err(|_| Error::Storage)?,
                 );
-                secrets.push((
-                    node.id,
-                    self.rotate(workflow, node.id, &mut record, config.provider)?,
-                ));
             }
             nodes.push(record);
         }
-        if nodes.is_empty() {
+        if nodes.is_empty() && previous.is_none() {
             return Err(Error::InvalidInput);
         }
         event.workspace_id = Some(parent.workspace_id.to_string());
@@ -437,13 +444,7 @@ impl TriggerRepository for MongoTriggerRepository {
                 .map_err(storage)?;
         }
         WorkspaceTransaction::commit(&mut session).await?;
-        let mut result = decode(&document)?;
-        for (id, secret) in secrets {
-            if let Some(node) = result.nodes.iter_mut().find(|node| node.node_id == id) {
-                node.webhook_secret = Some(secret);
-            }
-        }
-        Ok(result)
+        decode(&document)
     }
 
     async fn configure_node(
@@ -535,7 +536,10 @@ impl TriggerRepository for MongoTriggerRepository {
             )
             .map_err(|_| Error::Storage)?;
             let config = request.webhook.unwrap_or_else(|| old.clone());
-            if request.rotate_secret || config.provider != old.provider {
+            if request.rotate_secret
+                || config.provider != old.provider
+                || (request.enabled && !record.contains_key("secret_hash"))
+            {
                 secret = Some(self.rotate(workflow, node, record, config.provider)?);
             }
             record.insert(
@@ -688,7 +692,11 @@ impl TriggerRepository for MongoTriggerRepository {
                             eprintln!("workflow trigger paused: authorization unavailable");
                             break;
                         }
-                        Err(_) => eprintln!("scheduled execution could not be enqueued"),
+                        Err(error) => eprintln!(
+                            "scheduled execution could not be enqueued: workflow={} node={} error={error:?}",
+                            activation.workflow_id,
+                            node.node_id,
+                        ),
                     }
                 }
             }

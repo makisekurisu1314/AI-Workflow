@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { Icon } from './Icon'
 import { NodeIcon } from './NodeIcon'
+import { requiredSettingIssues } from '../utils/workflowNodeValidation'
+import { getSchedulePreview } from '../utils/schedulePreview'
 
 function roundCoordinateUp(value) {
   const coordinate = Number(value)
@@ -49,8 +51,11 @@ function cronParts(expression) {
   return scheduleCronFields.map((_, index) => parts[index] ?? '*')
 }
 
-function ScheduleCronEditor({ value, disabled, onChange }) {
+function ScheduleCronEditor({ value, timezone, disabled, onChange }) {
   const [parts, setParts] = useState(() => cronParts(value))
+  const [preview, setPreview] = useState(() =>
+    getSchedulePreview(value, timezone),
+  )
   const lastEmittedValue = useRef(value)
 
   useEffect(() => {
@@ -59,6 +64,14 @@ function ScheduleCronEditor({ value, disabled, onChange }) {
       lastEmittedValue.current = value
     }
   }, [value])
+
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setPreview(getSchedulePreview(value, timezone)),
+      250,
+    )
+    return () => window.clearTimeout(timer)
+  }, [value, timezone])
 
   function updatePart(index, nextValue) {
     const nextParts = [...parts]
@@ -88,6 +101,21 @@ function ScheduleCronEditor({ value, disabled, onChange }) {
         ))}
       </div>
       <small>Use *, ranges (1-5), lists (1,15), or steps (*/15).</small>
+      <div className="workflow-schedule-preview" aria-live="polite">
+        {preview.error ? (
+          <small>{preview.error}</small>
+        ) : (
+          <>
+            <strong>{preview.description}</strong>
+            <small>Next runs · {timezone}</small>
+            <ul>
+              {preview.nextRuns.map((run) => (
+                <li key={run}>{run}</li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
     </div>
   )
 }
@@ -247,6 +275,13 @@ export function WorkflowNodeInspector({
     : platformAiAvailable
       ? `Use platform default: ${platformAiDefault.provider} / ${platformAiDefault.model}`
       : 'Use default AI connection'
+  const requiredIssues = requiredSettingIssues(
+    node,
+    definition,
+    values,
+    bindingChanges,
+  )
+  const requiredIssueKeys = new Set(requiredIssues.map((field) => field.key))
 
   const upstreamIds = new Set()
   const pendingIds = [node?.id]
@@ -409,6 +444,17 @@ export function WorkflowNodeInspector({
           <Icon name="close" size={14} />
         </button>
       </div>
+      {!!requiredIssues.length && (
+        <div className="workflow-inspector-incomplete" role="status">
+          <strong>
+            {requiredIssues.length} setting{requiredIssues.length === 1 ? '' : 's'} need attention
+          </strong>
+          <small>
+            This draft can be saved now. Complete these settings before
+            publishing.
+          </small>
+        </div>
+      )}
       <div className="workflow-inspector-tabs" role="tablist">
         <button
           className={activeTab === 'parameters' ? 'selected' : ''}
@@ -449,7 +495,10 @@ export function WorkflowNodeInspector({
           <div className="workflow-inspector-fields">
             {definition?.fields?.length ? (
               definition.fields.map((field) => (
-                <label className="workflow-setting-field" key={field.key}>
+                <label
+                  className={`workflow-setting-field${requiredIssueKeys.has(field.key) ? ' is-missing' : ''}`}
+                  key={field.key}
+                >
                   <span>
                     {field.label}
                     {field.required && <b> *</b>}
@@ -459,6 +508,7 @@ export function WorkflowNodeInspector({
                     <ScheduleCronEditor
                       key={node.id}
                       value={values.cron ?? field.default}
+                      timezone={values.timezone ?? 'Asia/Kuala_Lumpur'}
                       disabled={readOnly}
                       onChange={(value) => changeValue('cron', value)}
                     />
@@ -567,6 +617,11 @@ export function WorkflowNodeInspector({
                     />
                   )}
                   {field.description && <small>{field.description}</small>}
+                  {requiredIssueKeys.has(field.key) && (
+                    <small className="workflow-setting-missing-hint">
+                      Complete this setting before publishing.
+                    </small>
+                  )}
                   {field.kind === 'string' &&
                     field.key !== credentialField &&
                     !(

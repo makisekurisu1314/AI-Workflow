@@ -432,6 +432,14 @@
   stroke: #72899c;
 }
 
+.site-dark-mode .ai-workflow-canvas-preview path.is-added {
+  stroke: #58b982;
+}
+
+.site-dark-mode .ai-workflow-canvas-preview path.is-removed {
+  stroke: #e17b74;
+}
+
 .site-dark-mode .ai-workflow-canvas-node {
   border-color: #40566a;
   background: #243646;
@@ -444,4 +452,68 @@
 
 .site-dark-mode .ai-workflow-canvas-node small {
   color: #a2b1c0;
+}
+
+.site-dark-mode .ai-edit-preview-heading strong,
+.site-dark-mode .ai-edit-graph-heading strong,
+.site-dark-mode .ai-edit-validation-issues > strong,
+.site-dark-mode .ai-edit-review-result > strong,
+.site-dark-mode .ai-edit-change-summary strong {
+  color: var(--dark-text);
+}
+
+.site-dark-mode .ai-edit-preview-heading p,
+.site-dark-mode .ai-edit-graph-heading small,
+.site-dark-mode .ai-edit-usage,
+.site-dark-mode .ai-edit-limitations {
+  color: var(--dark-muted);
+}
+
+.site-dark-mode .ai-edit-change-summary > span,
+.site-dark-mode .ai-edit-metadata-change,
+.site-dark-mode .ai-edit-validation-issues {
+  border-color: var(--dark-border);
+  color: var(--dark-muted);
+  background: var(--dark-surface-raised);
+}
+
+.site-dark-mode .ai-edit-empty-graph {
+  border-color: var(--dark-border);
+  color: var(--dark-muted);
+  background: var(--dark-surface-raised);
+}
+
+.site-dark-mode .ai-workflow-canvas-node.is-added {
+  border-color: #58b982;
+  background: #203d35;
+}
+
+.site-dark-mode .ai-workflow-canvas-node.is-updated {
+  border-color: #d1a64d;
+  background: #3e3522;
+}
+
+.site-dark-mode .ai-workflow-canvas-node.is-removed {
+  border-color: #d36b66;
+  background: #422d30;
+}
+
+.site-dark-mode .ai-edit-review-result.is-valid,
+.site-dark-mode .ai-edit-status.is-valid {
+  border-color: #3e755f;
+  color: #9fe0b8;
+  background: #203d35;
+}
+
+.site-dark-mode .ai-edit-review-result.is-invalid,
+.site-dark-mode .ai-edit-status {
+  border-color: #76633b;
+  color: #e7c980;
+  background: #383222;
+}
+
+.site-dark-mode .ai-edit-status.is-invalid {
+  border-color: #8b5550;
+  color: #f0aaa5;
+  background: #422d30;
 }

@@ -646,6 +646,222 @@
   font-size: 10px;
 }
 
+.workflow-ai-edit-dialog {
+  width: min(1080px, calc(100vw - 28px));
+}
+
+.ai-edit-preview {
+  display: grid;
+  min-width: 0;
+  max-height: min(72vh, 760px);
+  gap: 14px;
+  overflow: auto;
+  padding: 2px 3px 4px;
+}
+
+.ai-edit-preview-heading,
+.ai-edit-graph-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ai-edit-preview-heading > div {
+  display: grid;
+  gap: 3px;
+}
+
+.ai-edit-preview-heading strong,
+.ai-edit-graph-heading strong,
+.ai-edit-validation-issues > strong,
+.ai-edit-review-result > strong {
+  color: #344256;
+  font-size: 13px;
+}
+
+.ai-edit-preview-heading p {
+  margin: 0;
+  color: #788698;
+  font-size: 11px;
+}
+
+.ai-edit-status {
+  flex: none;
+  padding: 5px 9px;
+  border: 1px solid #ead8a7;
+  border-radius: 999px;
+  color: #8a6514;
+  background: #fff8e6;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.ai-edit-status.is-valid {
+  border-color: #b9e3ca;
+  color: #18794e;
+  background: #effaf3;
+}
+
+.ai-edit-status.is-invalid {
+  border-color: #f0c3bf;
+  color: #a63b34;
+  background: #fff2f0;
+}
+
+.ai-edit-change-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ai-edit-change-summary > span {
+  padding: 9px 10px;
+  border: 1px solid #e2e9ef;
+  border-radius: 8px;
+  color: #718094;
+  background: #fbfdff;
+  font-size: 10px;
+}
+
+.ai-edit-change-summary strong {
+  margin-right: 3px;
+  color: #344256;
+  font-size: 13px;
+}
+
+.ai-edit-change-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: #718094;
+  font-size: 10px;
+}
+
+.ai-edit-change-legend > span::before {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  content: '';
+  vertical-align: 0;
+}
+
+.ai-edit-change-legend .is-added::before {
+  color: #43a875;
+  background: #f3fbf6;
+}
+
+.ai-edit-change-legend .is-updated::before {
+  color: #d59c36;
+  background: #fffaf0;
+}
+
+.ai-edit-change-legend .is-removed::before {
+  color: #d36b66;
+  background: #fff5f4;
+}
+
+.ai-edit-metadata-change,
+.ai-edit-review-result,
+.ai-edit-validation-issues {
+  padding: 10px 12px;
+  border: 1px solid #dce6ee;
+  border-radius: 8px;
+  color: #536276;
+  background: #f8fbfd;
+  font-size: 11px;
+}
+
+.ai-edit-graph-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ai-edit-graph-panel {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+}
+
+.ai-edit-graph-heading {
+  padding: 0 2px;
+}
+
+.ai-edit-graph-heading small,
+.ai-edit-usage,
+.ai-edit-limitations {
+  color: #8793a2;
+  font-size: 10px;
+}
+
+.ai-edit-graph-panel .ai-workflow-canvas-preview {
+  height: 270px;
+  max-height: 270px;
+}
+
+.ai-edit-empty-graph {
+  display: grid;
+  min-height: 140px;
+  place-items: center;
+  margin: 0;
+  padding: 16px;
+  border: 1px dashed #cbd7e1;
+  border-radius: 9px;
+  color: #8592a1;
+  background: #f8fbfd;
+  font-size: 11px;
+  text-align: center;
+}
+
+.ai-workflow-canvas-node.is-added {
+  border: 2px solid #43a875;
+  background: #f3fbf6;
+}
+
+.ai-workflow-canvas-node.is-updated {
+  border: 2px solid #d59c36;
+  background: #fffaf0;
+}
+
+.ai-workflow-canvas-node.is-removed {
+  border: 2px dashed #d36b66;
+  background: #fff5f4;
+  opacity: 0.78;
+}
+
+.ai-edit-review-result.is-valid {
+  border-color: #b9e3ca;
+  color: #18794e;
+  background: #effaf3;
+}
+
+.ai-edit-review-result.is-invalid {
+  border-color: #ead8a7;
+  color: #8a6514;
+  background: #fff8e6;
+}
+
+.ai-edit-review-result ul,
+.ai-edit-validation-issues ul {
+  display: grid;
+  gap: 4px;
+  margin: 7px 0 0;
+  padding-left: 18px;
+}
+
+.ai-edit-review-result li,
+.ai-edit-validation-issues li {
+  line-height: 1.45;
+}
+
+.ai-edit-usage {
+  text-align: right;
+}
+
 .ai-workflow-review {
   display: grid;
   min-width: 0;
@@ -683,6 +899,17 @@
   fill: none;
   stroke: #8ba2b5;
   stroke-width: 2;
+}
+
+.ai-workflow-canvas-preview path.is-added {
+  stroke: #43a875;
+  stroke-width: 2.5;
+}
+
+.ai-workflow-canvas-preview path.is-removed {
+  stroke: #d36b66;
+  stroke-dasharray: 5 4;
+  stroke-width: 2.5;
 }
 
 .ai-workflow-canvas-node {
@@ -1377,6 +1604,12 @@
 }
 
 @media (max-width: 560px) {
+  .ai-edit-change-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ai-edit-graph-comparison {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .workflow-card-grid {
     grid-template-columns: minmax(0, 1fr);
   }

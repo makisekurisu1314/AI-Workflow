@@ -16,15 +16,15 @@
 
 ## 发布与启用
 
-发布只生成快照，不自动注册。PUT /api/workflows/{workflow_id}/triggers 接收 revision、version、enabled。首次 revision=0，以后使用 GET 返回的配置 revision（不是 Workflow revision）。需要 workflows.read、workflows.publish；启用还需 workflows.execute，版本引用凭据时需 credentials.use。后端从指定版本节点提取配置；首次注册或切换版本时，调用者成为各节点的 run_as。
+发布只生成快照，不会首次注册或启用触发器。若 Workflow 已有触发器配置，发布成功后会自动把配置同步到新版本，同时保留全局启用/暂停状态、相同节点的单独启用状态、运行身份与 Webhook 配置。需要 workflows.read、workflows.publish；新版本启用时还需 workflows.execute，版本引用凭据时需 credentials.use。同步失败不会撤销已发布版本，可通过 GET 状态发现旧版本仍在运行，并在 Workflow controls 中重试切换。
 
-一个 Workflow 当前只有一份激活配置，包含该版本的所有 Trigger。新发布不自动切换；再次 PUT 可切换版本。暂停停止新入队，不取消已经创建的执行；节点外部副作用不能撤回。成员权限在入队及每次节点领取时复查。定时扫描发现运行身份无权限或资源已删除时自动暂停对应入口，并记录审计及节点 disabled_reason。
+一个 Workflow 当前只有一份激活配置，包含该版本的所有 Trigger。已注册的配置在发布时自动跟随新版本；PUT /api/workflows/{workflow_id}/triggers 仍可手动切换版本。发布不会立即执行 Workflow；启用的 Schedule 会从新版本的下一次计划时间开始运行。暂停停止新入队，不取消已经创建的执行；节点外部副作用不能撤回。成员权限在入队及每次节点领取时复查。定时扫描发现运行身份无权限或资源已删除时自动暂停对应入口，并记录审计及节点 disabled_reason。
 
 GET /api/workflows/{workflow_id}/triggers 返回全局 revision、各节点自己的 revision、enabled、effective_enabled、run_as、下次时间与 Webhook 配置；尚未配置返回 404。effective_enabled 为总开关与节点开关的交集，只控制自动入队，仍可通过手动运行接口调试。
 
-PUT /api/workflows/{workflow_id}/triggers/{node_id} 接收该节点的 revision、enabled，可选 rotate_secret 和 webhook。修改时该节点与总配置 revision 都递增，其他节点保持不变。调用者成为该节点的 run_as；启用时检查该路径的执行与凭据权限。非 Webhook 节点不能传 webhook 或 rotate_secret=true。省略 webhook 保留原配置；提供对象则完整替换。并发冲突返回 409，重新 GET 后决定是否重试。
+PUT /api/workflows/{workflow_id}/triggers/{node_id} 接收该节点的 revision、enabled，可选 rotate_secret 和 webhook。修改时该节点与总配置 revision 都递增，其他节点保持不变。调用者成为该节点的 run_as；启用时检查该路径的执行与凭据权限。非 Webhook 节点不能传 webhook 或 rotate_secret=true。省略 webhook 保留原配置；提供对象则完整替换。新 Webhook 节点首次启用时若没有密钥，响应会生成并返回密钥。并发冲突返回 409，重新 GET 后决定是否重试。
 
-同版本总开关更新保留各节点开关、revision、运行身份与密钥，并重新计算启用中的定时器。首次注册和切换版本会初始化所有节点开关为 true、生成新的密钥和节点 revision；相同节点 ID 的 Webhook 字段映射及 provider 保留。需要先配置再开放时，先注册 enabled=false，配置节点后再开启总开关。
+同版本总开关更新保留各节点开关、revision、运行身份与密钥，并重新计算启用中的定时器。版本切换保留同 ID、同类型节点的运行身份、单独开关及 Webhook 配置和密钥；新 Schedule/Manual 节点默认启用，新 Webhook 节点默认暂停，需先配置密钥再启用。节点版本切换会创建新的节点 revision。需要先配置再开放时，先注册 enabled=false，配置节点后再开启总开关。
 
 密钥只在生成或轮换的响应返回，GET 不返回。单节点 rotate_secret=true 或更换 provider 会轮换该节点密钥。响应丢失时 GET 最新节点 revision，再请求单节点轮换即可。
 

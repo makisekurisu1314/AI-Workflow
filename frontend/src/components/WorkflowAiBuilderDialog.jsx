@@ -501,7 +501,13 @@ export default function WorkflowAiBuilderDialog({
                 <Icon name={preview.valid ? 'spark' : 'help'} size={16} />{' '}
                 {preview.valid
                   ? 'Configuration checks passed'
-                  : 'Draft needs configuration'}
+                  : preview.can_apply
+                    ? preview.issues.some(
+                        (issue) => issue.code === 'REQUIRED_SETTING',
+                      )
+                      ? 'Draft can be created; finish required settings before publishing'
+                      : 'Draft can be created; review the listed items before publishing'
+                    : 'Draft cannot be created'}
               </span>
               <small>{preview.model}</small>
             </div>
@@ -750,7 +756,13 @@ export default function WorkflowAiBuilderDialog({
   )
 }
 
-function WorkflowProposalPreview({ proposal, nodeTypes }) {
+export function WorkflowProposalPreview({
+  proposal,
+  nodeTypes,
+  changes,
+  changeSide,
+  otherEdges = [],
+}) {
   const levels = new Map(proposal.nodes.map((node) => [node.id, 0]))
   for (let pass = 0; pass < proposal.nodes.length; pass += 1) {
     for (const edge of proposal.edges) {
@@ -775,6 +787,14 @@ function WorkflowProposalPreview({ proposal, nodeTypes }) {
   const maxRows = Math.max(1, ...rows.values())
   const width = maxLevel * 260 + 240
   const height = maxRows * 142 + 24
+  const edgeKey = (edge) =>
+    [
+      edge.source_node_id,
+      edge.source_port,
+      edge.target_node_id,
+      edge.target_port,
+    ].join('|')
+  const otherEdgeKeys = new Set(otherEdges.map(edgeKey))
 
   return (
     <section
@@ -790,6 +810,12 @@ function WorkflowProposalPreview({ proposal, nodeTypes }) {
             const source = positions.get(edge.source_node_id)
             const target = positions.get(edge.target_node_id)
             if (!source || !target) return null
+            const changedEdge = changeSide && !otherEdgeKeys.has(edgeKey(edge))
+            const edgeChangeType = changedEdge
+              ? changeSide === 'before'
+                ? 'removed'
+                : 'added'
+              : ''
             const startX = source.x + 190
             const startY = source.y + 48
             const endX = target.x
@@ -798,13 +824,28 @@ function WorkflowProposalPreview({ proposal, nodeTypes }) {
             return (
               <path
                 key={edge.id}
+                className={edgeChangeType ? `is-${edgeChangeType}` : ''}
                 d={`M ${startX} ${startY} C ${startX + control} ${startY}, ${endX - control} ${endY}, ${endX} ${endY}`}
-              />
+              >
+                <title>{`${edge.source_port} → ${edge.target_port}`}</title>
+              </path>
             )
           })}
         </svg>
         {proposal.nodes.map((node, index) => {
           const position = positions.get(node.id)
+          const changeType =
+            changeSide === 'before'
+              ? changes?.removed_node_ids?.includes(node.id)
+                ? 'removed'
+                : changes?.updated_node_ids?.includes(node.id)
+                  ? 'updated'
+                  : ''
+              : changes?.added_node_ids?.includes(node.id)
+                ? 'added'
+                : changes?.updated_node_ids?.includes(node.id)
+                  ? 'updated'
+                  : ''
           const definition = nodeTypes.find(
             (item) =>
               item.node_type === node.node_type &&
@@ -812,7 +853,7 @@ function WorkflowProposalPreview({ proposal, nodeTypes }) {
           )
           return (
             <article
-              className="ai-workflow-canvas-node"
+              className={`ai-workflow-canvas-node${changeType ? ` is-${changeType}` : ''}`}
               key={node.id}
               style={{ left: position.x, top: position.y }}
             >

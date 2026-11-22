@@ -4,8 +4,8 @@ pub fn start(
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         loop {
-            if repository.dispatch_due(config.batch_size).await.is_err() {
-                eprintln!("trigger scheduler dispatch unavailable");
+            if let Err(error) = repository.dispatch_due(config.batch_size).await {
+                eprintln!("trigger scheduler dispatch unavailable: {error:?}");
             }
             tokio::time::sleep(std::time::Duration::from_secs(config.poll_interval_seconds)).await;
         }

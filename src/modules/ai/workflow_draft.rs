@@ -102,6 +102,7 @@ pub struct DraftPreview {
     pub proposal: DraftProposal,
     pub issues: Vec<NodeIssue>,
     pub valid: bool,
+    pub can_apply: bool,
     pub validation_scope: &'static str,
     pub limitations: [&'static str; 1],
     pub model: String,
@@ -953,6 +954,7 @@ async fn assemble(
             edges: workflow.edges,
         },
         valid: issues.is_empty(),
+        can_apply: true,
         validation_scope: "graph_and_node_settings",
         limitations: [
             "Input values, nested JSON pointer types and conditional branch availability are checked at execution time; review bindings before publishing.",

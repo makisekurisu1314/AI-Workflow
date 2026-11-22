@@ -14,7 +14,11 @@ import { Icon } from '../components/Icon'
 import { NodeIcon } from '../components/NodeIcon'
 import { WorkflowNodeInspector } from '../components/WorkflowNodeInspector'
 import { WorkflowNodeLibrary } from '../components/WorkflowNodeLibrary'
-import { WorkflowNodeDeleteDialog } from '../components/WorkspaceActionDialogs'
+import {
+  WorkflowEdgeDeleteDialog,
+  WorkflowNodeDeleteDialog,
+} from '../components/WorkspaceActionDialogs'
+import { requiredSettingIssues } from '../utils/workflowNodeValidation'
 
 const NODE_TYPE_DRAG = 'application/x-flowpilot-node-type'
 const EXISTING_NODE_DRAG = 'application/x-flowpilot-existing-node'
@@ -378,6 +382,8 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
   const [selectedEdgeId, setSelectedEdgeId] = useState('')
   const [nodeToDelete, setNodeToDelete] = useState(null)
   const [nodeDeleteError, setNodeDeleteError] = useState('')
+  const [edgeToDelete, setEdgeToDelete] = useState(null)
+  const [edgeDeleteError, setEdgeDeleteError] = useState('')
   const [contextMenu, setContextMenu] = useState(null)
   const [pendingConnection, setPendingConnection] = useState(null)
   const [libraryCollapsed, setLibraryCollapsed] = useState(false)
@@ -532,29 +538,52 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
       ),
     [definitions],
   )
+  const nodeSettingIssuesById = useMemo(
+    () =>
+      new Map(
+        nodes.map((node) => {
+          const definition = definitionsByIdentity.get(
+            `${node.node_type}:${node.node_type_version}`,
+          )
+          return [node.id, requiredSettingIssues(node, definition)]
+        }),
+      ),
+    [nodes, definitionsByIdentity],
+  )
 
   useEffect(() => {
     function handleDeleteKey(event) {
+      const target = event.target
+      const edgeTarget = target.closest?.('.workflow-edge-hit-target')
+      const textEntryTarget = target.closest?.(
+        'input, textarea, select, [contenteditable="true"], [role="textbox"]',
+      )
+      const otherControlTarget =
+        !edgeTarget && target.closest?.('button, a, [role="button"]')
       if (
         event.key !== 'Delete' ||
         event.repeat ||
         readOnly ||
         saving ||
         nodeToDelete ||
-        !selectedNode ||
-        event.target.closest?.(
-          'input, textarea, select, button, a, [contenteditable="true"], [role="button"], [role="textbox"]',
-        )
+        edgeToDelete ||
+        (!selectedNode && !edges.some((edge) => edge.id === selectedEdgeId)) ||
+        textEntryTarget ||
+        otherControlTarget
       )
         return
 
       event.preventDefault()
-      requestDeleteNode(selectedNode)
+      if (selectedNode) requestDeleteNode(selectedNode)
+      else {
+        const edge = edges.find((item) => item.id === selectedEdgeId)
+        if (edge) requestDeleteEdge(edge)
+      }
     }
 
     window.addEventListener('keydown', handleDeleteKey)
     return () => window.removeEventListener('keydown', handleDeleteKey)
-  }, [readOnly, saving, nodeToDelete, selectedNode])
+  }, [readOnly, saving, nodeToDelete, edgeToDelete, selectedNode, selectedEdgeId, edges])
 
   useLayoutEffect(() => {
     const stage = canvasRef.current
@@ -767,6 +796,42 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
     setContextMenu(null)
   }
 
+  function requestDeleteEdge(edge) {
+    if (readOnly || saving || !edge) return
+    setEdgeDeleteError('')
+    if (currentCanvas?.workflow?.status !== 'draft') {
+      setError(
+        'This workflow is published. Only draft workflows can be modified, so this connection cannot be removed here.',
+      )
+      return
+    }
+    setEdgeToDelete(edge)
+  }
+
+  function deleteEdge(edge) {
+    if (readOnly || saving) return false
+    if (currentCanvas?.workflow?.status !== 'draft') {
+      setEdgeDeleteError(
+        'This workflow is published. Only draft workflows can be modified.',
+      )
+      return false
+    }
+    if (!edges.some((item) => item.id === edge?.id)) {
+      setEdgeDeleteError(
+        'This connection is no longer on the canvas. Close this dialog and try again.',
+      )
+      return false
+    }
+    setCurrentCanvas((current) => ({
+      ...current,
+      edges: (current?.edges || []).filter((item) => item.id !== edge.id),
+    }))
+    setHasUnsavedChanges(true)
+    setSelectedEdgeId('')
+    setEdgeToDelete(null)
+    return true
+  }
+
   async function connectNodes(
     targetNode,
     targetPort,
@@ -813,20 +878,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
 
   function disconnectSelectedEdge() {
     if (readOnly || saving || !selectedEdgeId) return
-    if (currentCanvas?.workflow?.status !== 'draft') {
-      setError(
-        'This workflow is published. Only draft workflows can be modified, so this connection cannot be removed here.',
-      )
-      return
-    }
-    setCurrentCanvas((current) => ({
-      ...current,
-      edges: (current?.edges || []).filter(
-        (edge) => edge.id !== selectedEdgeId,
-      ),
-    }))
-    setHasUnsavedChanges(true)
-    setSelectedEdgeId('')
+    requestDeleteEdge(selectedEdge)
   }
 
   async function saveChanges() {
@@ -1103,7 +1155,10 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
       const definition = definitionsByIdentity.get(
         `${identity.node_type}:${identity.version}`,
       )
-      addNode(definition, pointerPosition)
+      addNode(definition, {
+        x: pointerPosition.x - 95,
+        y: pointerPosition.y - 66,
+      })
     } catch {
       setError('Could not read the selected node type.')
     }
@@ -1333,6 +1388,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
             const definition = definitionsByIdentity.get(
               `${node.node_type}:${node.node_type_version}`,
             )
+            const settingIssues = nodeSettingIssuesById.get(node.id) || []
             const position = nodeCanvasPosition(node)
             const outputSide = nodeOutputSide(node, nodes, edges)
             const inputSide = nodeInputSide(node, nodes, edges)
@@ -1385,6 +1441,15 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
                     size={23}
                   />
                 </span>
+                {!!settingIssues.length && (
+                  <span
+                    className="workflow-node-setup-warning"
+                    title={`${settingIssues.length} required setting${settingIssues.length === 1 ? '' : 's'} need attention`}
+                    aria-label={`${settingIssues.length} required settings need attention`}
+                  >
+                    ! {settingIssues.length}
+                  </span>
+                )}
                 <strong>
                   {node.name || definition?.name || node.node_type}
                 </strong>
@@ -1749,6 +1814,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
                 const definition = definitionsByIdentity.get(
                   `${node.node_type}:${node.node_type_version}`,
                 )
+                const settingIssues = nodeSettingIssuesById.get(node.id) || []
                 const category = definition?.category || 'other'
                 const isSelected = selectedNodeId === node.id
                 return (
@@ -1783,6 +1849,15 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
                         {index + 1}. {node.node_type}
                       </small>
                     </span>
+                    {!!settingIssues.length && (
+                      <span
+                        className="workflow-node-layer-warning"
+                        title={`${settingIssues.length} required settings need attention`}
+                        aria-label={`${settingIssues.length} required settings need attention`}
+                      >
+                        ! {settingIssues.length}
+                      </span>
+                    )}
                   </button>
                 )
               })}
@@ -1899,6 +1974,21 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
             error={nodeDeleteError}
             onClose={() => setNodeToDelete(null)}
             onConfirm={deleteNode}
+          />
+        )}
+        {edgeToDelete && !readOnly && (
+          <WorkflowEdgeDeleteDialog
+            edge={edgeToDelete}
+            sourceNode={nodes.find(
+              (node) => node.id === edgeToDelete.source_node_id,
+            )}
+            targetNode={nodes.find(
+              (node) => node.id === edgeToDelete.target_node_id,
+            )}
+            busy={saving}
+            error={edgeDeleteError}
+            onClose={() => setEdgeToDelete(null)}
+            onConfirm={deleteEdge}
           />
         )}
       </div>

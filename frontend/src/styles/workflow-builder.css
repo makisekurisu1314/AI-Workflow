@@ -879,6 +879,24 @@
   background: #f2faff;
 }
 
+.workflow-node-setup-warning {
+  position: absolute;
+  top: 7px;
+  right: 8px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 6px;
+  border: 1px solid #efc67c;
+  border-radius: 999px;
+  color: #8b5b12;
+  background: #fff7e7;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+}
+
 .workflow-canvas-node.category-triggers {
   border-top: 3px solid #12a66a;
   --node-accent: #12a66a;
@@ -1260,6 +1278,17 @@
   color: #8b98a5;
   font-size: 9px;
 }
+
+.workflow-node-layer-warning {
+  flex: none;
+  padding: 3px 5px;
+  border: 1px solid #efc67c;
+  border-radius: 999px;
+  color: #8b5b12;
+  background: #fff7e7;
+  font-size: 9px;
+  font-weight: 700;
+}
 .workflow-node-layer-empty {
   margin: 4px;
   color: #8996a4;
@@ -1305,6 +1334,28 @@
   font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.workflow-inspector-incomplete {
+  display: grid;
+  gap: 3px;
+  margin: 0 13px 10px;
+  padding: 9px 10px;
+  border: 1px solid #efc67c;
+  border-radius: 8px;
+  color: #805817;
+  background: #fff8e9;
+}
+
+.workflow-inspector-incomplete strong {
+  font-size: 11px;
+}
+
+.workflow-inspector-incomplete small,
+.workflow-setting-missing-hint {
+  color: #906a2d;
+  font-size: 10px;
+  line-height: 1.4;
 }
 
 .workflow-panel-toggle,
@@ -2053,6 +2104,10 @@
   color: #e25a5a;
 }
 
+.workflow-setting-field.is-missing > span {
+  color: #8b5b12;
+}
+
 .workflow-setting-field input:not([type='checkbox']),
 .workflow-setting-field select,
 .workflow-setting-field textarea {
@@ -2121,6 +2176,36 @@
 
 .workflow-cron-editor > small {
   color: #9aa5b1;
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.workflow-schedule-preview {
+  display: grid;
+  gap: 5px;
+  padding: 9px 10px;
+  border: 1px solid #e4e9ef;
+  border-radius: 9px;
+  background: #f8fafc;
+}
+
+.workflow-schedule-preview strong {
+  color: #344256;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.workflow-schedule-preview small {
+  color: #7b8795;
+  font-size: 10px;
+}
+
+.workflow-schedule-preview ul {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding-left: 16px;
+  color: #526173;
   font-size: 10px;
   line-height: 1.4;
 }

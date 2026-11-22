@@ -324,6 +324,8 @@
 .site-dark-mode .workflow-node-layer-empty,
 .site-dark-mode .workflow-panel-heading small,
 .site-dark-mode .workflow-inspector-heading small,
+.site-dark-mode .workflow-inspector-incomplete small,
+.site-dark-mode .workflow-setting-missing-hint,
 .site-dark-mode .workflow-node-guide,
 .site-dark-mode .workflow-edge-endpoint small,
 .site-dark-mode .workflow-edge-endpoint > span,
@@ -332,6 +334,9 @@
 .site-dark-mode .workflow-setting-field small,
 .site-dark-mode .workflow-cron-part > span,
 .site-dark-mode .workflow-cron-editor > small,
+.site-dark-mode .workflow-schedule-preview small,
+.site-dark-mode .workflow-schedule-preview strong,
+.site-dark-mode .workflow-schedule-preview ul,
 .site-dark-mode .workflow-node-metadata span,
 .site-dark-mode .workflow-node-metadata strong,
 .site-dark-mode .workflow-test-result-heading small,
@@ -340,6 +345,29 @@
 .site-dark-mode .profile-card small,
 .site-dark-mode .profile-form small {
   color: var(--dark-muted);
+}
+
+.site-dark-mode .workflow-schedule-preview {
+  border-color: var(--dark-border);
+  background: var(--dark-surface-raised);
+}
+
+.site-dark-mode .workflow-inspector-incomplete {
+  border-color: #76633b;
+  color: #e7c980;
+  background: #383222;
+}
+
+.site-dark-mode .workflow-inspector-incomplete strong,
+.site-dark-mode .workflow-setting-field.is-missing > span {
+  color: #e7c980;
+}
+
+.site-dark-mode .workflow-node-setup-warning,
+.site-dark-mode .workflow-node-layer-warning {
+  border-color: #76633b;
+  color: #e7c980;
+  background: #383222;
 }
 
 .site-dark-mode .workflow-zoom-controls,

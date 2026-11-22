@@ -44,6 +44,10 @@ import HelpCenterPage from './HelpCenterPage'
 import SettingsPage from './SettingsPage'
 import { useWorkspaceStats } from '../hooks/useWorkspaceStats'
 import { formatDate, humanizeKind } from '../utils/format'
+import {
+  orderNodesByFlow,
+  workflowNodeOrder,
+} from '../utils/workflowNodeOrder'
 
 const defaultSiteAppearance = {
   accentColor: '#6956d8',
@@ -1154,7 +1158,20 @@ export default function AppShell({ session }) {
         updatedWorkflows.find((item) => item.id === draft.id) ||
           currentCanvas.workflow,
       )
-      setNotice(`Published version ${version.version}.`)
+      let notice = `Published version ${version.version}.`
+      try {
+        const activation = await api(
+          `/api/workflows/${encodeURIComponent(draft.id)}/triggers`,
+        )
+        notice =
+          activation.version === version.version
+            ? `${notice} Active triggers now use version ${version.version}.`
+            : `${notice} Triggers still use version ${activation.version}; check trigger permissions and API logs.`
+      } catch (activationError) {
+        if (activationError.status !== 404)
+          notice = `${notice} Could not verify trigger version.`
+      }
+      setNotice(notice)
     } catch (err) {
       setError(workflowErrorMessage(err, canvas))
     } finally {
@@ -2786,7 +2803,13 @@ export default function AppShell({ session }) {
                   )}
                   {!!testRun.nodes?.length && (
                     <div className="workflow-test-node-list">
-                      {testRun.nodes.map((nodeRun) => {
+                      {orderNodesByFlow(
+                        testRun.nodes,
+                        workflowNodeOrder(
+                          canvas?.nodes || [],
+                          canvas?.edges || [],
+                        ),
+                      ).map((nodeRun) => {
                         const node = canvas?.nodes?.find(
                           (item) => item.id === nodeRun.node_id,
                         )
@@ -2904,6 +2927,7 @@ export default function AppShell({ session }) {
       {workflowAiEditOpen && (canvas?.workflow || selectedWorkflow) && (
         <WorkflowAiEditDialog
           workflow={canvas?.workflow || selectedWorkflow}
+          canvas={canvas}
           onClose={() => setWorkflowAiEditOpen(false)}
           onApplied={(updated) => setCanvas(updated)}
         />

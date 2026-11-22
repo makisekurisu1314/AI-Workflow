@@ -520,7 +520,7 @@ paths:
       "security":
         -
           "bearerAuth": []
-      "description": "Requires workflows.read and workflows.publish; enabling also requires workflows.execute and credentials.use when the version references credentials. Initial registration or switching version sets node run_as to the caller and creates new secrets. Configurations for matching webhook node IDs are retained across versions. Same-version master-switch updates preserve per-node switches, revisions, run_as and secrets; schedules are recalculated after now. Cron/timezone come from trigger nodes, not this request. Publishing alone never activates or switches triggers. Pause prevents new dispatches but does not cancel existing executions. Concurrent dispatch/configuration share a transaction write fence."
+      "description": "Requires workflows.read and workflows.publish; enabling also requires workflows.execute and credentials.use when the version references credentials. Initial registration sets node run_as to the caller. Publication automatically synchronizes an existing trigger registration to the new version and preserves the global enabled/paused state; it never creates or enables a registration by itself. Matching node IDs and kinds preserve run_as, per-node enabled state and webhook configuration/secrets. New webhook nodes are disabled until configured; new schedule/manual nodes default enabled. Same-version master-switch updates preserve node revisions and secrets; schedules are recalculated after now. Cron/timezone come from trigger nodes, not this request. Pause prevents new dispatches but does not cancel existing executions. Concurrent dispatch/configuration share a transaction write fence."
       "requestBody":
         "required": true
         "content":
@@ -589,7 +589,7 @@ paths:
       "tags":
         - "Workflows"
       "summary": "Configure one trigger node"
-      "description": "Requires workflows.read and workflows.publish. Enabling also needs workflows.execute and credentials.use for the selected path. Changes only this node, increments its revision and the activation revision, and sets its run_as to the caller. Other node secrets and revisions remain unchanged. Global enabled must also be true for automatic dispatch. Use rotate_secret to recover a lost secret."
+      "description": "Requires workflows.read and workflows.publish. Enabling also needs workflows.execute and credentials.use for the selected path. Changes only this node, increments its revision and the activation revision, and sets its run_as to the caller. Other node secrets and revisions remain unchanged. Global enabled must also be true for automatic dispatch. Use rotate_secret to recover a lost secret; enabling a new webhook without a secret generates and returns its first secret."
       "security":
         -
           "bearerAuth": []
@@ -3485,9 +3485,13 @@ paths:
         are referenced. Requires draft and current revision. Revalidates nonempty acyclic graph, complete node settings,
         upstream bindings, published node definitions and credential existence/kind inside a transaction. Creates
         a server-assigned sequential version, freezes canvas and used node definitions, increments workflow revision
-        and updates published_version with atomic audit. Original canvas remains draft and editable. Source unchanged
+        and updates published_version with atomic audit. If trigger registration already exists, publication attempts
+        to synchronize it to the new version while retaining enabled/paused state; a failed sync does not roll back
+        the published version. This does not create a registration or enable a
+        previously inactive workflow. Original canvas remains draft and editable. Source unchanged
         since latest publish returns 409 WORKFLOW_ALREADY_PUBLISHED; stale revision returns WORKFLOW_CONFLICT. At
-        most 1000 versions per workflow and 8 MiB BSON per snapshot. Does not activate triggers or enable execution.
+        most 1000 versions per workflow and 8 MiB BSON per snapshot. A synchronized schedule starts at its next
+        occurrence and does not execute immediately.
         Credentials are ID references, never copied secret values. Cache-Control: no-store.'
       requestBody:
         required: true
@@ -9949,6 +9953,7 @@ components:
           "proposal",
           "issues",
           "valid",
+          "can_apply",
           "validation_scope",
           "limitations",
           "model",
@@ -9972,6 +9977,10 @@ components:
           "valid": {
             "type": "boolean",
             "description": "Full graph and node-setting checks at preview time only; not publication authorization, external availability or task correctness."
+          },
+          "can_apply": {
+            "type": "boolean",
+            "description": "Whether confirmation may save this proposal as a draft. This can be true when valid is false because draft settings are incomplete; publication still requires complete settings."
           },
           "validation_scope": {
             "type": "string",
@@ -10197,6 +10206,7 @@ components:
           "proposal",
           "issues",
           "valid",
+          "can_apply",
           "validation_scope",
           "limitations",
           "model",
@@ -10218,6 +10228,10 @@ components:
           "valid": {
             "type": "boolean",
             "description": "Full graph and node-setting checks at preview time only; not publication authorization, external availability or task correctness."
+          },
+          "can_apply": {
+            "type": "boolean",
+            "description": "Whether confirmation may save this proposal as a draft. This can be true when valid is false because draft settings are incomplete; publication still requires complete settings."
           },
           "validation_scope": {
             "type": "string",

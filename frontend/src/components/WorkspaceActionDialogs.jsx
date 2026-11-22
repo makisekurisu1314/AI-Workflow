@@ -293,3 +293,55 @@ export function WorkflowNodeDeleteDialog({
     </DialogShell>
   )
 }
+
+export function WorkflowEdgeDeleteDialog({
+  edge,
+  sourceNode,
+  targetNode,
+  busy,
+  error,
+  onClose,
+  onConfirm,
+}) {
+  async function confirm() {
+    const deleted = await onConfirm(edge)
+    if (deleted) onClose()
+  }
+
+  return (
+    <DialogShell title="Delete workflow connection?" onClose={onClose}>
+      <div className="modal-form workspace-action-form">
+        <p>
+          Remove the connection from{' '}
+          <strong>{sourceNode?.name || sourceNode?.node_type || 'source node'}</strong>
+          {' '}to{' '}
+          <strong>{targetNode?.name || targetNode?.node_type || 'target node'}</strong>?
+          You can save the workflow after making this change.
+        </p>
+        {error && (
+          <div className="form-alert" role="alert">
+            {error}
+          </div>
+        )}
+        <div className="modal-actions">
+          <button
+            type="button"
+            className="button button-subtle"
+            onClick={onClose}
+            disabled={busy}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="button button-danger"
+            onClick={confirm}
+            disabled={busy}
+          >
+            {busy ? 'Removing…' : 'Remove connection'}
+          </button>
+        </div>
+      </div>
+    </DialogShell>
+  )
+}

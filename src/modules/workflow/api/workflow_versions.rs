@@ -4,16 +4,24 @@ use crate::{
         response::{ApiError, ApiJson, success},
     },
     app::state::AppState,
-    modules::workflow::{
-        api::{
-            dto::workflow_version_response::{
-                RestoredDraftResponse, VersionResponse, VersionSummaryResponse,
-            },
-            workflows::workflow_id,
+    modules::{
+        audit::{
+            application::audit,
+            domain::{AuditEvent, AuditOutcome, action},
         },
-        application::{
-            workflow_repository::WorkflowRepositoryError as Error,
-            workflow_version_service::WorkflowVersionService,
+        execution::application::execution_repository::ExecutionError as TriggerError,
+        trigger::domain::ActivationRequest,
+        workflow::{
+            api::{
+                dto::workflow_version_response::{
+                    RestoredDraftResponse, VersionResponse, VersionSummaryResponse,
+                },
+                workflows::workflow_id,
+            },
+            application::{
+                workflow_repository::WorkflowRepositoryError as Error,
+                workflow_version_service::WorkflowVersionService,
+            },
         },
     },
 };
@@ -65,15 +73,55 @@ async fn publish(
     ApiJson(body): ApiJson<PublishRequest>,
 ) -> Result<Response, ApiError> {
     let actor = user(&s, &headers).await?;
+    let workflow = workflow_id(&id)?;
     let version = WorkflowVersionService::publish(
         &s.workflow_version_service(),
-        workflow_id(&id)?,
+        workflow,
         actor,
         body.revision,
         body.version_note,
     )
     .await?;
-    Ok((StatusCode::CREATED, success(VersionResponse::from(version))).into_response())
+    match s.trigger_repository.get(workflow, actor).await {
+        Ok(activation) if activation.version != version.summary.version => {
+            let mut event = AuditEvent::new(
+                action::WORKFLOW_TRIGGERS_CONFIGURED,
+                AuditOutcome::Success,
+            )
+            .target("workflow", workflow);
+            event.workspace_id = Some(version.summary.workspace_id.to_string());
+            event.metadata.workflow_id = Some(workflow.to_string());
+            event.metadata.workflow_version = Some(version.summary.version);
+            event.metadata.operation = Some("publish_auto_switch".into());
+            let request = ActivationRequest {
+                revision: activation.revision,
+                version: version.summary.version,
+                enabled: activation.enabled,
+            };
+            if let Err(error) = s
+                .trigger_repository
+                .configure(workflow, actor, request, audit::prepare(event))
+                .await
+            {
+                eprintln!(
+                    "published workflow trigger version could not be synchronized: workflow={} version={} error={error:?}",
+                    workflow,
+                    version.summary.version,
+                );
+            }
+        }
+        Ok(_) | Err(TriggerError::NotFound) => {}
+        Err(error) => eprintln!(
+            "published workflow trigger status could not be read: workflow={} version={} error={error:?}",
+            workflow,
+            version.summary.version,
+        ),
+    }
+    Ok((
+        StatusCode::CREATED,
+        success(VersionResponse::from(version)),
+    )
+        .into_response())
 }
 
 async fn list(
