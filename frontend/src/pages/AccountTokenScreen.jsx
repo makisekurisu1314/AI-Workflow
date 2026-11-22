@@ -1,3 +1,4 @@
+import { FormFeedback } from '../components/FormFeedback'
 import React, { useState } from 'react'
 import { api } from '../api'
 
@@ -64,9 +65,9 @@ export default function AccountTokenScreen({ kind }) {
           <form className="auth-form" onSubmit={submit}>
             {isReset && (
               <>
-                <label>
+                <label className="form-field">
                   New password
-                  <input
+                  <input className="form-control"
                     type="password"
                     required
                     minLength={8}
@@ -75,9 +76,9 @@ export default function AccountTokenScreen({ kind }) {
                     onChange={(event) => setPassword(event.target.value)}
                   />
                 </label>
-                <label>
+                <label className="form-field">
                   Confirm new password
-                  <input
+                  <input className="form-control"
                     type="password"
                     required
                     minLength={8}
@@ -88,16 +89,8 @@ export default function AccountTokenScreen({ kind }) {
                 </label>
               </>
             )}
-            {error && (
-              <div className="form-alert" role="alert">
-                {error}
-              </div>
-            )}
-            {notice && (
-              <div className="form-notice" role="status">
-                {notice}
-              </div>
-            )}
+            <FormFeedback error={error} />
+      <FormFeedback notice={notice} />
             <button
               className="button button-primary auth-submit"
               disabled={busy || !token}

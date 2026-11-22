@@ -1,3 +1,4 @@
+import { FormFeedback } from './FormFeedback'
 import React, { useState } from 'react'
 import { DialogShell } from './DialogShell'
 import { Icon } from './Icon'
@@ -45,9 +46,9 @@ export function WorkflowLogoDialog({
       onClose={() => !busy && onClose()}
     >
       <div className="modal-form workspace-action-form">
-        <label>
+        <label className="form-field">
           Workflow name
-          <input
+          <input className="form-control"
             autoFocus
             required
             maxLength={100}
@@ -55,9 +56,9 @@ export function WorkflowLogoDialog({
             onChange={(event) => setName(event.target.value)}
           />
         </label>
-        <label>
+        <label className="form-field">
           Description
-          <textarea
+          <textarea className="form-control"
             rows={3}
             maxLength={500}
             value={description}
@@ -72,14 +73,10 @@ export function WorkflowLogoDialog({
           onBorderColorChange={setBorderColor}
           onBackgroundColorChange={setBackgroundColor}
         />
-        {error && (
-          <div className="form-alert" role="alert">
-            {error}
-          </div>
-        )}
+        <FormFeedback error={error} />
         <div className="modal-actions">
           <button
-            className="button button-subtle"
+            className="button button-subtle button-compact"
             type="button"
             onClick={onClose}
             disabled={busy}
@@ -87,7 +84,7 @@ export function WorkflowLogoDialog({
             Cancel
           </button>
           <button
-            className="button button-primary"
+            className="button button-primary button-compact"
             type="button"
             onClick={save}
             disabled={busy || !name.trim()}

@@ -1,6 +1,6 @@
+import { ConfirmationDialog } from './ConfirmationDialog'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
-import { DialogShell } from './DialogShell'
 
 const credentialServices = {
   discord: {
@@ -403,9 +403,9 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
               Save API tokens for supported services here. OAuth providers use
               the sign-in flow below.
             </p>
-            <label>
+            <label className="form-field">
               Connection type
-              <select
+              <select className="form-control"
                 value={service}
                 onChange={(event) => setService(event.target.value)}
               >
@@ -416,9 +416,9 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
                 ))}
               </select>
             </label>
-            <label>
+            <label className="form-field">
               Connection name
-              <input
+              <input className="form-control"
                 required
                 maxLength={90}
                 value={name}
@@ -426,9 +426,9 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
                 placeholder="For example, Team bot"
               />
             </label>
-            <label>
+            <label className="form-field">
               {credentialServices[service].secretLabel}
-              <input
+              <input className="form-control"
                 required
                 type="password"
                 autoComplete="new-password"
@@ -452,9 +452,9 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
               Sign in with the service. The access token is encrypted and saved
               as a workspace connection.
             </p>
-            <label>
+            <label className="form-field">
               Connection name
-              <input
+              <input className="form-control"
                 required
                 maxLength={80}
                 value={oauthName}
@@ -568,9 +568,9 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
               AI nodes need a provider and model. For authenticated providers,
               first save an AI provider API key above.
             </p>
-            <label>
+            <label className="form-field">
               Provider
-              <select
+              <select className="form-control"
                 required
                 value={aiProviderId}
                 onChange={(event) => setAiProviderId(event.target.value)}
@@ -583,9 +583,9 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
                 ))}
               </select>
             </label>
-            <label>
+            <label className="form-field">
               Connection name
-              <input
+              <input className="form-control"
                 required
                 maxLength={100}
                 value={aiName}
@@ -593,9 +593,9 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
                 placeholder="For example, Team AI"
               />
             </label>
-            <label>
+            <label className="form-field">
               Model
-              <select
+              <select className="form-control"
                 required
                 value={aiModel}
                 onChange={(event) => setAiModel(event.target.value)}
@@ -610,9 +610,9 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
               </select>
             </label>
             {selectedProvider?.requires_auth && (
-              <label>
+              <label className="form-field">
                 Saved AI provider key
-                <select
+                <select className="form-control"
                   required
                   value={aiCredentialId}
                   onChange={(event) => setAiCredentialId(event.target.value)}
@@ -763,70 +763,22 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
         service nodes select their saved token.
       </p>
       {credentialToDelete && (
-        <DialogShell
-          title="Delete connection?"
+        <ConfirmationDialog title="Delete connection?" busy={Boolean(deletingId)} error={error}
+          contentClassName="dialog-content" actionsClassName="dialog-actions"
           dialogClassName="workspace-action-dialog credentials-delete-dialog"
-          onClose={() => !deletingId && setCredentialToDelete(null)}
-        >
-          <div className="dialog-content">
-            <p>
-              Are you sure you want to delete{' '}
-              <strong>{credentialToDelete.name}</strong>? Workflows using it may
-              stop working.
-            </p>
-            <div className="dialog-actions">
-              <button
-                type="button"
-                className="button button-subtle"
-                onClick={() => setCredentialToDelete(null)}
-                disabled={Boolean(deletingId)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="button button-danger"
-                onClick={() => deleteCredential(credentialToDelete)}
-                disabled={Boolean(deletingId)}
-              >
-                {deletingId ? 'Deleting...' : 'Delete connection'}
-              </button>
-            </div>
-          </div>
-        </DialogShell>
+          confirmLabel="Delete connection" busyLabel="Deleting..."
+          onClose={() => setCredentialToDelete(null)} onConfirm={() => deleteCredential(credentialToDelete)}>
+          <p>Are you sure you want to delete <strong>{credentialToDelete.name}</strong>? Workflows using it may stop working.</p>
+        </ConfirmationDialog>
       )}
       {aiConnectionToDisable && (
-        <DialogShell
-          title="Disable AI connection?"
+        <ConfirmationDialog title="Disable AI connection?" busy={savingAi} error={error}
+          contentClassName="dialog-content" actionsClassName="dialog-actions"
           dialogClassName="workspace-action-dialog credentials-delete-dialog"
-          onClose={() => !savingAi && setAiConnectionToDisable(null)}
-        >
-          <div className="dialog-content">
-            <p>
-              Are you sure you want to disable{' '}
-              <strong>{aiConnectionToDisable.name}</strong>? AI workflow nodes
-              using this connection will no longer be able to use it.
-            </p>
-            <div className="dialog-actions">
-              <button
-                type="button"
-                className="button button-subtle"
-                onClick={() => setAiConnectionToDisable(null)}
-                disabled={savingAi}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="button button-danger"
-                onClick={() => disableAiConnection(aiConnectionToDisable)}
-                disabled={savingAi}
-              >
-                {savingAi ? 'Disabling...' : 'Disable connection'}
-              </button>
-            </div>
-          </div>
-        </DialogShell>
+          confirmLabel="Disable connection" busyLabel="Disabling..."
+          onClose={() => setAiConnectionToDisable(null)} onConfirm={() => disableAiConnection(aiConnectionToDisable)}>
+          <p>Are you sure you want to disable <strong>{aiConnectionToDisable.name}</strong>? AI workflow nodes using this connection will no longer be able to use it.</p>
+        </ConfirmationDialog>
       )}
     </section>
   )

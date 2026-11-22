@@ -25,9 +25,9 @@ export function WorkspaceActivityDialog({
     >
       <div className="home-activity-content">
         <div className="home-activity-toolbar">
-          <label>
+          <label className="form-field">
             <span>Workspace</span>
-            <select
+            <select className="form-control form-control-compact"
               value={workspaceFilter}
               onChange={(event) => setWorkspaceFilter(event.target.value)}
             >

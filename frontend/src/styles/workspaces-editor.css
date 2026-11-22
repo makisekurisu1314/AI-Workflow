@@ -17,11 +17,6 @@
   margin-left: auto;
 }
 
-.editor-actions .button {
-  padding: 9px 12px;
-  font-size: 12px;
-}
-
 .workflow-canvas {
   position: relative;
   height: calc(100vh - 190px);

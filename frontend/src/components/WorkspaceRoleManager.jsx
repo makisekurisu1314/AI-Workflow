@@ -1,3 +1,5 @@
+import { ToggleSwitch } from './ToggleSwitch'
+import { DialogShell } from './DialogShell'
 import React, { useState } from 'react'
 import { Icon } from './Icon'
 import '../styles/workspace-roles.css'
@@ -76,21 +78,6 @@ function withTaskReadPermission(permissions) {
     selected.add('workflows.read')
   }
   return [...selected]
-}
-
-function Switch({ checked, onChange, label, disabled = false }) {
-  return (
-    <label className={`permission-switch ${disabled ? 'disabled' : ''}`}>
-      <span>{label}</span>
-      <input
-        type="checkbox"
-        checked={checked}
-        disabled={disabled}
-        onChange={(event) => onChange(event.target.checked)}
-      />
-      <span className="permission-switch-track" aria-hidden="true" />
-    </label>
-  )
 }
 
 export default function WorkspaceRoleManager({
@@ -189,7 +176,7 @@ export default function WorkspaceRoleManager({
           <h2>Roles &amp; Permissions</h2>
           {canManage && (
             <button
-              className="button button-outline"
+              className="button button-outline button-small"
               type="button"
               onClick={() => openEditor()}
             >
@@ -262,41 +249,13 @@ export default function WorkspaceRoleManager({
       </div>
 
       {editorOpen && (
-        <div
-          className="modal-backdrop workspace-role-backdrop"
-          onMouseDown={(event) =>
-            event.target === event.currentTarget &&
-            !saving &&
-            setEditorOpen(false)
-          }
-        >
-          <section
-            className="modal workspace-role-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="workspace-role-dialog-title"
-          >
-            <div className="modal-head">
-              <div>
-                <h2 id="workspace-role-dialog-title">
-                  {editingRole?.id ? 'Edit role' : 'Create role'}
-                </h2>
-                <p>Choose which workspace actions this role can access.</p>
-              </div>
-              <button
-                className="icon-button close-button"
-                type="button"
-                onClick={() => setEditorOpen(false)}
-                aria-label="Close"
-                disabled={saving}
-              >
-                <Icon name="close" size={16} />
-              </button>
-            </div>
+        <DialogShell title={editingRole?.id ? 'Edit role' : 'Create role'} backdropClassName="workspace-role-backdrop"
+          description="Choose which workspace actions this role can access."
+          dialogClassName="workspace-role-dialog" closeDisabled={saving} onClose={() => !saving && setEditorOpen(false)}>
             <form className="workspace-role-form" onSubmit={submitRole}>
-              <label className="role-name-field">
+              <label className="role-name-field form-field">
                 Role name
-                <input
+                <input className="form-control"
                   autoFocus
                   maxLength={100}
                   required
@@ -320,7 +279,7 @@ export default function WorkspaceRoleManager({
                           <h3>{section.title}</h3>
                           <p>{section.description}</p>
                         </div>
-                        <Switch
+                        <ToggleSwitch variant="permission"
                           label="All"
                           checked={sectionEnabled}
                           onChange={(checked) => setSection(section, checked)}
@@ -328,7 +287,7 @@ export default function WorkspaceRoleManager({
                       </header>
                       <div className="role-permission-options">
                         {section.permissions.map(([permission, label]) => (
-                          <Switch
+                          <ToggleSwitch variant="permission"
                             key={permission}
                             label={label}
                             checked={selectedPermissions.includes(permission)}
@@ -365,8 +324,7 @@ export default function WorkspaceRoleManager({
                 </button>
               </div>
             </form>
-          </section>
-        </div>
+        </DialogShell>
       )}
     </div>
   )

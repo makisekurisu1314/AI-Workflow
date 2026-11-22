@@ -140,44 +140,6 @@
   gap: 17px;
 }
 
-.auth-form label,
-.modal-form label {
-  display: grid;
-  gap: 8px;
-  color: #444a56;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.auth-form input,
-.modal-form input,
-.modal-form textarea {
-  width: 100%;
-  border: 1px solid #e2e4ea;
-  border-radius: 8px;
-  background: white;
-  padding: 12px 13px;
-  color: var(--ink);
-  outline: none;
-  font-size: 12px;
-  transition:
-    border 0.15s,
-    box-shadow 0.15s;
-}
-
-.auth-form input:focus,
-.modal-form input:focus,
-.modal-form textarea:focus {
-  border-color: #9488e9;
-  box-shadow: 0 0 0 3px #7867e91b;
-}
-
-.auth-form input::placeholder,
-.modal-form input::placeholder,
-.modal-form textarea::placeholder {
-  color: #b2b7c1;
-}
-
 .auth-submit {
   width: 100%;
   margin-top: 3px;

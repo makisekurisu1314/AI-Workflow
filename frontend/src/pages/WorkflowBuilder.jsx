@@ -1,3 +1,4 @@
+import { edgeIdentity, roundCoordinateUp } from '../utils/workflowGraph'
 import React, {
   forwardRef,
   useCallback,
@@ -29,10 +30,6 @@ const MAX_CANVAS_COORDINATE = 1000000000
 
 function clamp(value, minimum, maximum) {
   return Math.min(maximum, Math.max(minimum, value))
-}
-
-function roundCoordinateUp(value) {
-  return Math.ceil(value * 100 - 1e-10) / 100
 }
 
 function nodeCanvasPosition(node) {
@@ -70,15 +67,6 @@ function positionFromPointer(event, canvasElement, zoom, offset) {
       clamp(y, -MAX_CANVAS_COORDINATE, MAX_CANVAS_COORDINATE),
     ),
   }
-}
-
-function edgeIdentity(edge) {
-  return [
-    edge.source_node_id,
-    edge.target_node_id,
-    edge.source_port,
-    edge.target_port,
-  ].join('|')
 }
 
 function createsCycle(sourceNodeId, targetNodeId, edges) {
@@ -1755,7 +1743,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => event.stopPropagation()}
           >
-            <button
+            <button className="menu-item menu-item-danger"
               type="button"
               onClick={() => {
                 requestDeleteNode(contextMenu.node)

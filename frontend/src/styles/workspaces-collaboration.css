@@ -1,6 +1,7 @@
 .notifications-toolbar {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 16px;
   padding: 0 0 10px;
@@ -14,23 +15,8 @@
   gap: 10px;
 }
 
-.notification-filters label {
-  display: grid;
-  gap: 4px;
-  color: #738095;
-  font-size: 10px;
-}
-
 .notification-filters select {
   min-width: 126px;
-  height: 34px;
-  padding: 0 9px;
-  border: 1px solid #dce3ed;
-  border-radius: 7px;
-  background: #fff;
-  color: #465467;
-  font: inherit;
-  font-size: 11px;
 }
 
 .notification-bulk-actions {
@@ -39,6 +25,7 @@
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 12px;
+  min-height: 36px;
 }
 
 .notification-bulk-actions > label {
@@ -49,6 +36,7 @@
   font-size: 11px;
   white-space: nowrap;
   cursor: pointer;
+  min-height: 36px;
 }
 
 .notification-bulk-actions input,
@@ -58,12 +46,6 @@
   margin: 0;
   accent-color: #3293d1;
   cursor: pointer;
-}
-
-.notification-bulk-actions .button {
-  min-height: 32px;
-  padding: 6px 10px;
-  font-size: 11px;
 }
 
 .filter-tabs {
@@ -108,6 +90,12 @@
 
 .notification-select {
   flex: none;
+}
+
+
+.site-dark-mode .task-list-filters > .task-checkbox-label,
+.site-dark-mode .notification-bulk-actions > label {
+  color: var(--dark-text, #e2e9f1);
 }
 
 .notification-row:hover,
@@ -420,33 +408,6 @@
   border-radius: 9px;
   background: #fff;
   box-shadow: 0 10px 28px rgb(31 49 74 / 16%);
-}
-
-.member-actions-popover button {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  padding: 9px 10px;
-  border: 0;
-  border-radius: 6px;
-  color: #354156;
-  background: transparent;
-  text-align: left;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.member-actions-popover button:hover {
-  background: #f3f7fa;
-}
-
-.member-actions-popover button.danger-action {
-  color: #d14343;
-}
-
-.member-actions-popover button.danger-action:hover {
-  background: #fff1f1;
 }
 
 .members-card .section-heading {

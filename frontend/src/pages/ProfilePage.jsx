@@ -1,3 +1,6 @@
+import { formatDateTime } from '../utils/format'
+import { SignOutDialog } from '../components/SignOutDialog'
+import { FormFeedback } from '../components/FormFeedback'
 import React, { useEffect, useState } from 'react'
 import { PageHeader } from '../components/PageHeader'
 import { GoogleLoginButton } from '../components/GoogleLoginButton'
@@ -11,6 +14,7 @@ export default function ProfilePage({
   onSignOut,
   onSignOutAll,
 }) {
+  const [confirmSignOut, setConfirmSignOut] = useState(false)
   const [name, setName] = useState(user?.name || '')
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -152,15 +156,6 @@ export default function ProfilePage({
     }
   }
 
-  async function signOutEverywhere() {
-    if (!window.confirm('Sign out of all devices, including this one?')) return
-    try {
-      await onSignOutAll()
-    } catch (cause) {
-      setSessionError(cause.message)
-    }
-  }
-
   return (
     <section className="reference-section profile-page">
       <PageHeader
@@ -205,18 +200,18 @@ export default function ProfilePage({
         <article className="reference-card profile-card">
           <h2>Personal information</h2>
           <form className="profile-form" onSubmit={saveProfile}>
-            <label>
+            <label className="form-field">
               Name
-              <input
+              <input className="form-control"
                 required
                 maxLength={100}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
               />
             </label>
-            <label>
+            <label className="form-field">
               Email
-              <input value={user?.email || ''} readOnly aria-readonly="true" />
+              <input className="form-control" value={user?.email || ''} readOnly aria-readonly="true" />
               <small>Email address cannot be edited here.</small>
             </label>
             <button
@@ -232,9 +227,9 @@ export default function ProfilePage({
         <article className="reference-card profile-card">
           <h2>Change email</h2>
           <form className="profile-form" onSubmit={requestEmailChange}>
-            <label>
+            <label className="form-field">
               New email
-              <input
+              <input className="form-control"
                 type="email"
                 required
                 maxLength={254}
@@ -242,9 +237,9 @@ export default function ProfilePage({
                 onChange={(event) => setEmail(event.target.value)}
               />
             </label>
-            <label>
+            <label className="form-field">
               Current password
-              <input
+              <input className="form-control"
                 type="password"
                 autoComplete="current-password"
                 value={emailPassword}
@@ -276,9 +271,9 @@ export default function ProfilePage({
         <article className="reference-card profile-card">
           <h2>Change password</h2>
           <form className="profile-form" onSubmit={savePassword}>
-            <label>
+            <label className="form-field">
               Current password
-              <input
+              <input className="form-control"
                 type="password"
                 autoComplete="current-password"
                 required={!passwordGoogleToken}
@@ -296,9 +291,9 @@ export default function ProfilePage({
             {passwordGoogleToken && (
               <small>Google verification received.</small>
             )}
-            <label>
+            <label className="form-field">
               New password
-              <input
+              <input className="form-control"
                 type="password"
                 autoComplete="new-password"
                 minLength={8}
@@ -308,9 +303,9 @@ export default function ProfilePage({
               />
               <small>Use at least 8 characters.</small>
             </label>
-            <label>
+            <label className="form-field">
               Confirm new password
-              <input
+              <input className="form-control"
                 type="password"
                 autoComplete="new-password"
                 minLength={8}
@@ -335,9 +330,9 @@ export default function ProfilePage({
             Link a Google account with the same email. Linking signs you out so
             you can sign in again.
           </p>
-          <label className="profile-form">
+          <label className="profile-form form-field">
             Current password
-            <input
+            <input className="form-control"
               type="password"
               autoComplete="current-password"
               value={linkPassword}
@@ -417,11 +412,7 @@ export default function ProfilePage({
               Refresh
             </button>
           </div>
-          {sessionError && (
-            <div className="form-alert" role="alert">
-              {sessionError}
-            </div>
-          )}
+          <FormFeedback error={sessionError} />
           {!sessions.length && !sessionError && (
             <p className="muted">No session records found.</p>
           )}
@@ -435,8 +426,8 @@ export default function ProfilePage({
                 </strong>
                 <small>
                   Last used{' '}
-                  {new Date(session.last_used_at * 1000).toLocaleString()} ·
-                  Expires {new Date(session.expires_at * 1000).toLocaleString()}
+                  {formatDateTime(session.last_used_at * 1000)} ·
+                  Expires {formatDateTime(session.expires_at * 1000)}
                 </small>
               </div>
               {!session.is_current && (
@@ -453,13 +444,14 @@ export default function ProfilePage({
           <button
             className="button button-danger"
             type="button"
-            onClick={signOutEverywhere}
+            onClick={() => setConfirmSignOut(true)}
           >
             Sign out all devices
           </button>
         </article>
         }
       </div>
+      {confirmSignOut && <SignOutDialog allDevices onClose={() => setConfirmSignOut(false)} onConfirm={onSignOutAll} />}
     </section>
   )
 }

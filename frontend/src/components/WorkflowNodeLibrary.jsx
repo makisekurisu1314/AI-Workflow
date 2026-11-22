@@ -259,7 +259,7 @@ export function WorkflowNodeLibrary({
         <div className="workflow-library-content">
           <label className="workflow-node-search">
             <Icon name="search" size={15} />
-            <input
+            <input className="search-control"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Search nodes by name or app"

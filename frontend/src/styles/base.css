@@ -95,56 +95,6 @@ a {
   color: #fff;
 }
 
-.button {
-  border: 0;
-  border-radius: 9px;
-  padding: 11px 15px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  font-weight: 600;
-  font-size: 12px;
-  transition:
-    transform 0.16s,
-    box-shadow 0.16s,
-    background 0.16s;
-}
-
-.button:hover {
-  transform: translateY(-1px);
-}
-
-.button-primary {
-  color: white;
-  background: var(--site-accent, var(--purple));
-  box-shadow: 0 5px 13px #6956d829;
-}
-
-.button-primary:hover {
-  background: var(--site-accent, #5d49cd);
-  box-shadow: 0 8px 17px #6956d833;
-}
-
-.button-subtle {
-  background: #f2f3f6;
-  color: #555d6b;
-}
-
-.button-outline {
-  color: #6050ca;
-  background: white;
-  border: 1px solid #ded9fb;
-}
-
-.icon-button {
-  display: grid;
-  place-items: center;
-  border: 0;
-  background: transparent;
-  color: #8d93a0;
-}
-
 .spinner {
   width: 16px;
   height: 16px;

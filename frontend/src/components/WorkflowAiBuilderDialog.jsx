@@ -1,8 +1,11 @@
+import { formatDateTime } from '../utils/format'
+import { FormFeedback } from './FormFeedback'
+import { createRequestKey } from '../utils/requestKey'
 import React, { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { Icon } from './Icon'
-import { NodeIcon } from './NodeIcon'
 import { DialogShell } from './DialogShell'
+import { WorkflowGraphPreview } from './WorkflowGraphPreview'
 
 const MAX_NODE_TYPES = 16
 const MAX_DRAFT_NODES = 20
@@ -55,11 +58,6 @@ function describeAiError(error) {
   return code
     ? `${error.message || 'AI request failed'} (${code}${suffix})`
     : error?.message || 'Could not generate the workflow draft.'
-}
-
-function requestKey() {
-  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID()
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 14)}`
 }
 
 function nodeKey(item) {
@@ -200,7 +198,7 @@ export default function WorkflowAiBuilderDialog({
         {
           method: 'POST',
           body: JSON.stringify({
-            request_key: requestKey(),
+            request_key: createRequestKey(),
             prompt: prompt.trim(),
             connection_id:
               connectionId && connectionId !== 'platform' ? connectionId : null,
@@ -263,7 +261,7 @@ export default function WorkflowAiBuilderDialog({
         {
           method: 'POST',
           body: JSON.stringify({
-            request_key: requestKey(),
+            request_key: createRequestKey(),
             prompt: combinedPrompt,
             connection_id:
               connectionId && connectionId !== 'platform' ? connectionId : null,
@@ -313,9 +311,9 @@ export default function WorkflowAiBuilderDialog({
               </div>
             </div>
 
-            <label className="ai-workflow-prompt-field">
+            <label className="ai-workflow-prompt-field form-field">
               What should this workflow do?
-              <textarea
+              <textarea className="form-control"
                 required
                 rows={4}
                 value={prompt}
@@ -330,9 +328,9 @@ export default function WorkflowAiBuilderDialog({
             </label>
 
             <div className="ai-workflow-settings-grid">
-              <label>
+              <label className="form-field">
                 AI connection
-                <select
+                <select className="form-control"
                   value={connectionId}
                   onChange={(event) =>
                     changeRequest(() => setConnectionId(event.target.value))
@@ -355,9 +353,9 @@ export default function WorkflowAiBuilderDialog({
                   ))}
                 </select>
               </label>
-              <label>
+              <label className="form-field">
                 Validation repairs
-                <select
+                <select className="form-control"
                   value={maxRepairs}
                   onChange={(event) =>
                     changeRequest(() => setMaxRepairs(event.target.value))
@@ -532,8 +530,8 @@ export default function WorkflowAiBuilderDialog({
                   'graph validation'}
               </span>
             </div>
-            <WorkflowProposalPreview
-              proposal={preview.proposal}
+            <WorkflowGraphPreview
+              workflow={preview.proposal}
               nodeTypes={nodeTypes}
             />
             <ol className="ai-workflow-proposal-nodes">
@@ -628,9 +626,9 @@ export default function WorkflowAiBuilderDialog({
               This creates an editable draft only. Nothing is published or run
               automatically.
             </p>
-            <label className="ai-workflow-refine-field">
+            <label className="ai-workflow-refine-field form-field">
               Change this workflow
-              <textarea
+              <textarea className="form-control"
                 rows={3}
                 value={refinePrompt}
                 onChange={(event) => setRefinePrompt(event.target.value)}
@@ -644,11 +642,7 @@ export default function WorkflowAiBuilderDialog({
           </section>
         )}
 
-        {error && (
-          <div className="form-alert" role="alert">
-            {error}
-          </div>
-        )}
+        <FormFeedback error={error} />
         <section className="ai-workflow-usage-history">
           <strong>Workspace AI usage</strong>
           {usageHistory.length ? (
@@ -658,7 +652,7 @@ export default function WorkflowAiBuilderDialog({
                   {entry.provider} · {entry.model}
                 </span>
                 <small>
-                  {entry.status} · {new Date(entry.created_at).toLocaleString()}
+                  {entry.status} · {formatDateTime(entry.created_at)}
                 </small>
                 {usageSummary(entry.usage) && (
                   <small>{usageSummary(entry.usage)}</small>
@@ -691,7 +685,7 @@ export default function WorkflowAiBuilderDialog({
         <div className="modal-actions">
           <button
             type="button"
-            className="button button-subtle"
+            className="button button-subtle button-compact"
             onClick={onClose}
             disabled={busy}
           >
@@ -701,7 +695,7 @@ export default function WorkflowAiBuilderDialog({
             <>
               <button
                 type="button"
-                className="button button-outline"
+                className="button button-outline button-compact"
                 onClick={() => {
                   setError('')
                   setPreview(null)
@@ -712,7 +706,7 @@ export default function WorkflowAiBuilderDialog({
               </button>
               <button
                 type="button"
-                className="button button-outline"
+                className="button button-outline button-compact"
                 onClick={refineDraft}
                 disabled={busy || !refinePrompt.trim()}
               >
@@ -720,7 +714,7 @@ export default function WorkflowAiBuilderDialog({
               </button>
               <button
                 type="button"
-                className="button button-primary"
+                className="button button-primary button-compact"
                 onClick={confirmDraft}
                 disabled={busy}
               >
@@ -729,7 +723,7 @@ export default function WorkflowAiBuilderDialog({
             </>
           ) : (
             <button
-              className="button button-primary"
+              className="button button-primary button-compact"
               disabled={
                 busy ||
                 loading ||
@@ -753,124 +747,5 @@ export default function WorkflowAiBuilderDialog({
         </div>
       </form>
     </DialogShell>
-  )
-}
-
-export function WorkflowProposalPreview({
-  proposal,
-  nodeTypes,
-  changes,
-  changeSide,
-  otherEdges = [],
-}) {
-  const levels = new Map(proposal.nodes.map((node) => [node.id, 0]))
-  for (let pass = 0; pass < proposal.nodes.length; pass += 1) {
-    for (const edge of proposal.edges) {
-      const sourceLevel = levels.get(edge.source_node_id)
-      if (sourceLevel != null && levels.has(edge.target_node_id)) {
-        levels.set(
-          edge.target_node_id,
-          Math.max(levels.get(edge.target_node_id), sourceLevel + 1),
-        )
-      }
-    }
-  }
-  const rows = new Map()
-  const positions = new Map()
-  for (const node of proposal.nodes) {
-    const level = levels.get(node.id) || 0
-    const row = rows.get(level) || 0
-    rows.set(level, row + 1)
-    positions.set(node.id, { x: level * 260 + 24, y: row * 142 + 20 })
-  }
-  const maxLevel = Math.max(0, ...levels.values())
-  const maxRows = Math.max(1, ...rows.values())
-  const width = maxLevel * 260 + 240
-  const height = maxRows * 142 + 24
-  const edgeKey = (edge) =>
-    [
-      edge.source_node_id,
-      edge.source_port,
-      edge.target_node_id,
-      edge.target_port,
-    ].join('|')
-  const otherEdgeKeys = new Set(otherEdges.map(edgeKey))
-
-  return (
-    <section
-      className="ai-workflow-canvas-preview"
-      aria-label="Workflow graph preview"
-    >
-      <div
-        className="ai-workflow-canvas-preview-inner"
-        style={{ width, height }}
-      >
-        <svg width={width} height={height} aria-hidden="true">
-          {proposal.edges.map((edge) => {
-            const source = positions.get(edge.source_node_id)
-            const target = positions.get(edge.target_node_id)
-            if (!source || !target) return null
-            const changedEdge = changeSide && !otherEdgeKeys.has(edgeKey(edge))
-            const edgeChangeType = changedEdge
-              ? changeSide === 'before'
-                ? 'removed'
-                : 'added'
-              : ''
-            const startX = source.x + 190
-            const startY = source.y + 48
-            const endX = target.x
-            const endY = target.y + 48
-            const control = Math.max(36, (endX - startX) * 0.45)
-            return (
-              <path
-                key={edge.id}
-                className={edgeChangeType ? `is-${edgeChangeType}` : ''}
-                d={`M ${startX} ${startY} C ${startX + control} ${startY}, ${endX - control} ${endY}, ${endX} ${endY}`}
-              >
-                <title>{`${edge.source_port} → ${edge.target_port}`}</title>
-              </path>
-            )
-          })}
-        </svg>
-        {proposal.nodes.map((node, index) => {
-          const position = positions.get(node.id)
-          const changeType =
-            changeSide === 'before'
-              ? changes?.removed_node_ids?.includes(node.id)
-                ? 'removed'
-                : changes?.updated_node_ids?.includes(node.id)
-                  ? 'updated'
-                  : ''
-              : changes?.added_node_ids?.includes(node.id)
-                ? 'added'
-                : changes?.updated_node_ids?.includes(node.id)
-                  ? 'updated'
-                  : ''
-          const definition = nodeTypes.find(
-            (item) =>
-              item.node_type === node.node_type &&
-              item.version === node.node_type_version,
-          )
-          return (
-            <article
-              className={`ai-workflow-canvas-node${changeType ? ` is-${changeType}` : ''}`}
-              key={node.id}
-              style={{ left: position.x, top: position.y }}
-            >
-              <div className="ai-workflow-canvas-node-marker">
-                <NodeIcon
-                  icon={definition?.presentation?.icon}
-                  category={definition?.category}
-                  size={18}
-                />
-                <span>{index + 1}</span>
-              </div>
-              <strong>{node.name || node.node_type}</strong>
-              <small>{node.node_type}</small>
-            </article>
-          )
-        })}
-      </div>
-    </section>
   )
 }

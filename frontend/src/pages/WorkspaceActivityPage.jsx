@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react'
 import { Pagination } from '../components/Pagination'
-import { PageHeader } from '../components/PageHeader'
 import { formatDate, formatTime, humanizeKind } from '../utils/format'
 
 export function WorkspaceActivityPage({

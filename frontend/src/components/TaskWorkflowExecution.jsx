@@ -1,12 +1,12 @@
+import { WorkflowTestResult } from './WorkflowTestResult'
+import { FormFeedback } from './FormFeedback'
+import { createRequestKey } from '../utils/requestKey'
+import { parseJsonObject } from '../utils/json'
+import { titleCase as label } from '../utils/format'
+import { getTriggerNodes } from '../utils/workflowGraph'
 import React, { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { Icon } from './Icon'
-
-function label(value = '') {
-  return value
-    .replaceAll('_', ' ')
-    .replace(/\b\w/g, (letter) => letter.toUpperCase())
-}
 
 export function TaskWorkflowExecution({
   task,
@@ -48,18 +48,7 @@ export function TaskWorkflowExecution({
     }
   }, [task.id, onTaskChange])
 
-  const entries = useMemo(
-    () =>
-      (canvas?.nodes || []).filter(
-        (node) =>
-          canvas?.node_definitions?.find(
-            (definition) =>
-              definition.node_type === node.node_type &&
-              definition.version === node.node_type_version,
-          )?.execution?.kind === 'trigger',
-      ),
-    [canvas],
-  )
+  const entries = useMemo(() => getTriggerNodes(canvas), [canvas])
 
   useEffect(() => {
     setEntry(entries.length === 1 ? entries[0].id : '')
@@ -76,14 +65,6 @@ export function TaskWorkflowExecution({
     ['pending', 'in_progress', 'changes_requested'].includes(task.status) &&
     !task.active_execution_count
 
-  function parseInput() {
-    const parsed = JSON.parse(input || '{}')
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new Error('Input must be a JSON object.')
-    }
-    return parsed
-  }
-
   async function getEstimate() {
     if (!runnable || estimating || busy || loading) return
     setEstimating(true)
@@ -95,7 +76,7 @@ export function TaskWorkflowExecution({
           body: JSON.stringify({
             revision: task.revision,
             entry_node_id: entry || null,
-            input: parseInput(),
+            input: parseJsonObject(input),
           }),
         }),
       )
@@ -119,9 +100,9 @@ export function TaskWorkflowExecution({
           method: 'POST',
           body: JSON.stringify({
             revision: task.revision,
-            request_key: crypto.randomUUID().replaceAll('-', ''),
+            request_key: createRequestKey(),
             entry_node_id: entry || null,
-            input: parseInput(),
+            input: parseJsonObject(input),
           }),
         },
       )
@@ -163,9 +144,9 @@ export function TaskWorkflowExecution({
 
       <div className="task-execution-fields">
         {entries.length > 1 && (
-          <label>
+          <label className="form-field">
             <span>Workflow entry</span>
-            <select
+            <select className="form-control form-control-compact"
               required
               disabled={!runnable || busy || loading}
               value={entry}
@@ -190,11 +171,11 @@ export function TaskWorkflowExecution({
             {inputOpen ? 'Hide workflow input' : 'Add workflow input'}
           </button>
           {inputOpen && (
-            <label>
+            <label className="form-field">
               <span>
                 Workflow input <small>Optional · JSON object</small>
               </span>
-              <textarea
+              <textarea className="form-control form-control-compact"
                 rows={3}
                 spellCheck={false}
                 disabled={!runnable || busy || loading}
@@ -219,7 +200,7 @@ export function TaskWorkflowExecution({
         </div>
         <div className="task-execution-actions">
           <button
-            className="button button-outline"
+            className="button button-outline button-compact"
             type="button"
             disabled={
               !runnable ||
@@ -233,7 +214,7 @@ export function TaskWorkflowExecution({
             {estimating ? 'Estimating…' : 'Estimate time'}
           </button>
           <button
-            className="button button-primary"
+            className="button button-primary button-compact"
             disabled={
               !runnable ||
               busy ||
@@ -298,58 +279,8 @@ export function TaskWorkflowExecution({
           )}
         </div>
       )}
-      {testRun && (
-        <section
-          className="workflow-test-result task-workflow-test-result"
-          aria-live="polite"
-        >
-          <div className="workflow-test-result-heading">
-            <strong>Latest workflow test: {testRun.status}</strong>
-            <small>Execution {testRun.id}</small>
-          </div>
-          {testRun.error_code && (
-            <p className="workflow-test-error">{testRun.error_code}</p>
-          )}
-          {!!testRun.nodes?.length && (
-            <div className="workflow-test-node-list">
-              {testRun.nodes.map((nodeRun) => (
-                <div key={nodeRun.node_id}>
-                  <span>
-                    {canvas?.nodes?.find((item) => item.id === nodeRun.node_id)
-                      ?.name || nodeRun.node_id}
-                  </span>
-                  <strong
-                    className={`test-node-status status-${nodeRun.status}`}
-                  >
-                    {nodeRun.status}
-                  </strong>
-                  {nodeRun.error_code && <small>{nodeRun.error_code}</small>}
-                  {nodeRun.output != null && (
-                    <pre className="workflow-test-output">
-                      {JSON.stringify(nodeRun.output, null, 2)}
-                    </pre>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-          {testRun.output != null && (
-            <pre className="workflow-test-output">
-              {JSON.stringify(testRun.output, null, 2)}
-            </pre>
-          )}
-        </section>
-      )}
-      {error && (
-        <div className="form-alert task-execution-message" role="alert">
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div className="form-notice task-execution-message" role="status">
-          {notice}
-        </div>
-      )}
+      <WorkflowTestResult execution={testRun} canvas={canvas} title="Latest workflow test" className="task-workflow-test-result" />
+      <FormFeedback error={error} notice={notice} className="task-execution-message" />
     </form>
   )
 }

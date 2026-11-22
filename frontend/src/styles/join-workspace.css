@@ -22,26 +22,13 @@
   gap: 10px;
 }
 
-.join-workspace-form > label {
-  color: #475569;
-  font-size: 12px;
-  font-weight: 600;
-}
-
 .join-workspace-form input {
   min-height: 46px;
-  border-color: #c9d9e5;
-  background: #fbfdff;
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 16px;
   font-weight: 600;
   letter-spacing: 0.16em;
   text-align: center;
-}
-
-.join-workspace-form input:focus {
-  border-color: #3293d1;
-  box-shadow: 0 0 0 3px #3293d11b;
 }
 
 .join-workspace-form > small {

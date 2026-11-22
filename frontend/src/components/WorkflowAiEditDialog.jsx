@@ -1,14 +1,9 @@
+import { FormFeedback } from './FormFeedback'
+import { createRequestKey } from '../utils/requestKey'
 import React, { useEffect, useState } from 'react'
 import { api } from '../api'
 import { DialogShell } from './DialogShell'
-import { WorkflowProposalPreview } from './WorkflowAiBuilderDialog'
-
-function newRequestKey() {
-  return (
-    globalThis.crypto?.randomUUID?.() ||
-    `${Date.now()}-${Math.random().toString(36).slice(2)}`
-  )
-}
+import { WorkflowGraphPreview } from './WorkflowGraphPreview'
 
 export default function WorkflowAiEditDialog({
   workflow,
@@ -55,7 +50,7 @@ export default function WorkflowAiEditDialog({
           method: 'POST',
           body: JSON.stringify({
             revision: workflow.revision,
-            request_key: newRequestKey(),
+            request_key: createRequestKey(),
             prompt: prompt.trim(),
             connection_id: null,
             node_types: [],
@@ -104,9 +99,9 @@ export default function WorkflowAiEditDialog({
     >
       <form className="modal-form workspace-action-form" onSubmit={generate}>
         {!preview ? (
-          <label>
+          <label className="form-field">
             Describe the changes
-            <textarea
+            <textarea className="form-control"
               autoFocus
               rows={5}
               maxLength={4000}
@@ -170,8 +165,8 @@ export default function WorkflowAiEditDialog({
                   <small>{canvas?.nodes?.length || 0} nodes · {canvas?.edges?.length || 0} connections</small>
                 </div>
                 {canvas?.nodes?.length ? (
-                  <WorkflowProposalPreview
-                    proposal={{ nodes: canvas.nodes, edges: canvas.edges || [] }}
+                  <WorkflowGraphPreview
+                    workflow={{ nodes: canvas.nodes, edges: canvas.edges || [] }}
                     nodeTypes={nodeTypes}
                     changes={preview.changes}
                     changeSide="before"
@@ -187,8 +182,8 @@ export default function WorkflowAiEditDialog({
                   <small>{preview.proposal.nodes.length} nodes · {preview.proposal.edges.length} connections</small>
                 </div>
                 {preview.proposal.nodes.length ? (
-                  <WorkflowProposalPreview
-                    proposal={preview.proposal}
+                  <WorkflowGraphPreview
+                    workflow={preview.proposal}
                     nodeTypes={nodeTypes}
                     changes={preview.changes}
                     changeSide="after"
@@ -235,14 +230,10 @@ export default function WorkflowAiEditDialog({
             )}
           </section>
         )}
-        {error && (
-          <div className="form-alert" role="alert">
-            {error}
-          </div>
-        )}
+        <FormFeedback error={error} />
         <div className="modal-actions">
           <button
-            className="button button-outline"
+            className="button button-outline button-compact"
             type="button"
             disabled={busy}
             onClick={onClose}
@@ -252,7 +243,7 @@ export default function WorkflowAiEditDialog({
           {preview ? (
             <>
               <button
-                className="button button-outline"
+                className="button button-outline button-compact"
                 type="button"
                 disabled={busy}
                 onClick={() => {
@@ -263,7 +254,7 @@ export default function WorkflowAiEditDialog({
                 Edit prompt
               </button>
               <button
-                className="button button-primary"
+                className="button button-primary button-compact"
                 type="button"
                 disabled={busy || !canApplyPreview}
                 onClick={confirm}
@@ -273,7 +264,7 @@ export default function WorkflowAiEditDialog({
             </>
           ) : (
             <button
-              className="button button-primary"
+              className="button button-primary button-compact"
               disabled={busy || !prompt.trim()}
             >
               {busy ? 'Generating…' : 'Preview changes'}

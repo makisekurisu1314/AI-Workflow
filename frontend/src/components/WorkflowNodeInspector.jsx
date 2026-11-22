@@ -1,15 +1,11 @@
+import { FormFeedback } from './FormFeedback'
+import { roundCoordinateUp } from '../utils/workflowGraph'
 import React, { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { Icon } from './Icon'
 import { NodeIcon } from './NodeIcon'
 import { requiredSettingIssues } from '../utils/workflowNodeValidation'
 import { getSchedulePreview } from '../utils/schedulePreview'
-
-function roundCoordinateUp(value) {
-  const coordinate = Number(value)
-  if (!Number.isFinite(coordinate)) return value
-  return Math.ceil(coordinate * 100 - 1e-10) / 100
-}
 
 function initialValues(node, definition) {
   const settings = { ...(node.setting || {}) }
@@ -88,7 +84,7 @@ function ScheduleCronEditor({ value, timezone, disabled, onChange }) {
         {scheduleCronFields.map((part, index) => (
           <div className="workflow-cron-part" key={part.label}>
             <span>{part.label}</span>
-            <input
+            <input className="form-control form-control-compact"
               type="text"
               aria-label={part.title}
               title={part.title}
@@ -496,7 +492,7 @@ export function WorkflowNodeInspector({
             {definition?.fields?.length ? (
               definition.fields.map((field) => (
                 <label
-                  className={`workflow-setting-field${requiredIssueKeys.has(field.key) ? ' is-missing' : ''}`}
+                  className={"form-field " + (`workflow-setting-field${requiredIssueKeys.has(field.key) ? ' is-missing' : ''}`)}
                   key={field.key}
                 >
                   <span>
@@ -522,7 +518,7 @@ export function WorkflowNodeInspector({
                       }
                     />
                   ) : field.choices?.length ? (
-                    <select
+                    <select className="form-control form-control-compact"
                       required={field.required}
                       disabled={readOnly}
                       value={values[field.key] ?? ''}
@@ -538,7 +534,7 @@ export function WorkflowNodeInspector({
                       ))}
                     </select>
                   ) : field.key === 'connection' && aiConnectionField ? (
-                    <select
+                    <select className="form-control form-control-compact"
                       required={field.required}
                       disabled={
                         readOnly ||
@@ -566,7 +562,7 @@ export function WorkflowNodeInspector({
                       ))}
                     </select>
                   ) : field.key === credentialField && !credentialsError ? (
-                    <select
+                    <select className="form-control form-control-compact"
                       required={field.required}
                       disabled={readOnly || matchingCredentials.length === 0}
                       value={values[field.key] ?? ''}
@@ -586,7 +582,7 @@ export function WorkflowNodeInspector({
                       ))}
                     </select>
                   ) : field.kind === 'object' || field.kind === 'array' ? (
-                    <textarea
+                    <textarea className="form-control form-control-compact"
                       required={field.required}
                       disabled={readOnly}
                       rows={5}
@@ -597,7 +593,7 @@ export function WorkflowNodeInspector({
                       spellCheck={false}
                     />
                   ) : (
-                    <input
+                    <input className="form-control form-control-compact"
                       type={field.kind === 'integer' ? 'number' : 'text'}
                       disabled={readOnly}
                       required={field.required && !outputBindingFor(field.key)}
@@ -631,7 +627,7 @@ export function WorkflowNodeInspector({
                     upstreamStringOutputs.length > 0 && (
                       <>
                         <small>Or use text from an upstream step:</small>
-                        <select
+                        <select className="form-control form-control-compact"
                           aria-label={`${field.label} data source`}
                           disabled={readOnly}
                           value={outputBindingFor(field.key)}
@@ -699,9 +695,9 @@ export function WorkflowNodeInspector({
         )}
         {activeTab === 'settings' && (
           <div className="workflow-inspector-fields">
-            <label className="workflow-setting-field">
+            <label className="workflow-setting-field form-field">
               <span>Node name</span>
-              <input
+              <input className="form-control form-control-compact"
                 required
                 disabled={readOnly}
                 maxLength={100}
@@ -710,9 +706,9 @@ export function WorkflowNodeInspector({
               />
             </label>
             <div className="workflow-position-fields">
-              <label className="workflow-setting-field">
+              <label className="workflow-setting-field form-field">
                 <span>Canvas X (px)</span>
-                <input
+                <input className="form-control form-control-compact"
                   type="number"
                   disabled={readOnly}
                   min="-1000000000"
@@ -733,9 +729,9 @@ export function WorkflowNodeInspector({
                   }
                 />
               </label>
-              <label className="workflow-setting-field">
+              <label className="workflow-setting-field form-field">
                 <span>Canvas Y (px)</span>
-                <input
+                <input className="form-control form-control-compact"
                   type="number"
                   disabled={readOnly}
                   min="-1000000000"
@@ -768,11 +764,7 @@ export function WorkflowNodeInspector({
             )}
           </div>
         )}
-        {error && (
-          <div className="form-alert" role="alert">
-            {error}
-          </div>
-        )}
+        <FormFeedback error={error} />
         <div className="workflow-inspector-actions">
           {readOnly ? (
             <span>View-only access. You cannot edit this node.</span>

@@ -1,3 +1,5 @@
+import { FilterCheckbox } from '../components/FilterCheckbox'
+import { FormFeedback } from '../components/FormFeedback'
 import React, { useEffect, useState } from 'react'
 import { api } from '../api'
 import { Icon } from '../components/Icon'
@@ -24,6 +26,7 @@ export function NotificationsPage({
   const [detailError, setDetailError] = useState('')
   const [deleting, setDeleting] = useState(false)
   const [selectedIds, setSelectedIds] = useState(() => new Set())
+  const [emptyPageSelected, setEmptyPageSelected] = useState(false)
   const notificationTypes = [...new Set(notifications.map((item) => item.kind))]
     .filter(Boolean)
     .sort((left, right) => humanizeKind(left).localeCompare(humanizeKind(right)))
@@ -43,6 +46,7 @@ export function NotificationsPage({
   useEffect(() => {
     setPage(1)
     setSelectedIds(new Set())
+    setEmptyPageSelected(false)
   }, [typeFilter, readFilter, timeFilter])
   useEffect(() => {
     setPage((current) => Math.min(current, pageCount))
@@ -115,7 +119,9 @@ export function NotificationsPage({
   }
 
   const allVisibleSelected =
-    visibleItems.length > 0 && visibleItems.every((item) => selectedIds.has(item.id))
+    visibleItems.length > 0
+      ? visibleItems.every((item) => selectedIds.has(item.id))
+      : emptyPageSelected
   function toggleNotification(id) {
     setSelectedIds((current) => {
       const next = new Set(current)
@@ -124,11 +130,13 @@ export function NotificationsPage({
       return next
     })
   }
-  function toggleVisible() {
+  function toggleVisible(event) {
+    const checked = event.target.checked
+    setEmptyPageSelected(checked)
     setSelectedIds((current) => {
       const next = new Set(current)
-      if (allVisibleSelected) visibleItems.forEach((item) => next.delete(item.id))
-      else visibleItems.forEach((item) => next.add(item.id))
+      if (checked) visibleItems.forEach((item) => next.add(item.id))
+      else visibleItems.forEach((item) => next.delete(item.id))
       return next
     })
   }
@@ -143,6 +151,7 @@ export function NotificationsPage({
         ),
       )
       setSelectedIds(new Set())
+      setEmptyPageSelected(false)
       await reload()
     } catch (cause) {
       setDetailError(cause.message || 'Could not delete selected notifications.')
@@ -162,27 +171,26 @@ export function NotificationsPage({
       )}
       <div className="notifications-toolbar">
         <div className="notification-filters">
-          <label>Type
-            <select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}>
+          <label className="form-field">Type
+            <select className="form-control form-control-compact" value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}>
               <option value="all">All types</option>
               {notificationTypes.map((type) => <option key={type} value={type}>{humanizeKind(type)}</option>)}
             </select>
           </label>
-          <label>Status
-            <select value={readFilter} onChange={(event) => setReadFilter(event.target.value)}>
+          <label className="form-field">Status
+            <select className="form-control form-control-compact" value={readFilter} onChange={(event) => setReadFilter(event.target.value)}>
               <option value="all">All</option><option value="unread">Unread</option><option value="read">Read</option>
             </select>
           </label>
-          <label>Time
-            <select value={timeFilter} onChange={(event) => setTimeFilter(event.target.value)}>
+          <label className="form-field">Time
+            <select className="form-control form-control-compact" value={timeFilter} onChange={(event) => setTimeFilter(event.target.value)}>
               <option value="all">Any time</option><option value="day">Last 24 hours</option><option value="week">Last 7 days</option><option value="month">Last 30 days</option>
             </select>
           </label>
         </div>
         <div className="notification-bulk-actions">
           <label>
-            <input
-              type="checkbox"
+            <FilterCheckbox
               checked={allVisibleSelected}
               onChange={toggleVisible}
               aria-label="Select all notifications on this page"
@@ -191,7 +199,7 @@ export function NotificationsPage({
           </label>
           {selectedIds.size > 0 && (
             <button
-              className="button button-danger"
+              className="button button-danger button-compact"
               type="button"
               disabled={deleting}
               onClick={deleteSelectedMany}
@@ -219,9 +227,8 @@ export function NotificationsPage({
               }
             }}
           >
-            <input
+            <FilterCheckbox
               className="notification-select"
-              type="checkbox"
               checked={selectedIds.has(item.id)}
               onChange={() => toggleNotification(item.id)}
               onClick={(event) => event.stopPropagation()}
@@ -279,11 +286,7 @@ export function NotificationsPage({
           onClose={() => setSelectedNotification(null)}
         >
           <div className="notification-detail">
-            {detailError && (
-              <div className="form-alert" role="alert">
-                {detailError}
-              </div>
-            )}
+          <FormFeedback error={detailError} />
             <dl>
               <div>
                 <dt>Type</dt>
@@ -338,7 +341,7 @@ export function NotificationsPage({
             </dl>
             <div className="modal-actions">
               <button
-                className="button button-danger"
+                className="button button-danger button-compact"
                 type="button"
                 disabled={deleting}
                 onClick={deleteSelected}

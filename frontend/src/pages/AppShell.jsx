@@ -1,3 +1,10 @@
+import { useDismissableLayer } from '../hooks/useDismissableLayer'
+import { readSiteAppearance } from '../utils/appearance'
+import { SignOutDialog } from '../components/SignOutDialog'
+import { WorkflowTestResult } from '../components/WorkflowTestResult'
+import { createRequestKey } from '../utils/requestKey'
+import { ConfirmationDialog } from '../components/ConfirmationDialog'
+import { readLogoStyle, writeLogoStyle } from '../utils/logoStyle'
 import React, {
   useEffect,
   useLayoutEffect,
@@ -44,28 +51,6 @@ import HelpCenterPage from './HelpCenterPage'
 import SettingsPage from './SettingsPage'
 import { useWorkspaceStats } from '../hooks/useWorkspaceStats'
 import { formatDate, humanizeKind } from '../utils/format'
-import {
-  orderNodesByFlow,
-  workflowNodeOrder,
-} from '../utils/workflowNodeOrder'
-
-const defaultSiteAppearance = {
-  accentColor: '#6956d8',
-  darkMode: false,
-}
-
-function readSiteAppearance() {
-  try {
-    return {
-      ...defaultSiteAppearance,
-      ...JSON.parse(
-        localStorage.getItem('ai-workflow-site-appearance') || '{}',
-      ),
-    }
-  } catch {
-    return defaultSiteAppearance
-  }
-}
 
 const workspaceTabs = [
   'dashboard',
@@ -254,6 +239,7 @@ export default function AppShell({ session }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => localStorage.getItem('ai-workflow-sidebar-collapsed') === 'true',
   )
+  const [confirmSignOut, setConfirmSignOut] = useState(false)
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
   const [profileAvatar, setProfileAvatar] = useState(
     () => localStorage.getItem('ai-workflow-profile-avatar') || '',
@@ -277,25 +263,10 @@ export default function AppShell({ session }) {
   const workspace =
     workspaces.find((item) => item.id === workspaceId) || workspaces[0]
   const workspacePrefs = workspace
-    ? JSON.parse(
-        localStorage.getItem(`ai-workflow-workspace-style:${workspace.id}`) ||
-          'null',
-      ) || {}
+    ? readLogoStyle('workspace', workspace.id)
     : {}
   const activeWorkflowForHeader = canvas?.workflow || selectedWorkflow
-  let workflowLogoPrefs = {}
-  if (activeWorkflowForHeader?.id) {
-    try {
-      workflowLogoPrefs =
-        JSON.parse(
-          localStorage.getItem(
-            `ai-workflow-workflow-style:${activeWorkflowForHeader.id}`,
-          ) || '{}',
-        ) || {}
-    } catch {
-      workflowLogoPrefs = {}
-    }
-  }
+  const workflowLogoPrefs = readLogoStyle('workflow', activeWorkflowForHeader?.id)
   const workspacesForStats = useMemo(
     () =>
       page === 'workspaces'
@@ -310,10 +281,7 @@ export default function AppShell({ session }) {
     [page, workspaces, search],
   )
   function saveWorkflowLogo(workflow, style) {
-    localStorage.setItem(
-      `ai-workflow-workflow-style:${workflow.id}`,
-      JSON.stringify(style),
-    )
+    writeLogoStyle('workflow', workflow.id, style)
     setWorkflowLogoRevision((revision) => revision + 1)
   }
   const workspaceStats = useWorkspaceStats(workspacesForStats)
@@ -629,41 +597,14 @@ export default function AppShell({ session }) {
     }
   }, [page])
 
-  useEffect(() => {
-    if (!openMemberMenuId) return undefined
-    function closeMenu(event) {
-      if (
-        event.key === 'Escape' ||
-        !event.target.closest?.('.member-actions-menu')
-      ) {
-        setOpenMemberMenuId('')
-      }
-    }
-    document.addEventListener('pointerdown', closeMenu)
-    document.addEventListener('keydown', closeMenu)
-    return () => {
-      document.removeEventListener('pointerdown', closeMenu)
-      document.removeEventListener('keydown', closeMenu)
-    }
-  }, [openMemberMenuId])
-
-  useEffect(() => {
-    if (!profileMenuOpen) return undefined
-    function closeProfileMenu(event) {
-      if (
-        event.key === 'Escape' ||
-        !event.target.closest?.('.sidebar-profile-area')
-      ) {
-        setProfileMenuOpen(false)
-      }
-    }
-    document.addEventListener('pointerdown', closeProfileMenu)
-    document.addEventListener('keydown', closeProfileMenu)
-    return () => {
-      document.removeEventListener('pointerdown', closeProfileMenu)
-      document.removeEventListener('keydown', closeProfileMenu)
-    }
-  }, [profileMenuOpen])
+  useDismissableLayer({
+    open: Boolean(openMemberMenuId), selector: '.member-actions-menu',
+    onDismiss: () => setOpenMemberMenuId(''),
+  })
+  useDismissableLayer({
+    open: profileMenuOpen, selector: '.sidebar-profile-area',
+    onDismiss: () => setProfileMenuOpen(false),
+  })
 
   async function respondToInvitation(invitation, action) {
     if (!invitation?.id || respondingInvitationId) return
@@ -986,14 +927,11 @@ export default function AppShell({ session }) {
       )
       setWorkspaceId(created.id)
       localStorage.setItem('ai-workflow-workspace', created.id)
-      localStorage.setItem(
-        `ai-workflow-workspace-style:${created.id}`,
-        JSON.stringify({
+      writeLogoStyle('workspace', created.id, {
           icon: workspaceIcon,
           borderColor: workspaceBorderColor,
           backgroundColor: workspaceBackgroundColor,
-        }),
-      )
+        })
       setWorkspaceForm({ name: '', description: '' })
       navigate('workspace', 'dashboard', created.id)
     } catch (err) {
@@ -1016,10 +954,7 @@ export default function AppShell({ session }) {
       },
     )
     setWorkflows((items) => [created, ...items])
-    localStorage.setItem(
-      `ai-workflow-workflow-style:${created.id}`,
-      JSON.stringify(logoColors),
-    )
+    writeLogoStyle('workflow', created.id, logoColors)
     recordWorkspaceActivity(
       'workflow.created',
       `Created workflow "${created.name || name}"`,
@@ -1202,7 +1137,7 @@ export default function AppShell({ session }) {
           method: 'POST',
           body: JSON.stringify({
             revision: currentCanvas.workflow.revision,
-            request_key: crypto.randomUUID(),
+            request_key: createRequestKey(),
             input: {},
           }),
         },
@@ -1516,17 +1451,11 @@ export default function AppShell({ session }) {
       setWorkspaces((items) =>
         items.map((item) => (item.id === updated.id ? updated : item)),
       )
-      localStorage.setItem(
-        `ai-workflow-workspace-style:${updated.id}`,
-        JSON.stringify({
-          ...(JSON.parse(
-            localStorage.getItem(`ai-workflow-workspace-style:${updated.id}`) ||
-              'null',
-          ) || {}),
+      writeLogoStyle('workspace', updated.id, {
+          ...(readLogoStyle('workspace', updated.id)),
           borderColor: workspaceSettingsBorderColor,
           backgroundColor: workspaceSettingsBackgroundColor,
-        }),
-      )
+        })
       recordWorkspaceActivity(
         'workspace.updated',
         `Updated workspace "${updated.name}"`,
@@ -1559,18 +1488,12 @@ export default function AppShell({ session }) {
         ),
       )
       const preferences =
-        JSON.parse(
-          localStorage.getItem(`ai-workflow-workspace-style:${updated.id}`) ||
-            'null',
-        ) || {}
-      localStorage.setItem(
-        `ai-workflow-workspace-style:${updated.id}`,
-        JSON.stringify({
+        readLogoStyle('workspace', updated.id)
+      writeLogoStyle('workspace', updated.id, {
           ...preferences,
           borderColor: changes.borderColor,
           backgroundColor: changes.backgroundColor,
-        }),
-      )
+        })
       recordWorkspaceActivity(
         'workspace.updated',
         `Updated workspace "${updated.name}"`,
@@ -2010,11 +1933,7 @@ export default function AppShell({ session }) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (window.confirm('Are you sure you want to sign out?')) {
-                      signOut()
-                    }
-                  }}
+                  onClick={() => { setProfileMenuOpen(false); setConfirmSignOut(true) }}
                 >
                   <Icon name="logout" size={16} /> Sign out
                 </button>
@@ -2060,7 +1979,7 @@ export default function AppShell({ session }) {
                 </p>
                 <label className="home-search">
                   <Icon name="search" />
-                  <input
+                  <input className="search-control"
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
                     placeholder={
@@ -2244,9 +2163,9 @@ export default function AppShell({ session }) {
                 className="reference-card create-form"
                 onSubmit={createWorkspace}
               >
-                <label>
+                <label className="form-field">
                   Workspace Name <b>*</b>
-                  <input
+                  <input className="form-control"
                     required
                     maxLength={100}
                     value={workspaceForm.name}
@@ -2262,9 +2181,9 @@ export default function AppShell({ session }) {
                 <small>
                   Choose a name that represents your team or department.
                 </small>
-                <label>
+                <label className="form-field">
                   Description
-                  <textarea
+                  <textarea className="form-control"
                     maxLength={500}
                     rows={4}
                     value={workspaceForm.description}
@@ -2377,11 +2296,7 @@ export default function AppShell({ session }) {
                           description: workspace.description || '',
                         })
                         const preferences =
-                          JSON.parse(
-                            localStorage.getItem(
-                              `ai-workflow-workspace-style:${workspace.id}`,
-                            ) || 'null',
-                          ) || {}
+                          readLogoStyle('workspace', workspace.id)
                         setWorkspaceSettingsBorderColor(
                           preferences.borderColor ||
                             preferences.color ||
@@ -2570,9 +2485,9 @@ export default function AppShell({ session }) {
                         onSubmit={updateWorkspace}
                       >
                         <h3>Workspace details</h3>
-                        <label>
+                        <label className="form-field">
                           Workspace Name
-                          <input
+                          <input className="form-control"
                             required
                             maxLength={100}
                             value={workspaceForm.name}
@@ -2584,9 +2499,9 @@ export default function AppShell({ session }) {
                             }
                           />
                         </label>
-                        <label>
+                        <label className="form-field">
                           Description
-                          <textarea
+                          <textarea className="form-control"
                             rows={4}
                             value={workspaceForm.description}
                             onChange={(e) =>
@@ -2685,7 +2600,7 @@ export default function AppShell({ session }) {
                 {canEditWorkflow && !routeWorkflowVersion && (
                   <div className="editor-actions">
                     <button
-                      className="button button-outline"
+                      className="button button-outline button-compact"
                       type="button"
                       onClick={async () => {
                         const saved =
@@ -2697,7 +2612,7 @@ export default function AppShell({ session }) {
                       <Icon name="spark" size={14} /> AI Edit
                     </button>
                     <button
-                      className="button button-outline"
+                      className="button button-outline button-compact"
                       onClick={runWorkflowTest}
                       disabled={testingWorkflow || !canExecuteWorkflow}
                       title={
@@ -2709,14 +2624,14 @@ export default function AppShell({ session }) {
                       {testingWorkflow ? 'Running test' : 'Test Workflow'}
                     </button>
                     <button
-                      className="button button-outline"
+                      className="button button-outline button-compact"
                       onClick={() => workflowBuilderRef.current?.saveChanges()}
                       disabled={!workflowDirty || !canvas}
                     >
                       Save
                     </button>
                     <button
-                      className="button button-primary"
+                      className="button button-primary button-compact"
                       onClick={publishCurrentWorkflow}
                       disabled={publishing || !canPublishWorkflow}
                       title={
@@ -2765,7 +2680,7 @@ export default function AppShell({ session }) {
                 {canEditWorkflow && routeWorkflowVersion && !taskViewer && (
                   <div className="editor-actions">
                     <button
-                      className="button button-primary"
+                      className="button button-primary button-compact"
                       type="button"
                       onClick={() => setConfirmRestoreVersion(true)}
                       disabled={
@@ -2792,45 +2707,7 @@ export default function AppShell({ session }) {
                   testRun={testRun}
                 />
               )}
-              {testRun && (
-                <section className="workflow-test-result" aria-live="polite">
-                  <div className="workflow-test-result-heading">
-                    <strong>Draft test: {testRun.status}</strong>
-                    <small>Execution {testRun.id}</small>
-                  </div>
-                  {testRun.error_code && (
-                    <p className="workflow-test-error">{testRun.error_code}</p>
-                  )}
-                  {!!testRun.nodes?.length && (
-                    <div className="workflow-test-node-list">
-                      {orderNodesByFlow(
-                        testRun.nodes,
-                        workflowNodeOrder(
-                          canvas?.nodes || [],
-                          canvas?.edges || [],
-                        ),
-                      ).map((nodeRun) => {
-                        const node = canvas?.nodes?.find(
-                          (item) => item.id === nodeRun.node_id,
-                        )
-                        return (
-                          <div key={nodeRun.node_id}>
-                            <span>{node?.name || nodeRun.node_id}</span>
-                            <strong
-                              className={`test-node-status status-${nodeRun.status}`}
-                            >
-                              {nodeRun.status}
-                            </strong>
-                            {nodeRun.error_code && (
-                              <small>{nodeRun.error_code}</small>
-                            )}
-                          </div>
-                        )
-                      })}
-                    </div>
-                  )}
-                </section>
-              )}
+              <WorkflowTestResult execution={testRun} canvas={canvas} />
               <WorkflowBuilder
                 ref={workflowBuilderRef}
                 workflowId={routeWorkflowId || selectedWorkflow?.id}
@@ -2893,6 +2770,7 @@ export default function AppShell({ session }) {
           {page === 'help' && <HelpCenterPage />}
         </div>
       </main>
+      {confirmSignOut && <SignOutDialog onClose={() => setConfirmSignOut(false)} onConfirm={signOut} />}
       {workflowModal && (
         <CreateModal
           kind="workflow"
@@ -2933,29 +2811,8 @@ export default function AppShell({ session }) {
         />
       )}
       {createFolderOpen && (
-        <div
-          className="modal-backdrop workflow-dialog-backdrop"
-          onMouseDown={(event) =>
-            event.target === event.currentTarget && setCreateFolderOpen(false)
-          }
-        >
-          <section
-            className="modal workspace-action-dialog workflow-action-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="create-workflow-folder-title"
-          >
-            <div className="modal-head">
-              <h2 id="create-workflow-folder-title">Create workflow folder</h2>
-              <button
-                className="icon-button close-button"
-                type="button"
-                onClick={() => setCreateFolderOpen(false)}
-                aria-label="Close"
-              >
-                <Icon name="close" size={16} />
-              </button>
-            </div>
+        <DialogShell title="Create workflow folder" onClose={() => setCreateFolderOpen(false)}
+          backdropClassName="workflow-dialog-backdrop" dialogClassName="workspace-action-dialog workflow-action-dialog">
             <form
               className="modal-form workspace-action-form"
               onSubmit={(event) => {
@@ -2970,9 +2827,9 @@ export default function AppShell({ session }) {
                 }
               }}
             >
-              <label>
+              <label className="form-field">
                 Folder name
-                <input
+                <input className="form-control"
                   autoFocus
                   required
                   maxLength={80}
@@ -2982,17 +2839,16 @@ export default function AppShell({ session }) {
               </label>
               <div className="modal-actions">
                 <button
-                  className="button button-subtle"
+                  className="button button-subtle button-compact"
                   type="button"
                   onClick={() => setCreateFolderOpen(false)}
                 >
                   Cancel
                 </button>
-                <button className="button button-primary">Create folder</button>
+                <button className="button button-primary button-compact">Create folder</button>
               </div>
             </form>
-          </section>
-        </div>
+        </DialogShell>
       )}
       {editingWorkspace && (
         <WorkspaceRenameDialog
@@ -3035,44 +2891,34 @@ export default function AppShell({ session }) {
         />
       )}
       {showUnsavedPrompt && (
-        <div className="modal-backdrop workspace-action-backdrop">
-          <section
-            className="modal workspace-action-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="unsaved-workflow-title"
-          >
-            <div className="modal-head">
-              <h2 id="unsaved-workflow-title">Unsaved workflow changes</h2>
-            </div>
+        <DialogShell title="Unsaved workflow changes" onClose={cancelPendingNavigation}>
             <div className="modal-form workspace-action-form">
               <p>Save your changes before leaving this workflow?</p>
               <div className="modal-actions">
                 <button
                   type="button"
-                  className="button button-subtle"
+                  className="button button-subtle button-compact"
                   onClick={cancelPendingNavigation}
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
-                  className="button button-danger"
+                  className="button button-danger button-compact"
                   onClick={leaveWithoutSaving}
                 >
                   Leave without saving
                 </button>
                 <button
                   type="button"
-                  className="button button-primary"
+                  className="button button-primary button-compact"
                   onClick={saveAndContinueNavigation}
                 >
                   Save and leave
                 </button>
               </div>
             </div>
-          </section>
-        </div>
+        </DialogShell>
       )}
       {workflowAnalyticsOpen && (
         <DialogShell
@@ -3086,56 +2932,11 @@ export default function AppShell({ session }) {
         </DialogShell>
       )}
       {confirmRestoreVersion && (
-        <div
-          className="modal-backdrop workspace-action-backdrop"
-          onMouseDown={(event) =>
-            event.target === event.currentTarget &&
-            !restoringVersion &&
-            setConfirmRestoreVersion(false)
-          }
-        >
-          <section
-            className="modal workspace-action-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="restore-version-title"
-          >
-            <div className="modal-head">
-              <h2 id="restore-version-title">
-                Restore version {routeWorkflowVersion}?
-              </h2>
-            </div>
-            <div className="modal-form workspace-action-form">
-              <p>
-                This copies version {routeWorkflowVersion} into the current
-                workflow draft. Your existing draft will be replaced.
-              </p>
-              {error && (
-                <div className="form-alert" role="alert">
-                  {error}
-                </div>
-              )}
-              <div className="modal-actions">
-                <button
-                  type="button"
-                  className="button button-subtle"
-                  onClick={() => setConfirmRestoreVersion(false)}
-                  disabled={restoringVersion}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="button button-primary"
-                  onClick={restoreWorkflowVersion}
-                  disabled={restoringVersion}
-                >
-                  {restoringVersion ? 'Restoring' : 'Restore version'}
-                </button>
-              </div>
-            </div>
-          </section>
-        </div>
+        <ConfirmationDialog title={`Restore version ${routeWorkflowVersion}?`} busy={restoringVersion} error={error}
+          confirmLabel="Restore version" busyLabel="Restoring..." confirmClassName="button button-primary"
+          onClose={() => setConfirmRestoreVersion(false)} onConfirm={restoreWorkflowVersion}>
+          <p>This copies version {routeWorkflowVersion} into the current workflow draft. Your existing draft will be replaced.</p>
+        </ConfirmationDialog>
       )}
     </div>
   )

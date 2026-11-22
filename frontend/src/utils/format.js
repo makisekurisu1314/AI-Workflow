@@ -1,7 +1,7 @@
-export function formatDate(value) {
-  if (!value) return '—'
+export function formatDate(value, fallback = '—') {
+  if (!value) return fallback
   const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return '—'
+  if (Number.isNaN(date.getTime())) return fallback
   return new Intl.DateTimeFormat(undefined, {
     month: 'short',
     day: 'numeric',
@@ -24,4 +24,26 @@ export function humanizeKind(value = '') {
     .replace(/([a-z])([A-Z])/g, '$1 $2')
     .replaceAll('_', ' ')
     .replace(/^./, (char) => char.toUpperCase())
+}
+
+export function titleCase(value = '') {
+  return value.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
+}
+
+export function formatDateTime(value, fallback = '—') {
+  if (!value) return fallback
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? fallback : date.toLocaleString()
+}
+
+export function toLocalDateTime(value) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+}
+
+export function formatDuration(value) {
+  if (value == null) return '—'
+  return value >= 1000 ? `${(value / 1000).toFixed(2)} s` : `${Math.round(value)} ms`
 }

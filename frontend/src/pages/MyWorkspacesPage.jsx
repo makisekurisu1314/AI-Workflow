@@ -58,7 +58,7 @@ export default function MyWorkspacesPage({
       <div className="my-workspaces-actions">
         <label className="my-workspaces-search">
           <Icon name="search" />
-          <input
+          <input className="search-control"
             type="search"
             value={query}
             onChange={(event) => updateQuery(event.target.value)}
@@ -110,7 +110,7 @@ export default function MyWorkspacesPage({
                   </div>
                   <div className="workspace-invitation-actions">
                     <button
-                      className="button button-outline"
+                      className="button button-outline button-compact"
                       type="button"
                       disabled={Boolean(respondingInvitationId)}
                       onClick={() =>
@@ -120,7 +120,7 @@ export default function MyWorkspacesPage({
                       {busy ? 'Please wait…' : 'Decline'}
                     </button>
                     <button
-                      className="button button-primary"
+                      className="button button-primary button-compact"
                       type="button"
                       disabled={Boolean(respondingInvitationId)}
                       onClick={() =>

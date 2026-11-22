@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import fs from 'node:fs/promises'
-import React from 'react'
-import { transformWithOxc } from 'vite'
+import { mount, nodes, text, button, field, event } from './helpers/component-harness.mjs'
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
 
@@ -39,53 +37,6 @@ test('binary downloads refresh expired authentication and preserve API failures'
   } finally { globalThis.fetch = original }
 })
 
-// Render component event handlers with isolated hook state; no browser or live account is required.
-async function mount(file, name, props, api) {
-  let index = 0
-  const slots = []
-  const effects = []
-  const hooks = {
-    useState(initial) {
-      const id = index++
-      if (!(id in slots)) slots[id] = typeof initial === 'function' ? initial() : initial
-      return [slots[id], (next) => { slots[id] = typeof next === 'function' ? next(slots[id]) : next }]
-    },
-    useRef(initial) { const id = index++; if (!(id in slots)) slots[id] = { current: initial }; return slots[id] },
-    useEffect(fn, deps) {
-      const id = index++
-      if (!slots[id] || deps.some((value, i) => !Object.is(value, slots[id].deps[i]))) {
-        const previous = slots[id]
-        slots[id] = { deps }
-        effects.push(() => { previous?.cleanup?.(); slots[id].cleanup = fn() })
-      }
-    },
-    useMemo(fn, deps) {
-      const id = index++
-      if (!slots[id] || deps.some((value, i) => !Object.is(value, slots[id].deps[i]))) slots[id] = { deps, value: fn() }
-      return slots[id].value
-    },
-  }
-  let source = await fs.readFile(new URL(`../src/${file}`, import.meta.url), 'utf8')
-  source = source.replace(/^import .*$/gm, '').replace(/export default function/g, 'function').replace(/export function/g, 'function')
-  const compiled = await transformWithOxc(source, file, { jsx: { runtime: 'classic' } })
-  const component = new Function('React', 'useState', 'useEffect', 'useMemo', 'useRef', 'api', 'DialogShell', 'Icon', 'Pagination', 'TaskDetailsTools', `${compiled.code}; return ${name}`)(React, hooks.useState, hooks.useEffect, hooks.useMemo, hooks.useRef, api, 'dialog-shell', 'icon', 'pagination', 'task-tools')
-  const render = () => { index = 0; return component(props) }
-  async function flush() { render(); while (effects.length) effects.shift()(); await new Promise((resolve) => setImmediate(resolve)); return render() }
-  return { render, flush, dispose() { slots.forEach((slot) => slot?.cleanup?.()) } }
-}
-
-function nodes(tree, predicate) {
-  if (Array.isArray(tree)) return tree.flatMap((child) => nodes(child, predicate))
-  if (!tree || typeof tree !== 'object') return []
-  return [...(predicate(tree) ? [tree] : []), ...nodes(tree.props?.children, predicate)]
-}
-function text(tree) {
-  if (Array.isArray(tree)) return tree.map(text).join('')
-  return tree && typeof tree === 'object' ? text(tree.props?.children) : String(tree ?? '')
-}
-const button = (tree, label) => { const found = nodes(tree, (node) => node.type === 'button' && text(node).trim() === label)[0]; assert.ok(found, `Button ${label}`); return found }
-const field = (tree, label) => { const found = nodes(tree, (node) => node.type === 'label' && text(node).trim().startsWith(label))[0]; assert.ok(found, `Field ${label}`); return nodes(found, (node) => ['input', 'select', 'textarea'].includes(node.type))[0] }
-const event = { preventDefault() {} }
 const task = { id: 't', revision: 7, title: 'Send update', description: '', priority: 'medium', status: 'pending', assigned_to: 'u', reviewer_id: 'r', attachments: [], submissions: [], active_execution_count: 0 }
 
 test('task editing and reassignment send current revision and correct fields', async () => {
@@ -135,6 +86,7 @@ test('viewer estimates without executing, then executes with identical input and
     return path.endsWith('/estimate') ? { prediction: { min_ms: 10, max_ms: 20, expected_ms: 15, basis: 'baseline' }, nodes: [] } : { id: 'e', status: 'queued' }
   })
   await view.flush()
+  button(view.render(), 'Add workflow input').props.onClick()
   field(view.render(), 'Workflow input').props.onChange({ target: { value: '{"message":"hello"}' } })
   await view.flush()
   await button(view.render(), 'Estimate time').props.onClick()
@@ -214,7 +166,9 @@ test('execution history supports pagination and opens results', async () => {
   await button(view.render(), 'Load more executions').props.onClick()
   assert.ok(requests.at(-1).includes('before=run-19'))
   await button(view.render(), 'View result').props.onClick()
-  assert.equal(requests.at(-1), '/api/executions/run-0')
+  assert.ok(requests.includes('/api/executions/run-0'))
+  assert.ok(requests.includes('/api/executions/run-0/progress'))
+  assert.ok(requests.includes('/api/executions/run-0/analysis'))
   assert.ok(text(view.render()).includes('sent'))
 })
 

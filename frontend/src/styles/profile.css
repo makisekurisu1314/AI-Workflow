@@ -126,40 +126,6 @@
   max-width: 520px;
 }
 
-.profile-form label {
-  display: grid;
-  gap: 6px;
-  width: 100%;
-  color: #354156;
-  font-size: 12px;
-}
-
-.profile-form input {
-  width: 100%;
-  min-height: 42px;
-  padding: 9px 12px;
-  border: 1px solid #c9d8e4;
-  border-radius: 7px;
-  background: #fff;
-  color: #354156;
-  font: inherit;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-
-.profile-form input:focus {
-  border-color: #3293d1;
-  outline: 0;
-  box-shadow: 0 0 0 3px #3293d122;
-}
-
-.profile-form input[readonly] {
-  background: #f5f7f9;
-  color: #778294;
-  cursor: not-allowed;
-}
-
 .profile-form .button {
   justify-self: end;
   min-width: 132px;

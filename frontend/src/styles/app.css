@@ -495,17 +495,6 @@
   font-size: 12px;
 }
 
-.text-button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  border: 0;
-  background: none;
-  color: #6553cf;
-  font-size: 12px;
-  font-weight: 700;
-}
-
 .table-head,
 .workflow-row {
   display: grid;
@@ -857,11 +846,6 @@
   font-size: 12px;
 }
 
-.modal-form textarea {
-  resize: vertical;
-  min-height: 75px;
-}
-
 .optional {
   float: right;
   color: #a5aab4;
@@ -873,11 +857,6 @@
   justify-content: flex-end;
   gap: 8px;
   margin-top: 3px;
-}
-
-.modal-actions .button {
-  font-size: 12px;
-  padding: 10px 12px;
 }
 
 .boot-screen {

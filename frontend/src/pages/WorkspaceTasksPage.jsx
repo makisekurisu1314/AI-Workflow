@@ -1,3 +1,9 @@
+import { FilterCheckbox } from '../components/FilterCheckbox'
+import { FormFeedback } from '../components/FormFeedback'
+import { createRequestKey } from '../utils/requestKey'
+import { parseJsonObject } from '../utils/json'
+import { formatDateTime, formatDate, titleCase as label } from '../utils/format'
+import { ConfirmationDialog } from '../components/ConfirmationDialog'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { Icon } from '../components/Icon'
@@ -7,20 +13,7 @@ import { TaskDetailsTools } from '../components/TaskDetailsTools'
 
 const pageSize = 8
 
-function displayDate(value) {
-  if (!value) return 'No due date'
-  return new Date(value).toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  })
-}
-
-function label(value = '') {
-  return value
-    .replaceAll('_', ' ')
-    .replace(/\b\w/g, (letter) => letter.toUpperCase())
-}
+const displayDate = (value) => formatDate(value, 'No due date')
 
 export default function WorkspaceTasksPage({
   workspaceId,
@@ -207,7 +200,7 @@ export default function WorkspaceTasksPage({
         if (batchRequest.current?.signature !== signature)
           batchRequest.current = {
             signature,
-            key: crypto.randomUUID().replaceAll('-', ''),
+            key: createRequestKey(),
           }
         payload.request_key = batchRequest.current.key
       } else payload.assigned_to = createForm.assigned_to
@@ -346,16 +339,14 @@ export default function WorkspaceTasksPage({
     setBusy(true)
     setError('')
     try {
-      const input = JSON.parse(runInput || '{}')
-      if (!input || typeof input !== 'object' || Array.isArray(input))
-        throw new Error('Input must be a JSON object.')
+      const input = parseJsonObject(runInput)
       const execution = await api(
         `/api/tasks/${encodeURIComponent(runTask.id)}/executions`,
         {
           method: 'POST',
           body: JSON.stringify({
             revision: runTask.revision,
-            request_key: crypto.randomUUID().replaceAll('-', ''),
+            request_key: createRequestKey(),
             entry_node_id: entryChoice || null,
             input,
           }),
@@ -524,9 +515,9 @@ export default function WorkspaceTasksPage({
             />
             Create one task per assignee (up to 25)
           </label>
-          <label>
+          <label className="form-field">
             Title
-            <input
+            <input className="form-control"
               required
               maxLength={200}
               value={createForm.title}
@@ -535,9 +526,9 @@ export default function WorkspaceTasksPage({
               }
             />
           </label>
-          <label>
+          <label className="form-field">
             Description
-            <textarea
+            <textarea className="form-control"
               rows={3}
               value={createForm.description}
               onChange={(event) =>
@@ -549,9 +540,9 @@ export default function WorkspaceTasksPage({
             />
           </label>
           <div className="workspace-task-form-grid">
-            <label>
+            <label className="form-field">
               Published workflow
-              <select
+              <select className="form-control"
                 required
                 value={createForm.workflow_id}
                 onChange={(event) =>
@@ -569,9 +560,9 @@ export default function WorkspaceTasksPage({
                 ))}
               </select>
             </label>
-            <label>
+            <label className="form-field">
               Priority
-              <select
+              <select className="form-control"
                 value={createForm.priority}
                 onChange={(event) =>
                   setCreateForm({ ...createForm, priority: event.target.value })
@@ -583,9 +574,9 @@ export default function WorkspaceTasksPage({
                 <option value="urgent">Urgent</option>
               </select>
             </label>
-            <label>
+            <label className="form-field">
               {batchCreate ? 'Assignees (select multiple members)' : 'Assignee'}
-              <select
+              <select className="form-control"
                 required
                 multiple={batchCreate}
                 value={batchCreate ? batchAssignees : createForm.assigned_to}
@@ -617,9 +608,9 @@ export default function WorkspaceTasksPage({
                 ))}
               </select>
             </label>
-            <label>
+            <label className="form-field">
               Reviewer
-              <select
+              <select className="form-control"
                 required
                 value={createForm.reviewer_id}
                 onChange={(event) =>
@@ -643,9 +634,9 @@ export default function WorkspaceTasksPage({
                   ))}
               </select>
             </label>
-            <label>
+            <label className="form-field">
               Due date
-              <input
+              <input className="form-control"
                 type="datetime-local"
                 value={createForm.due_at}
                 onChange={(event) =>
@@ -692,9 +683,9 @@ export default function WorkspaceTasksPage({
 
       <div className="workspace-tasks-toolbar">
         <div className="task-list-filters">
-          <label>
+          <label className="form-field">
             View
-            <select
+            <select className="form-control form-control-compact"
               value={listScope}
               onChange={(event) => setListScope(event.target.value)}
             >
@@ -703,9 +694,9 @@ export default function WorkspaceTasksPage({
               <option value="reviewer">My reviews</option>
             </select>
           </label>
-          <label>
+          <label className="form-field">
             Search
-            <input
+            <input className="form-control form-control-compact"
               type="search"
               maxLength={100}
               value={search}
@@ -713,9 +704,9 @@ export default function WorkspaceTasksPage({
               placeholder="Search tasks"
             />
           </label>
-          <label>
+          <label className="form-field">
             Priority
-            <select
+            <select className="form-control form-control-compact"
               value={priorityFilter}
               onChange={(event) => setPriorityFilter(event.target.value)}
             >
@@ -726,8 +717,7 @@ export default function WorkspaceTasksPage({
             </select>
           </label>
           <label className="task-checkbox-label">
-            <input
-              type="checkbox"
+            <FilterCheckbox
               checked={overdueOnly}
               onChange={(event) => setOverdueOnly(event.target.checked)}
             />
@@ -877,7 +867,7 @@ export default function WorkspaceTasksPage({
                 </div>
                 <div className="task-window-primary-actions">
                   <button
-                    className="button button-outline"
+                    className="button button-outline button-compact"
                     type="button"
                     disabled={busy}
                     onClick={refreshSelectedTask}
@@ -886,7 +876,7 @@ export default function WorkspaceTasksPage({
                   </button>
                   {canWork && selectedTask.assigned_to === userId && (
                     <button
-                      className="button button-primary"
+                      className="button button-primary button-compact"
                       type="button"
                       disabled={busy}
                       onClick={() => prepareRun(selectedTask)}
@@ -951,16 +941,8 @@ export default function WorkspaceTasksPage({
                 aria-labelledby={`task-tab-${detailTab}`}
                 tabIndex={0}
               >
-                {error && (
-                  <div className="form-alert" role="alert">
-                    {error}
-                  </div>
-                )}
-                {notice && (
-                  <div className="form-notice" role="status">
-                    {notice}
-                  </div>
-                )}
+              <FormFeedback error={error} />
+      <FormFeedback notice={notice} />
                 <section
                   className="task-overview-panel"
                   hidden={detailTab !== 'overview'}
@@ -1050,7 +1032,7 @@ export default function WorkspaceTasksPage({
                         </span>
                       </div>
                       <small>
-                        {new Date(submission.submitted_at).toLocaleString()}
+                        {formatDateTime(submission.submitted_at)}
                       </small>
                       <p>{submission.result}</p>
                       {submission.feedback && (
@@ -1069,9 +1051,9 @@ export default function WorkspaceTasksPage({
                       onSubmit={startExecution}
                     >
                       {entryChoices.length > 1 && (
-                        <label>
+                        <label className="form-field">
                           Workflow entry
-                          <select
+                          <select className="form-control"
                             required
                             value={entryChoice}
                             onChange={(event) =>
@@ -1087,9 +1069,9 @@ export default function WorkspaceTasksPage({
                           </select>
                         </label>
                       )}
-                      <label>
+                      <label className="form-field">
                         Workflow input (JSON)
-                        <textarea
+                        <textarea className="form-control"
                           rows={3}
                           value={runInput}
                           onChange={(event) => setRunInput(event.target.value)}
@@ -1112,9 +1094,9 @@ export default function WorkspaceTasksPage({
                         className="workspace-task-action-form"
                         onSubmit={submitResult}
                       >
-                        <label>
+                        <label className="form-field">
                           Result
-                          <textarea
+                          <textarea className="form-control"
                             required
                             rows={3}
                             value={result}
@@ -1139,9 +1121,9 @@ export default function WorkspaceTasksPage({
                     selectedTask.reviewer_id === userId &&
                     selectedTask.status === 'pending_review' && (
                       <div className="workspace-task-action-form">
-                        <label>
+                        <label className="form-field">
                           Review feedback
-                          <textarea
+                          <textarea className="form-control"
                             rows={3}
                             value={feedback}
                             onChange={(event) =>
@@ -1179,7 +1161,7 @@ export default function WorkspaceTasksPage({
                     : ''}
                 </small>
                 <button
-                  className="button button-subtle"
+                  className="button button-subtle button-compact"
                   type="button"
                   disabled={busy}
                   onClick={closeTask}
@@ -1192,43 +1174,11 @@ export default function WorkspaceTasksPage({
         </DialogShell>
       )}
       {taskToCancel && (
-        <DialogShell
-          title="Cancel task?"
-          onClose={() => {
-            if (!busy) setTaskToCancel(null)
-          }}
-        >
-          <div className="modal-form workspace-action-form">
-            <p>
-              Cancel <strong>{taskToCancel.title}</strong>? This task will be
-              marked as cancelled.
-            </p>
-            {cancelError && (
-              <div className="form-alert" role="alert">
-                {cancelError}
-              </div>
-            )}
-            <div className="modal-actions">
-              <button
-                className="button button-subtle"
-                type="button"
-                autoFocus
-                disabled={busy}
-                onClick={() => setTaskToCancel(null)}
-              >
-                Keep task
-              </button>
-              <button
-                className="button button-danger"
-                type="button"
-                disabled={busy}
-                onClick={() => cancelTask(taskToCancel)}
-              >
-                {busy ? 'Cancelling...' : 'Cancel task'}
-              </button>
-            </div>
-          </div>
-        </DialogShell>
+        <ConfirmationDialog title="Cancel task?" busy={busy} error={cancelError}
+          confirmLabel="Cancel task" busyLabel="Cancelling..." cancelLabel="Keep task"
+          onClose={() => setTaskToCancel(null)} onConfirm={() => cancelTask(taskToCancel)}>
+          <p>Cancel <strong>{taskToCancel.title}</strong>? This task will be marked as cancelled.</p>
+        </ConfirmationDialog>
       )}
       {filteredTasks.length > pageSize && (
         <Pagination

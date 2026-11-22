@@ -32,8 +32,6 @@
 }
 
 .role-list-heading .button {
-  min-height: 32px;
-  padding: 6px 9px;
   white-space: nowrap;
 }
 
@@ -147,27 +145,6 @@
   margin: 5px 0 0;
   color: #8792a0;
   font-size: 11px;
-}
-
-.role-name-field {
-  display: grid;
-  gap: 7px;
-  color: #465366;
-  font-size: 12px;
-}
-
-.role-name-field input {
-  width: 100%;
-  min-height: 40px;
-  padding: 9px 11px;
-  border: 1px solid #c9d9e5;
-  border-radius: 7px;
-  outline: none;
-}
-
-.role-name-field input:focus {
-  border-color: #3293d1;
-  box-shadow: 0 0 0 3px #3293d11a;
 }
 
 .role-permission-groups {

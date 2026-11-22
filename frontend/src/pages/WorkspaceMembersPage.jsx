@@ -39,14 +39,14 @@ export default function WorkspaceMembersPage({
           <h2>Members</h2>
           {canInvite && (
             <form className="invite-form" onSubmit={onInvite}>
-              <input
+              <input className="form-control form-control-compact"
                 type="email"
                 required
                 value={inviteEmail}
                 onChange={(event) => onInviteEmailChange(event.target.value)}
                 placeholder="Enter email address"
               />
-              <button className="button button-primary">Invite</button>
+              <button className="button button-primary button-compact">Invite</button>
             </form>
           )}
         </div>
@@ -95,7 +95,7 @@ export default function WorkspaceMembersPage({
                   {openMemberMenuId === member.user_id && (
                     <div className="member-actions-popover" role="menu">
                       {canEditRole && (
-                        <button
+                        <button className="menu-item"
                           type="button"
                           role="menuitem"
                           onClick={() => {
@@ -108,7 +108,7 @@ export default function WorkspaceMembersPage({
                       )}
                       {canRemoveMember && (
                         <button
-                          className="danger-action"
+                          className="danger-action menu-item menu-item-danger"
                           type="button"
                           role="menuitem"
                           onClick={() => {

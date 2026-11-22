@@ -1,3 +1,5 @@
+import { AnalyticsScopeFields } from '../components/AnalyticsScopeFields'
+import { FormFeedback } from '../components/FormFeedback'
 import React, { useEffect, useState } from 'react'
 import { api } from '../api'
 import { Icon } from '../components/Icon'
@@ -302,31 +304,11 @@ export function WorkspaceDashboardPage({
         >
           <div className="workspace-analytics-content">
             <div className="workspace-analytics-filters">
-              <label>
-                Period
-                <select
-                  value={analyticsPeriod}
-                  onChange={(event) => setAnalyticsPeriod(event.target.value)}
-                >
-                  <option value="day">Last day</option>
-                  <option value="week">Last 7 days</option>
-                  <option value="month">Last 30 days</option>
-                  <option value="year">Last 365 days</option>
-                </select>
-              </label>
-              <label>
-                Mode
-                <select
-                  value={analyticsMode}
-                  onChange={(event) => setAnalyticsMode(event.target.value)}
-                >
-                  <option value="published">Published runs</option>
-                  <option value="draft">Draft test runs</option>
-                </select>
-              </label>
-              <label>
+              <AnalyticsScopeFields period={analyticsPeriod} mode={analyticsMode}
+                onPeriodChange={setAnalyticsPeriod} onModeChange={setAnalyticsMode} />
+              <label className="form-field">
                 Workflow
-                <select
+                <select className="form-control form-control-compact"
                   value={analyticsWorkflow}
                   onChange={(event) => {
                     setAnalyticsWorkflow(event.target.value)
@@ -344,9 +326,9 @@ export function WorkspaceDashboardPage({
               {analyticsWorkflow &&
                 selectedAnalyticsWorkflow?.published_version &&
                 analyticsMode === 'published' && (
-                  <label>
+                  <label className="form-field">
                     Version
-                    <select
+                    <select className="form-control form-control-compact"
                       value={analyticsVersion}
                       onChange={(event) =>
                         setAnalyticsVersion(event.target.value)
@@ -370,11 +352,7 @@ export function WorkspaceDashboardPage({
                 : 'Selected execution period'}
               {analyticsLoading ? ' · Loading…' : ''}
             </p>
-            {analyticsError && (
-              <div className="form-alert" role="alert">
-                {analyticsError}
-              </div>
-            )}
+            <FormFeedback error={analyticsError} />
             <div className="workspace-analytics-stats">
               <div>
                 <small>Executions</small>
