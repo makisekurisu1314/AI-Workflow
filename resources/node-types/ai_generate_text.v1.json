@@ -5,6 +5,7 @@
     "name": "AI: Generate Text",
     "description": "Draft a customer reply, summarize an order, or translate text from an earlier step.",
     "category": "ai",
+    "presentation": { "icon": "ai" },
     "placement": "anywhere",
     "fields": [
       {

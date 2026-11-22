@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import { Icon } from './Icon'
+import { NodeIcon } from './NodeIcon'
 import { DialogShell } from './DialogShell'
 
 const categoryLabels = {
@@ -330,15 +331,10 @@ export function WorkflowNodeLibrary({
                         <span
                           className={`workflow-node-glyph category-${category}`}
                         >
-                          <Icon
-                            name={
-                              category === 'triggers'
-                                ? 'clock'
-                                : category === 'control'
-                                  ? 'settings'
-                                  : 'spark'
-                            }
-                            size={15}
+                          <NodeIcon
+                            icon={definition.presentation?.icon}
+                            category={category}
+                            size={16}
                           />
                         </span>
                         <span className="workflow-library-node-name">

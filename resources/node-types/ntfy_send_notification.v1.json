@@ -5,6 +5,7 @@
     "name": "ntfy: Send Notification",
     "description": "Send an update to your phone, such as a notice that a report is ready.",
     "category": "communication",
+    "presentation": { "icon": "ntfy" },
     "placement": "anywhere",
     "fields": [
       {

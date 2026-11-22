@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
+import { ExecutionTrendChart } from './ExecutionTrendChart'
 
 function duration(value) {
   if (value == null) return '—'
@@ -18,36 +19,6 @@ function esc(value) {
   )
 }
 
-function mergeNodeRuns(rows) {
-  const grouped = new Map()
-  for (const row of rows || []) {
-    const key = row.node_id || `${row.node_type}:${row.node_name}`
-    const current = grouped.get(key)
-    if (!current) {
-      grouped.set(key, { ...row, _durationTotal: (row.average_duration_ms || 0) * (row.duration_samples || 0) })
-      continue
-    }
-    current.total_runs += row.total_runs || 0
-    current.started_runs += row.started_runs || 0
-    current.pending_runs += row.pending_runs || 0
-    current.running_runs += row.running_runs || 0
-    current.completed_runs += row.completed_runs || 0
-    current.failed_runs += row.failed_runs || 0
-    current.skipped_runs += row.skipped_runs || 0
-    current.cancelled_runs += row.cancelled_runs || 0
-    current.duration_samples += row.duration_samples || 0
-    current._durationTotal += (row.average_duration_ms || 0) * (row.duration_samples || 0)
-    current.min_duration_ms = current.min_duration_ms == null ? row.min_duration_ms : row.min_duration_ms == null ? current.min_duration_ms : Math.min(current.min_duration_ms, row.min_duration_ms)
-    current.max_duration_ms = current.max_duration_ms == null ? row.max_duration_ms : row.max_duration_ms == null ? current.max_duration_ms : Math.max(current.max_duration_ms, row.max_duration_ms)
-  }
-  return [...grouped.values()].map((row) => {
-    const { _durationTotal, ...merged } = row
-    merged.average_duration_ms = merged.duration_samples ? _durationTotal / merged.duration_samples : null
-    merged.failure_rate = merged.started_runs ? merged.failed_runs / merged.started_runs : null
-    return merged
-  })
-}
-
 export default function WorkflowAnalyticsPanel({ workflow }) {
   const [period, setPeriod] = useState('month')
   const [mode, setMode] = useState('published')
@@ -57,6 +28,8 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
   const [entries, setEntries] = useState([])
   const [stats, setStats] = useState(null)
   const [nodes, setNodes] = useState([])
+  const [trend, setTrend] = useState(null)
+  const [ruleRecommendations, setRuleRecommendations] = useState([])
   const [recommendationType, setRecommendationType] = useState('performance')
   const [recommendations, setRecommendations] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -135,18 +108,22 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
     let active = true
     setBusy(true)
     setError('')
-    Promise.all([
-      api(
-        `/api/analytics/workflows/${encodeURIComponent(workflow.id)}/statistics?${query}`,
-      ),
-      api(
-        `/api/analytics/workflows/${encodeURIComponent(workflow.id)}/nodes?${query}`,
-      ),
-    ])
-      .then(([nextStats, nextNodes]) => {
+    setStats(null)
+    setNodes([])
+    setTrend(null)
+    setRuleRecommendations([])
+    setRecommendations(null)
+    api(
+      `/api/analytics/workflows/${encodeURIComponent(workflow.id)}/report?${query}`,
+      { responseType: 'blob' },
+    )
+      .then(async (blob) => JSON.parse(await blob.text()))
+      .then((report) => {
         if (!active) return
-        setStats(nextStats)
-        setNodes(mergeNodeRuns(nextNodes?.nodes || []))
+        setStats(report.statistics || null)
+        setNodes(report.nodes?.nodes || [])
+        setTrend(report.trend || null)
+        setRuleRecommendations(report.recommendations || [])
       })
       .catch((cause) => {
         if (active) setError(cause.message)
@@ -333,6 +310,9 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
           {recommendationBusy ? 'Analyzing…' : 'Get AI recommendations'}
         </button>
       </div>
+      <p className="muted workflow-analytics-ai-scope">
+        AI suggestions analyze published runs from the last 30 days and do not follow the selected filters.
+      </p>
       {busy && <p className="muted">Loading analytics…</p>}
       {error && (
         <div className="form-alert" role="alert">
@@ -342,9 +322,9 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
       {stats && (
         <div className="workflow-analytics-stats">
           {[
-            ['Executions', stats.counts?.total_executions],
-            ['Completed', stats.counts?.completed_executions],
-            ['Failed', stats.counts?.failed_executions],
+            ['Executions', stats.total_executions],
+            ['Completed', stats.completed_executions],
+            ['Failed', stats.failed_executions],
             [
               'Success rate',
               stats.success_rate == null
@@ -357,8 +337,38 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
               <strong>{value ?? 0}</strong>
             </div>
           ))}
+          <div>
+            <small>Average turnaround</small>
+            <strong>{duration(stats.average_turnaround_ms)}</strong>
+          </div>
         </div>
       )}
+      {trend && (
+        <section className="workflow-analytics-trend">
+          <h3>Execution trend</h3>
+          {trend.points?.length ? (
+            <ExecutionTrendChart points={trend.points} />
+          ) : (
+            <p className="muted">No execution trend data for this period.</p>
+          )}
+        </section>
+      )}
+      <section className="workflow-analytics-recommendations">
+        <h3>Recommendations</h3>
+        {ruleRecommendations.length ? (
+          ruleRecommendations.map((item, index) => (
+            <article key={`${item.type}:${item.node_id || 'workflow'}:${index}`}>
+              <strong>{item.type.replaceAll('_', ' ')}</strong>
+              <p>{item.message}</p>
+              <p>{item.suggestion}</p>
+            </article>
+          ))
+        ) : (
+          <p className="muted">
+            No rule based recommendations for this period. More execution data may reveal slow or unreliable steps.
+          </p>
+        )}
+      </section>
       {recommendations && (
         <section className="workflow-analytics-recommendations">
           <h3>AI recommendations</h3>

@@ -5,6 +5,7 @@
     "name": "Filter Rows",
     "description": "Keep only rows that match a rule. Example: keep orders whose Status is Paid.",
     "category": "data",
+    "presentation": { "icon": "filter" },
     "placement": "anywhere",
     "fields": [
       { "key": "items", "label": "Rows", "description": "Connect rows from Google Sheets or another earlier step.", "kind": "array", "required": true, "nullable": false, "choices": [] },

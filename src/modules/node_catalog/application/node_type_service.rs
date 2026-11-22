@@ -172,6 +172,7 @@ impl NodeTypeService {
         }
         let mut definition = NodeType {
             duration_hint: None,
+            presentation: None,
             workspace_id: Some(workspace),
             status: DefinitionStatus::Draft,
             revision: 1,

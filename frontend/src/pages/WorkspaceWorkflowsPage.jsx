@@ -3,6 +3,7 @@ import { Icon } from '../components/Icon'
 import { Pagination } from '../components/Pagination'
 import { WorkflowActions } from '../components/WorkflowActions'
 import { DialogShell } from '../components/DialogShell'
+import { ExecutionTrendChart } from '../components/ExecutionTrendChart'
 import { api } from '../api'
 import { humanizeKind } from '../utils/format'
 
@@ -27,6 +28,84 @@ function escapeHtml(value) {
   )
 }
 
+function WorkflowImportGraphPreview({ workflow }) {
+  const nodes = workflow?.nodes || []
+  const edges = workflow?.edges || []
+  if (!nodes.length) {
+    return <p className="muted">This workflow has no nodes to preview.</p>
+  }
+
+  const levels = new Map(nodes.map((node) => [node.id, 0]))
+  for (let pass = 0; pass < nodes.length; pass += 1) {
+    for (const edge of edges) {
+      const sourceLevel = levels.get(edge.source_node_id)
+      if (sourceLevel != null && levels.has(edge.target_node_id)) {
+        levels.set(
+          edge.target_node_id,
+          Math.max(levels.get(edge.target_node_id), Math.min(12, sourceLevel + 1)),
+        )
+      }
+    }
+  }
+
+  const rows = new Map()
+  const positions = new Map()
+  for (const node of nodes) {
+    const level = levels.get(node.id) || 0
+    const row = rows.get(level) || 0
+    rows.set(level, row + 1)
+    positions.set(node.id, { x: level * 230 + 16, y: row * 98 + 16 })
+  }
+  const maxLevel = Math.max(0, ...levels.values())
+  const maxRows = Math.max(1, ...rows.values())
+  const width = maxLevel * 230 + 216
+  const height = maxRows * 98 + 24
+
+  return (
+    <div
+      className="workflow-import-graph"
+      role="img"
+      aria-label="Workflow graph preview"
+    >
+      <div className="workflow-import-graph-inner" style={{ width, height }}>
+        <svg width={width} height={height} aria-hidden="true">
+          {edges.map((edge) => {
+            const source = positions.get(edge.source_node_id)
+            const target = positions.get(edge.target_node_id)
+            if (!source || !target) return null
+            const startX = source.x + 184
+            const startY = source.y + 36
+            const endX = target.x
+            const endY = target.y + 36
+            const curve = Math.max(32, (endX - startX) * 0.45)
+            return (
+              <path
+                key={edge.id}
+                d={`M ${startX} ${startY} C ${startX + curve} ${startY}, ${endX - curve} ${endY}, ${endX} ${endY}`}
+              />
+            )
+          })}
+        </svg>
+        {nodes.map((node, index) => {
+          const position = positions.get(node.id)
+          return (
+            <article
+              className="workflow-import-graph-node"
+              key={node.id}
+              style={{ left: position.x, top: position.y }}
+              title={node.node_type}
+            >
+              <span>{index + 1}</span>
+              <strong>{node.name || node.node_type}</strong>
+              <small>{node.node_type}</small>
+            </article>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 function workflowReportHtml(report, workflowName) {
   const stats = report.statistics || {}
   const nodes = report.nodes?.nodes || []
@@ -44,7 +123,7 @@ function workflowReportHtml(report, workflowName) {
           .join('')
       : `<tr><td colspan="${columnCount}" class="empty">No data</td></tr>`
   return `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(workflowName)} analytics</title><style>
-    @page{size:A4;margin:16mm}*{box-sizing:border-box}body{font:12px/1.45 Arial,sans-serif;color:#233044;margin:0}h1{font-size:24px;margin:0 0 4px}h2{font-size:16px;margin:24px 0 8px;border-bottom:1px solid #dce4ed;padding-bottom:5px}.meta{color:#64748b;font-size:10px}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:18px 0}.card{border:1px solid #dce4ed;border-radius:7px;padding:10px}.card span{display:block;color:#64748b;font-size:10px}.card strong{font-size:18px}table{width:100%;border-collapse:collapse;font-size:10px;margin:8px 0 16px}th,td{text-align:left;padding:6px;border-bottom:1px solid #e7edf3;vertical-align:top}th{background:#f2f5f8;color:#475569}.empty{color:#64748b}.recommendation{padding:8px 10px;border:1px solid #dce4ed;border-radius:6px;margin:8px 0;break-inside:avoid}.recommendation strong{color:#3859a6;text-transform:capitalize}.recommendation p{margin:5px 0 0}.footer{margin-top:24px;color:#64748b;font-size:9px}@media print{h2{break-after:avoid}tr,.card{break-inside:avoid}}
+    @page{size:A4;margin:16mm}*{box-sizing:border-box}body{font:12px/1.45 Arial,sans-serif;color:#233044;margin:0}h1{font-size:24px;margin:0 0 4px}h2{font-size:16px;margin:24px 0 8px;border-bottom:1px solid #dce4ed;padding-bottom:5px}.meta{color:#64748b;font-size:10px}.cards{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:18px 0}.card{border:1px solid #dce4ed;border-radius:7px;padding:10px}.card span{display:block;color:#64748b;font-size:10px}.card strong{font-size:18px}table{width:100%;border-collapse:collapse;font-size:10px;margin:8px 0 16px}th,td{text-align:left;padding:6px;border-bottom:1px solid #e7edf3;vertical-align:top}th{background:#f2f5f8;color:#475569}.empty{color:#64748b}.recommendation{padding:8px 10px;border:1px solid #dce4ed;border-radius:6px;margin:8px 0;break-inside:avoid}.recommendation strong{color:#3859a6;text-transform:capitalize}.recommendation p{margin:5px 0 0}.footer{margin-top:24px;color:#64748b;font-size:9px}@media print{h2{break-after:avoid}tr,.card{break-inside:avoid}}
     </style></head><body><h1>${escapeHtml(workflowName)} analytics</h1>
     <div class="meta">${escapeHtml(stats.mode || '')} · ${escapeHtml(stats.from || '')} to ${escapeHtml(stats.to || '')} · Generated ${escapeHtml(report.generated_at || '')}</div>
     <div class="cards">${[
@@ -57,6 +136,7 @@ function workflowReportHtml(report, workflowName) {
           ? 'N/A'
           : `${Math.round(stats.success_rate * 100)}%`,
       ],
+      ['Average turnaround', formatAnalyticsDuration(stats.average_turnaround_ms)],
     ]
       .map(
         ([label, value]) =>
@@ -112,6 +192,8 @@ export default function WorkspaceWorkflowsPage({
   const [analyticsEntryNodes, setAnalyticsEntryNodes] = useState([])
   const [analyticsStats, setAnalyticsStats] = useState(null)
   const [analyticsNodes, setAnalyticsNodes] = useState(null)
+  const [analyticsTrend, setAnalyticsTrend] = useState(null)
+  const [ruleRecommendations, setRuleRecommendations] = useState([])
   const [analyticsError, setAnalyticsError] = useState('')
   const [analyticsLoading, setAnalyticsLoading] = useState(false)
   const [analyticsReportBusy, setAnalyticsReportBusy] = useState(false)
@@ -244,19 +326,23 @@ export default function WorkspaceWorkflowsPage({
     let active = true
     setAnalyticsLoading(true)
     setAnalyticsError('')
+    setAnalyticsStats(null)
+    setAnalyticsNodes(null)
+    setAnalyticsTrend(null)
+    setRuleRecommendations([])
     const query = buildAnalyticsQuery()
-    Promise.all([
-      api(
-        `/api/analytics/workflows/${encodeURIComponent(analyticsWorkflow.id)}/statistics?${query}`,
-      ),
-      api(
-        `/api/analytics/workflows/${encodeURIComponent(analyticsWorkflow.id)}/nodes?${query}`,
-      ),
-    ])
-      .then(([stats, nodes]) => {
+    setRecommendations(null)
+    api(
+      `/api/analytics/workflows/${encodeURIComponent(analyticsWorkflow.id)}/report?${query}`,
+      { responseType: 'blob' },
+    )
+      .then(async (blob) => JSON.parse(await blob.text()))
+      .then((report) => {
         if (!active) return
-        setAnalyticsStats(stats)
-        setAnalyticsNodes(nodes?.nodes || [])
+        setAnalyticsStats(report.statistics || null)
+        setAnalyticsNodes(report.nodes?.nodes || [])
+        setAnalyticsTrend(report.trend || null)
+        setRuleRecommendations(report.recommendations || [])
       })
       .catch((error) => {
         if (active) setAnalyticsError(error.message)
@@ -462,6 +548,27 @@ export default function WorkspaceWorkflowsPage({
               } catch {
                 logoColors = {}
               }
+              const triggerStatus = triggerStatuses?.[item.id]
+              const triggerStatusClass =
+                triggerStatus === true
+                  ? 'status-live'
+                  : triggerStatus === false || !item.published_version
+                    ? 'status-draft'
+                    : ['unavailable', 'no_access'].includes(triggerStatus)
+                      ? 'status-unavailable'
+                      : 'status-pending'
+              const triggerStatusLabel =
+                !item.published_version
+                  ? 'Draft'
+                  : triggerStatus === true
+                    ? 'Enabled'
+                    : triggerStatus === false
+                      ? 'Disabled'
+                      : triggerStatus === 'no_access'
+                        ? 'No access'
+                        : triggerStatus === 'unavailable'
+                          ? 'Unavailable'
+                          : 'Checking…'
               return (
                 <article className="reference-workflow-card" key={item.id}>
                   <button
@@ -490,16 +597,10 @@ export default function WorkspaceWorkflowsPage({
                         `${item.published_version ? 'Published' : 'Draft'} · revision ${item.revision}`}
                     </small>
                     <span
-                      className={`status-badge ${triggerStatuses[item.id] === true ? 'status-live' : 'status-draft'}`}
+                      className={`status-badge ${triggerStatusClass}`}
                     >
                       <i />
-                      {!item.published_version
-                        ? 'Draft'
-                        : triggerStatuses[item.id] === true
-                          ? 'Enabled'
-                          : triggerStatuses[item.id] === false
-                            ? 'Disabled'
-                            : 'Checking…'}
+                      {triggerStatusLabel}
                     </span>
                   </button>
                   <WorkflowActions
@@ -675,6 +776,9 @@ export default function WorkspaceWorkflowsPage({
                 {recommendationBusy ? 'Analyzing…' : 'Get AI recommendations'}
               </button>
             </div>
+            <p className="muted workflow-analytics-ai-scope">
+              AI suggestions analyze published runs from the last 30 days and do not follow the selected filters.
+            </p>
             {analyticsLoading && <p className="muted">Loading analytics…</p>}
             {analyticsError && (
               <div className="form-alert" role="alert">
@@ -685,21 +789,15 @@ export default function WorkspaceWorkflowsPage({
               <div className="workflow-analytics-stats">
                 <div>
                   <small>Executions</small>
-                  <strong>
-                    {analyticsStats.counts?.total_executions ?? 0}
-                  </strong>
+                  <strong>{analyticsStats.total_executions ?? 0}</strong>
                 </div>
                 <div>
                   <small>Completed</small>
-                  <strong>
-                    {analyticsStats.counts?.completed_executions ?? 0}
-                  </strong>
+                  <strong>{analyticsStats.completed_executions ?? 0}</strong>
                 </div>
                 <div>
                   <small>Failed</small>
-                  <strong>
-                    {analyticsStats.counts?.failed_executions ?? 0}
-                  </strong>
+                  <strong>{analyticsStats.failed_executions ?? 0}</strong>
                 </div>
                 <div>
                   <small>Success rate</small>
@@ -709,8 +807,47 @@ export default function WorkspaceWorkflowsPage({
                       : `${Math.round(analyticsStats.success_rate * 100)}%`}
                   </strong>
                 </div>
+                <div>
+                  <small>Average turnaround</small>
+                  <strong>
+                    {formatAnalyticsDuration(
+                      analyticsStats.average_turnaround_ms,
+                    )}
+                  </strong>
+                </div>
               </div>
             )}
+            {analyticsTrend && (
+              <section className="workflow-analytics-trend">
+                <h3>Execution trend</h3>
+                {analyticsTrend.points?.length ? (
+                  <ExecutionTrendChart points={analyticsTrend.points} />
+                ) : (
+                  <p className="muted">No execution trend data for this period.</p>
+                )}
+              </section>
+            )}
+            <section className="workflow-analytics-recommendations">
+              <h3>Recommendations</h3>
+              {ruleRecommendations.length ? (
+                ruleRecommendations.map((item, index) => (
+                  <article key={`${item.type}:${item.node_id || 'workflow'}:${index}`}>
+                    <strong>{item.type.replaceAll('_', ' ')}</strong>
+                    {item.node_id && (
+                      <small>
+                        {analyticsNodes?.find((node) => node.node_id === item.node_id)?.node_name || item.node_id}
+                      </small>
+                    )}
+                    <p>{item.message}</p>
+                    <p>{item.suggestion}</p>
+                  </article>
+                ))
+              ) : (
+                <p className="muted">
+                  No rule based recommendations for this period. More execution data may reveal slow or unreliable steps.
+                </p>
+              )}
+            </section>
             {recommendationError && (
               <div className="form-alert" role="alert">
                 {recommendationError}
@@ -784,69 +921,190 @@ export default function WorkspaceWorkflowsPage({
         <DialogShell
           title="Import workflow"
           onClose={() => !importBusy && setImportPreview(null)}
-          dialogClassName="workspace-action-dialog"
+          dialogClassName="workspace-action-dialog workflow-import-dialog"
         >
-          <div className="workflow-import-preview">
-            <p>
-              <strong>{importPreview.preview.workflow?.name}</strong>
-            </p>
-            <p>
-              {importPreview.preview.workflow?.description || 'No description'}
-            </p>
-            <p>
-              {importPreview.preview.nodes} nodes ·{' '}
-              {importPreview.preview.edges} connections
-            </p>
-            <p>
-              Node types to install:{' '}
-              {importPreview.preview.node_definitions?.to_install?.length || 0}
-            </p>
-            {!!importPreview.preview.reconfigure_required?.length && (
-              <p>
-                Some settings need to be reconfigured after import (
-                {importPreview.preview.reconfigure_required.length}).
-              </p>
-            )}
-            {!!importPreview.preview.issues?.length && (
-              <ul>
-                {importPreview.preview.issues.map((issue, index) => (
-                  <li key={index}>
-                    {issue.message || issue.code || JSON.stringify(issue)}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {!!importPreview.preview.required_settings?.length && (
-              <ul>
-                {importPreview.preview.required_settings.map((issue, index) => (
-                  <li key={index}>
-                    {issue.message || issue.code || JSON.stringify(issue)}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {importError && (
-              <div className="form-alert" role="alert">
-                {importError}
+          <div className="workflow-import-dialog-content">
+            <div className="workflow-import-preview">
+              <section className="workflow-import-summary">
+                <div>
+                  <small>Workflow package</small>
+                  <strong>{importPreview.preview.workflow?.name}</strong>
+                  <p>
+                    {importPreview.preview.workflow?.description ||
+                      'No description provided.'}
+                  </p>
+                </div>
+                <span
+                  className={`workflow-import-readiness ${importPreview.preview.can_import ? 'is-ready' : 'needs-review'}`}
+                >
+                  {importPreview.preview.can_import
+                    ? 'Ready to import'
+                    : 'Review required'}
+                </span>
+              </section>
+              <div className="workflow-import-stats">
+                <div>
+                  <strong>{importPreview.preview.nodes}</strong>
+                  <small>Nodes</small>
+                </div>
+                <div>
+                  <strong>{importPreview.preview.edges}</strong>
+                  <small>Connections</small>
+                </div>
+                <div>
+                  <strong>
+                    {importPreview.preview.node_definitions?.to_install?.length ||
+                      0}
+                  </strong>
+                  <small>Node types to install</small>
+                </div>
+                <div>
+                  <strong>
+                    {importPreview.preview.reconfigure_required?.length || 0}
+                  </strong>
+                  <small>Settings to reconnect</small>
+                </div>
               </div>
-            )}
-            <div className="modal-actions">
-              <button
-                className="button button-outline"
-                type="button"
-                disabled={importBusy}
-                onClick={() => setImportPreview(null)}
-              >
-                Cancel
-              </button>
-              <button
-                className="button button-primary"
-                type="button"
-                disabled={importBusy || !importPreview.preview.can_import}
-                onClick={importWorkflow}
-              >
-                {importBusy ? 'Importing…' : 'Import workflow'}
-              </button>
+              <section className="workflow-import-section">
+                <h3>Workflow preview</h3>
+                <WorkflowImportGraphPreview
+                  workflow={importPreview.packageData.workflow}
+                />
+              </section>
+              <div className="workflow-import-review-grid">
+                <section className="workflow-import-section">
+                  <h3>Node types</h3>
+                  {!!importPreview.preview.node_definitions?.to_install?.length && (
+                    <>
+                      <p>
+                        These definitions will be installed with the workflow:
+                      </p>
+                      <ul>
+                        {importPreview.preview.node_definitions.to_install.map(
+                          (nodeType) => (
+                            <li key={nodeType}>{nodeType}</li>
+                          ),
+                        )}
+                      </ul>
+                    </>
+                  )}
+                  {!!importPreview.preview.node_definitions?.reused?.length && (
+                    <>
+                      <p>Existing definitions will be reused:</p>
+                      <ul>
+                        {importPreview.preview.node_definitions.reused.map(
+                          (nodeType) => (
+                            <li key={nodeType}>{nodeType}</li>
+                          ),
+                        )}
+                      </ul>
+                    </>
+                  )}
+                  {!importPreview.preview.node_definitions?.to_install?.length &&
+                    !importPreview.preview.node_definitions?.reused?.length && (
+                      <p className="muted">No node types are required.</p>
+                    )}
+                  {importPreview.preview.node_definitions?.to_install?.length >
+                    0 &&
+                    !importPreview.preview.node_definitions
+                      ?.installation_allowed && (
+                      <p className="workflow-import-warning">
+                        Your role does not allow installing missing node types.
+                      </p>
+                    )}
+                </section>
+                <section className="workflow-import-section">
+                  <h3>Settings to reconnect</h3>
+                  {importPreview.preview.reconfigure_required?.length ? (
+                    <ul>
+                      {importPreview.preview.reconfigure_required.map(
+                        (item, index) => {
+                          const node = importPreview.packageData.workflow.nodes.find(
+                            (candidate) => candidate.id === item.node_id,
+                          )
+                          return (
+                            <li key={`${item.node_id}:${item.field}:${index}`}>
+                              <strong>{node?.name || node?.node_type || 'Node'}</strong>
+                              <span>{item.field}</span>
+                            </li>
+                          )
+                        },
+                      )}
+                    </ul>
+                  ) : (
+                    <p className="muted">No settings need reconnecting.</p>
+                  )}
+                </section>
+              </div>
+              {!!importPreview.preview.issues?.length && (
+                <section className="workflow-import-section is-warning">
+                  <h3>Import issues</h3>
+                  <ul>
+                    {importPreview.preview.issues.map((issue, index) => {
+                      const node = importPreview.packageData.workflow.nodes.find(
+                        (candidate) => candidate.id === issue.node_id,
+                      )
+                      return (
+                        <li key={`${issue.node_id}:${issue.field}:${index}`}>
+                          <strong>{issue.message || issue.code}</strong>
+                          <span>
+                            {node?.name || node?.node_type || issue.node_id} ·{' '}
+                            {issue.field}
+                          </span>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </section>
+              )}
+              {!!importPreview.preview.required_settings?.length && (
+                <section className="workflow-import-section is-warning">
+                  <h3>Required settings</h3>
+                  <ul>
+                    {importPreview.preview.required_settings.map(
+                      (issue, index) => {
+                        const node = importPreview.packageData.workflow.nodes.find(
+                          (candidate) => candidate.id === issue.node_id,
+                        )
+                        return (
+                          <li key={`${issue.node_id}:${issue.field}:${index}`}>
+                            <strong>{issue.message || issue.code}</strong>
+                            <span>
+                              {node?.name || node?.node_type || issue.node_id} ·{' '}
+                              {issue.field}
+                            </span>
+                          </li>
+                        )
+                      },
+                    )}
+                  </ul>
+                </section>
+              )}
+            </div>
+            <div className="workflow-import-actions">
+              {importError && (
+                <div className="form-alert" role="alert">
+                  {importError}
+                </div>
+              )}
+              <div className="modal-actions">
+                <button
+                  className="button button-outline"
+                  type="button"
+                  disabled={importBusy}
+                  onClick={() => setImportPreview(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  className="button button-primary"
+                  type="button"
+                  disabled={importBusy || !importPreview.preview.can_import}
+                  onClick={importWorkflow}
+                >
+                  {importBusy ? 'Importing…' : 'Import workflow'}
+                </button>
+              </div>
             </div>
           </div>
         </DialogShell>

@@ -5,6 +5,7 @@
     "name": "GitHub: Create Issue",
     "description": "Create an issue for a bug report, customer request, or follow-up task.",
     "category": "tasks",
+    "presentation": { "icon": "github" },
     "placement": "anywhere",
     "fields": [
       {

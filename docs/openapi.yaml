@@ -12833,6 +12833,14 @@ components:
           type: integer
           minimum: 0
           maximum: 130000
+    NodePresentation:
+      type: object
+      additionalProperties: false
+      required: [icon]
+      properties:
+        icon:
+          type: string
+          enum: [ai, condition, discord, email, filter, text, github, google_sheets, http, hubspot, manual_trigger, microsoft_365, ntfy, schedule, trello, webhook, zoho, generic]
     CanvasEstimateRequest:
       type: object
       additionalProperties: false
@@ -13009,10 +13017,14 @@ components:
     NodeTypeDefinition:
       type: object
       additionalProperties: false
-      required: [workspace_id, status, revision, placement, execution, node_type, version, name, description, category, builtin, executable, fields, data_outputs, inputs, outputs, setting_schema, output_schema, default_setting]
+      required: [workspace_id, status, revision, placement, execution, node_type, version, name, description, category, builtin, executable, fields, data_outputs, inputs, outputs, setting_schema, output_schema, default_setting, presentation]
       properties:
         duration_hint:
           $ref: '#/components/schemas/NodeDurationHint'
+        presentation:
+          allOf:
+            - $ref: '#/components/schemas/NodePresentation'
+          nullable: true
         workspace_id:
           type: string
           nullable: true
@@ -13516,6 +13528,8 @@ components:
       properties:
         duration_hint:
           $ref: '#/components/schemas/NodeDurationHint'
+        presentation:
+          $ref: '#/components/schemas/NodePresentation'
         name:
           type: string
           minLength: 1

@@ -5,6 +5,7 @@
     "name": "Email: Send Email",
     "description": "Send a plain-text update, such as an order confirmation or a weekly report.",
     "category": "communication",
+    "presentation": { "icon": "email" },
     "placement": "anywhere",
     "fields": [
       { "key": "to", "label": "To", "description": "Example: customer@example.com.", "kind": "string", "required": true, "nullable": false, "max_length": 320, "choices": [] },

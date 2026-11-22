@@ -616,6 +616,12 @@
   color: #777e8a;
 }
 
+.status-unavailable,
+.status-pending {
+  background: #fff5e8;
+  color: #98631f;
+}
+
 .updated-date {
   font-size: 12px;
   color: #8d94a0;

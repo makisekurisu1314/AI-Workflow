@@ -5,6 +5,7 @@
     "name": "Schedule Trigger",
     "description": "Start this workflow automatically at a regular time, such as every day at 9:00 AM.",
     "category": "triggers",
+    "presentation": { "icon": "schedule" },
     "placement": "start_only",
     "fields": [
       {

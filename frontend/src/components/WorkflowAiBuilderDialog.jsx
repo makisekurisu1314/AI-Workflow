@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { Icon } from './Icon'
+import { NodeIcon } from './NodeIcon'
 import { DialogShell } from './DialogShell'
 
 const MAX_NODE_TYPES = 16
@@ -525,7 +526,10 @@ export default function WorkflowAiBuilderDialog({
                   'graph validation'}
               </span>
             </div>
-            <WorkflowProposalPreview proposal={preview.proposal} />
+            <WorkflowProposalPreview
+              proposal={preview.proposal}
+              nodeTypes={nodeTypes}
+            />
             <ol className="ai-workflow-proposal-nodes">
               {preview.proposal.nodes.map((node) => (
                 <li key={node.id}>
@@ -746,7 +750,7 @@ export default function WorkflowAiBuilderDialog({
   )
 }
 
-function WorkflowProposalPreview({ proposal }) {
+function WorkflowProposalPreview({ proposal, nodeTypes }) {
   const levels = new Map(proposal.nodes.map((node) => [node.id, 0]))
   for (let pass = 0; pass < proposal.nodes.length; pass += 1) {
     for (const edge of proposal.edges) {
@@ -801,13 +805,25 @@ function WorkflowProposalPreview({ proposal }) {
         </svg>
         {proposal.nodes.map((node, index) => {
           const position = positions.get(node.id)
+          const definition = nodeTypes.find(
+            (item) =>
+              item.node_type === node.node_type &&
+              item.version === node.node_type_version,
+          )
           return (
             <article
               className="ai-workflow-canvas-node"
               key={node.id}
               style={{ left: position.x, top: position.y }}
             >
-              <span>{index + 1}</span>
+              <div className="ai-workflow-canvas-node-marker">
+                <NodeIcon
+                  icon={definition?.presentation?.icon}
+                  category={definition?.category}
+                  size={18}
+                />
+                <span>{index + 1}</span>
+              </div>
               <strong>{node.name || node.node_type}</strong>
               <small>{node.node_type}</small>
             </article>

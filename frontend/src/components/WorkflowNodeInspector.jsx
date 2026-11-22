@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { Icon } from './Icon'
+import { NodeIcon } from './NodeIcon'
 
 function roundCoordinateUp(value) {
   const coordinate = Number(value)
@@ -379,7 +380,11 @@ export function WorkflowNodeInspector({
         <span
           className={`workflow-inspector-icon category-${definition?.category || 'other'}`}
         >
-          <Icon name="spark" size={17} />
+          <NodeIcon
+            icon={definition?.presentation?.icon}
+            category={definition?.category}
+            size={19}
+          />
         </span>
         <div>
           <strong>{definition?.name || node.name || node.node_type}</strong>

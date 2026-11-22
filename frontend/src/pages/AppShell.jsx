@@ -1684,6 +1684,8 @@ export default function AppShell({ session }) {
     workspaceMembership?.workspace_id === workspaceId &&
     (workspaceMembership?.is_owner ||
       workspaceMembership?.permissions?.includes('workflows.publish'))
+  const workflowMembershipReady =
+    workspaceMembership?.workspace_id === workspaceId
   const canExecuteWorkflow =
     workspaceMembership?.workspace_id === workspaceId &&
     (workspaceMembership?.is_owner ||
@@ -1692,40 +1694,102 @@ export default function AppShell({ session }) {
     if (
       page !== 'workspace' ||
       tab !== 'workflows' ||
+      !workflowMembershipReady ||
       !visiblePublishedWorkflowIds
     )
       return undefined
     const workflowIds = visiblePublishedWorkflowIds.split(',')
     let active = true
+    const controllers = []
+    setWorkflowTriggerStatuses((current) => ({
+      ...current,
+      ...Object.fromEntries(workflowIds.map((id) => [id, 'checking'])),
+    }))
     if (!canPublishWorkflow) {
       setWorkflowTriggerStatuses((current) => ({
         ...current,
-        ...Object.fromEntries(workflowIds.map((id) => [id, null])),
+        ...Object.fromEntries(workflowIds.map((id) => [id, 'no_access'])),
       }))
       return undefined
     }
-    Promise.all(
-      workflowIds.map(async (id) => {
+    async function loadTriggerStatus(id) {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        if (!active) return
+        const controller = new AbortController()
+        controllers.push(controller)
+        const timeout = window.setTimeout(() => controller.abort(), 5000)
         try {
           const activation = await api(
             `/api/workflows/${encodeURIComponent(id)}/triggers`,
+            { signal: controller.signal },
           )
-          return [id, Boolean(activation.enabled)]
+          if (active)
+            setWorkflowTriggerStatuses((current) => ({
+              ...current,
+              [id]: Boolean(activation.enabled),
+            }))
+          return
         } catch (err) {
-          return [id, err.status === 404 ? false : null]
+          if (!active) return
+          if (err.status === 404) {
+            setWorkflowTriggerStatuses((current) => ({
+              ...current,
+              [id]: false,
+            }))
+            return
+          }
+          if (err.status === 403) {
+            setWorkflowTriggerStatuses((current) => ({
+              ...current,
+              [id]: 'no_access',
+            }))
+            return
+          }
+          const canRetry =
+            attempt < 2 &&
+            (err.status == null ||
+              err.status === 409 ||
+              err.status === 429 ||
+              err.status >= 500)
+          if (!canRetry) {
+            setWorkflowTriggerStatuses((current) => ({
+              ...current,
+              [id]: 'unavailable',
+            }))
+            return
+          }
+          await new Promise((resolve) =>
+            window.setTimeout(resolve, attempt === 0 ? 400 : 1000),
+          )
+          if (!active) return
+        } finally {
+          window.clearTimeout(timeout)
         }
-      }),
-    ).then((entries) => {
-      if (active)
-        setWorkflowTriggerStatuses((current) => ({
-          ...current,
-          ...Object.fromEntries(entries),
-        }))
-    })
+      }
+    }
+    const queue = [...workflowIds]
+    async function loadWorker() {
+      while (active && queue.length) {
+        const id = queue.shift()
+        await loadTriggerStatus(id)
+      }
+    }
+    const workerCount = Math.min(3, workflowIds.length)
+    for (let index = 0; index < workerCount; index += 1) {
+      void loadWorker()
+    }
     return () => {
       active = false
+      controllers.forEach((controller) => controller.abort())
     }
-  }, [page, tab, workspaceId, canPublishWorkflow, visiblePublishedWorkflowIds])
+  }, [
+    page,
+    tab,
+    workspaceId,
+    workflowMembershipReady,
+    canPublishWorkflow,
+    visiblePublishedWorkflowIds,
+  ])
   const canUpdateWorkspace =
     workspaceMembership?.workspace_id === workspaceId &&
     (workspaceMembership?.is_owner ||

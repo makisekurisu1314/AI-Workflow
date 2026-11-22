@@ -5,6 +5,7 @@
     "name": "Text: Format",
     "description": "Clean up or change text before saving or sending it. Example: change a customer email to lowercase.",
     "category": "data",
+    "presentation": { "icon": "text" },
     "placement": "anywhere",
     "fields": [
       { "key": "input", "label": "Text", "description": "Enter text or connect text from an earlier step.", "kind": "string", "required": true, "nullable": false, "max_length": 8192, "choices": [] },

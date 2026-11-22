@@ -1,7 +1,8 @@
 use crate::{
     modules::{
         node_catalog::domain::node_type::{
-            DefinitionStatus, ExecutionDefinition, NodePort, NodeType, Placement, SettingField,
+            DefinitionStatus, ExecutionDefinition, NodePort, NodePresentation, NodeType,
+            Placement, SettingField,
         },
         workflow::domain::data_binding::DataOutput,
     },
@@ -13,6 +14,7 @@ use serde_json::{Map, Value};
 #[derive(Serialize)]
 pub struct NodeTypeResponse {
     duration_hint: Option<crate::modules::node_catalog::domain::node_type::DurationHint>,
+    presentation: Option<NodePresentation>,
     workspace_id: Option<WorkspaceId>,
     status: DefinitionStatus,
     revision: i64,
@@ -43,6 +45,7 @@ impl From<NodeType> for NodeTypeResponse {
         Self {
             executable,
             duration_hint: definition.duration_hint,
+            presentation: definition.presentation,
             workspace_id: definition.workspace_id,
             status: definition.status,
             revision: definition.revision,

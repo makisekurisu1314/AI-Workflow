@@ -5,6 +5,7 @@
     "name": "Google Sheets: Read Rows",
     "description": "Read rows from a selected sheet, such as orders from the Orders tab.",
     "category": "productivity",
+    "presentation": { "icon": "google_sheets" },
     "placement": "anywhere",
     "fields": [
       { "key": "connection", "label": "Google Sheets connection", "description": "Choose a saved Google connection that can view this spreadsheet.", "kind": "string", "required": true, "nullable": false, "min_length": 26, "max_length": 26, "choices": [] },

@@ -5,6 +5,7 @@
     "name": "HTTP: Make Request (Advanced)",
     "description": "Send or update data in an app that does not have its own node. This option requires API details.",
     "category": "utilities",
+    "presentation": { "icon": "http" },
     "placement": "anywhere",
     "fields": [
       { "key": "url", "label": "HTTPS address", "description": "Paste the full address supplied by the app or its administrator. Example: https://api.example.com/orders. The server administrator must allow this address.", "kind": "string", "required": true, "nullable": false, "min_length": 8, "max_length": 2048, "choices": [] },

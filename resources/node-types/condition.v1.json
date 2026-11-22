@@ -5,6 +5,7 @@
     "name": "If / Else",
     "description": "Send data down one of two paths. Example: if an order status is Paid, follow Yes; otherwise follow No.",
     "category": "control",
+    "presentation": { "icon": "condition" },
     "placement": "anywhere",
     "fields": [
       {

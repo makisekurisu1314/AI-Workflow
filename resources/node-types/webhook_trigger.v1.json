@@ -5,6 +5,7 @@
     "name": "Webhook Trigger",
     "description": "Start this workflow when another app sends data, such as a new order from your online store. Find the webhook address in workflow trigger settings.",
     "category": "triggers",
+    "presentation": { "icon": "webhook" },
     "placement": "start_only",
     "fields": [],
     "data_outputs": [],

@@ -55,6 +55,7 @@ pub fn load(directory: &Path) -> io::Result<Vec<NodeType>> {
         }
         let mut definition = NodeType {
             duration_hint: None,
+            presentation: None,
             workspace_id: None,
             status: DefinitionStatus::Published,
             revision: 1,

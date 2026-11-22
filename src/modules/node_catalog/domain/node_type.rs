@@ -12,6 +12,36 @@ pub enum SettingKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeIcon {
+    Ai,
+    Condition,
+    Discord,
+    Email,
+    Filter,
+    Text,
+    Github,
+    GoogleSheets,
+    Http,
+    Hubspot,
+    ManualTrigger,
+    #[serde(rename = "microsoft_365")]
+    Microsoft365,
+    Ntfy,
+    Schedule,
+    Trello,
+    Webhook,
+    Zoho,
+    Generic,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NodePresentation {
+    pub icon: NodeIcon,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SettingField {
     pub key: String,
@@ -130,6 +160,8 @@ impl DurationHint {
 pub struct NodeType {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_hint: Option<DurationHint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presentation: Option<NodePresentation>,
     pub workspace_id: Option<crate::shared::types::id::WorkspaceId>,
     pub status: DefinitionStatus,
     pub revision: i64,
@@ -903,6 +935,8 @@ impl NodeType {
 #[serde(deny_unknown_fields)]
 pub struct NodeTypeDraft {
     pub duration_hint: Option<DurationHint>,
+    #[serde(default)]
+    pub presentation: Option<NodePresentation>,
     pub name: String,
     pub description: String,
     pub category: String,
@@ -917,6 +951,7 @@ pub struct NodeTypeDraft {
 impl NodeTypeDraft {
     pub fn apply(self, definition: &mut NodeType) {
         definition.duration_hint = self.duration_hint;
+        definition.presentation = self.presentation;
         definition.name = self.name.trim().to_owned();
         definition.description = self.description.trim().to_owned();
         definition.category = self.category;

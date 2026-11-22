@@ -5,6 +5,7 @@
     "name": "AI: Extract Information",
     "description": "Extract details such as an invoice number, supplier, and due date from text.",
     "category": "ai",
+    "presentation": { "icon": "ai" },
     "placement": "anywhere",
     "fields": [
       {

@@ -441,6 +441,34 @@
   border-color: var(--dark-border);
 }
 
+.site-dark-mode .workflow-import-summary strong,
+.site-dark-mode .workflow-import-section h3,
+.site-dark-mode .workflow-import-stats strong,
+.site-dark-mode .workflow-import-graph-node strong {
+  color: var(--dark-text);
+}
+
+.site-dark-mode .workflow-import-section,
+.site-dark-mode .workflow-import-stats > div,
+.site-dark-mode .workflow-import-graph-node,
+.site-dark-mode .workflow-import-actions {
+  color: var(--dark-text);
+  background: var(--dark-surface-raised);
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .workflow-import-graph {
+  border-color: var(--dark-border);
+  background-color: #111a27;
+  background-image: radial-gradient(#34465e 1px, transparent 1px);
+}
+
+.site-dark-mode .workflow-import-section p,
+.site-dark-mode .workflow-import-section li span,
+.site-dark-mode .workflow-import-graph-node small {
+  color: #a3b1c2;
+}
+
 .site-dark-mode .workspace-analytics-filters select,
 .site-dark-mode .workspace-overview-menu-list button,
 .site-dark-mode .member-actions-popover button {

@@ -5,6 +5,7 @@
     "name": "Discord: Send Message",
     "description": "Post an update in a Discord channel, such as sharing the daily sales total in #sales.",
     "category": "communication",
+    "presentation": { "icon": "discord" },
     "placement": "anywhere",
     "fields": [
       {

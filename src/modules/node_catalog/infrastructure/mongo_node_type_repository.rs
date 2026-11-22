@@ -30,6 +30,7 @@ fn presentation_update(existing: &NodeType, desired: &NodeType) -> Option<NodeTy
     updated.name = desired.name.clone();
     updated.description = desired.description.clone();
     updated.category = desired.category.clone();
+    updated.presentation = desired.presentation.clone();
 
     for (field, target) in updated.fields.iter_mut().zip(&desired.fields) {
         if field.key != target.key {

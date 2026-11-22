@@ -5,6 +5,7 @@
     "name": "Manual Trigger",
     "description": "Start a one-off run or test by clicking Run.",
     "category": "triggers",
+    "presentation": { "icon": "manual_trigger" },
     "placement": "start_only",
     "fields": [],
     "data_outputs": [],
