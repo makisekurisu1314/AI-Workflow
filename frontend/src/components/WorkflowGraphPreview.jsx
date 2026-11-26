@@ -12,18 +12,29 @@ export function WorkflowGraphPreview({
 }) {
   const nodes = proposal?.nodes || []
   const edges = proposal?.edges || []
-  const { positions, width, height } = layoutWorkflowPreview(nodes, edges, compact)
+  const { positions, width, height } = layoutWorkflowPreview(
+    nodes,
+    edges,
+    compact,
+  )
   const otherEdgeKeys = new Set(otherEdges.map(edgeIdentity))
 
-  if (!nodes.length) return <p className="muted">This workflow has no nodes to preview.</p>
+  if (!nodes.length)
+    return <p className="muted">This workflow has no nodes to preview.</p>
 
   return (
     <section
-      className={compact ? 'workflow-import-graph' : 'ai-workflow-canvas-preview'}
+      className={
+        compact ? 'workflow-import-graph' : 'ai-workflow-canvas-preview'
+      }
       aria-label="Workflow graph preview"
     >
       <div
-        className={compact ? 'workflow-import-graph-inner' : 'ai-workflow-canvas-preview-inner'}
+        className={
+          compact
+            ? 'workflow-import-graph-inner'
+            : 'ai-workflow-canvas-preview-inner'
+        }
         style={{ width, height }}
       >
         <svg width={width} height={height} aria-hidden="true">
@@ -31,7 +42,8 @@ export function WorkflowGraphPreview({
             const source = positions.get(edge.source_node_id)
             const target = positions.get(edge.target_node_id)
             if (!source || !target) return null
-            const changedEdge = changeSide && !otherEdgeKeys.has(edgeIdentity(edge))
+            const changedEdge =
+              changeSide && !otherEdgeKeys.has(edgeIdentity(edge))
             const edgeChangeType = changedEdge
               ? changeSide === 'before'
                 ? 'removed'
@@ -78,14 +90,18 @@ export function WorkflowGraphPreview({
               key={node.id}
               style={{ left: position.x, top: position.y }}
             >
-              {compact ? <span>{index + 1}</span> : <div className="ai-workflow-canvas-node-marker">
-                <NodeIcon
-                  icon={definition?.presentation?.icon}
-                  category={definition?.category}
-                  size={18}
-                />
+              {compact ? (
                 <span>{index + 1}</span>
-              </div>}
+              ) : (
+                <div className="ai-workflow-canvas-node-marker">
+                  <NodeIcon
+                    icon={definition?.presentation?.icon}
+                    category={definition?.category}
+                    size={18}
+                  />
+                  <span>{index + 1}</span>
+                </div>
+              )}
               <strong>{node.name || node.node_type}</strong>
               <small>{node.node_type}</small>
             </article>
@@ -95,4 +111,3 @@ export function WorkflowGraphPreview({
     </section>
   )
 }
-

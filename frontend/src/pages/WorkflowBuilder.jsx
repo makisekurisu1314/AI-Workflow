@@ -571,7 +571,15 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
 
     window.addEventListener('keydown', handleDeleteKey)
     return () => window.removeEventListener('keydown', handleDeleteKey)
-  }, [readOnly, saving, nodeToDelete, edgeToDelete, selectedNode, selectedEdgeId, edges])
+  }, [
+    readOnly,
+    saving,
+    nodeToDelete,
+    edgeToDelete,
+    selectedNode,
+    selectedEdgeId,
+    edges,
+  ])
 
   useLayoutEffect(() => {
     const stage = canvasRef.current
@@ -1743,7 +1751,8 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => event.stopPropagation()}
           >
-            <button className="menu-item menu-item-danger"
+            <button
+              className="menu-item menu-item-danger"
               type="button"
               onClick={() => {
                 requestDeleteNode(contextMenu.node)

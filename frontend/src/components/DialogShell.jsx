@@ -18,7 +18,9 @@ export function DialogShell({
   const dialogRef = useRef(null)
   const token = useRef({})
   const closeRef = useRef(onClose)
-  closeRef.current = () => { if (!closeDisabled) onClose() }
+  closeRef.current = () => {
+    if (!closeDisabled) onClose()
+  }
   const darkMode =
     typeof document !== 'undefined' &&
     Boolean(document.querySelector('.site-dark-mode'))

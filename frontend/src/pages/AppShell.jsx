@@ -260,8 +260,9 @@ export default function AppShell({ session }) {
     )
   }, [siteAppearance])
 
-  const workspace =
-    workspaces.find((item) => item.id === workspaceId) || workspaces[0]
+  const workspace = workspaceId
+    ? workspaces.find((item) => item.id === workspaceId)
+    : workspaces[0]
   const workspacePrefs = workspace
     ? readLogoStyle('workspace', workspace.id)
     : {}
@@ -674,6 +675,13 @@ export default function AppShell({ session }) {
       .catch((err) => {
         if (!active) return
         setWorkflows([])
+        if (err.status === 403 || err.status === 404) {
+          setWorkspaceMembership(null)
+          setWorkspaceId('')
+          navigate('workspaces', 'dashboard', '', '', true)
+          setError('You are not a member of that workspace.')
+          return
+        }
         setError(err.message)
       })
 
@@ -1619,9 +1627,9 @@ export default function AppShell({ session }) {
     { total: 0, completed: 0, failed: 0 },
   ) || { total: 0, completed: 0, failed: 0 }
   const hasWorkspacePermission = (permission) =>
-    workspaceMembership?.workspace_id !== workspaceId ||
-    workspaceMembership?.is_owner ||
-    workspaceMembership?.permissions?.includes(permission)
+    workspaceMembership?.workspace_id === workspaceId &&
+    (workspaceMembership?.is_owner ||
+      workspaceMembership?.permissions?.includes(permission))
   const hasConfirmedWorkspacePermission = (permission) =>
     workspaceMembership?.workspace_id === workspaceId &&
     (workspaceMembership?.is_owner ||

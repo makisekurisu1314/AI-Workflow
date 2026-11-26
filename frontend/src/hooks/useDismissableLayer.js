@@ -8,7 +8,9 @@ export function useDismissableLayer({ open, onDismiss, refs = [], selector }) {
     function pointerDown(event) {
       const inside = selector
         ? event.target.closest?.(selector)
-        : current.current.refs.some((ref) => ref.current?.contains(event.target))
+        : current.current.refs.some((ref) =>
+            ref.current?.contains(event.target),
+          )
       if (!inside) current.current.onDismiss()
     }
     function keyDown(event) {

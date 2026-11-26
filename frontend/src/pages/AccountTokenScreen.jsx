@@ -67,7 +67,8 @@ export default function AccountTokenScreen({ kind }) {
               <>
                 <label className="form-field">
                   New password
-                  <input className="form-control"
+                  <input
+                    className="form-control"
                     type="password"
                     required
                     minLength={8}
@@ -78,7 +79,8 @@ export default function AccountTokenScreen({ kind }) {
                 </label>
                 <label className="form-field">
                   Confirm new password
-                  <input className="form-control"
+                  <input
+                    className="form-control"
                     type="password"
                     required
                     minLength={8}
@@ -90,7 +92,7 @@ export default function AccountTokenScreen({ kind }) {
               </>
             )}
             <FormFeedback error={error} />
-      <FormFeedback notice={notice} />
+            <FormFeedback notice={notice} />
             <button
               className="button button-primary auth-submit"
               disabled={busy || !token}

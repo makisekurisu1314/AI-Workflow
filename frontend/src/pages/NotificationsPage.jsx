@@ -29,17 +29,19 @@ export function NotificationsPage({
   const [emptyPageSelected, setEmptyPageSelected] = useState(false)
   const notificationTypes = [...new Set(notifications.map((item) => item.kind))]
     .filter(Boolean)
-    .sort((left, right) => humanizeKind(left).localeCompare(humanizeKind(right)))
-  const items = notifications.filter(
-    (item) => {
-      if (typeFilter !== 'all' && item.kind !== typeFilter) return false
-      if (readFilter === 'unread' && item.read_at) return false
-      if (readFilter === 'read' && !item.read_at) return false
-      const age = Date.now() - new Date(item.created_at).getTime()
-      const cutoff = { day: 86400000, week: 7 * 86400000, month: 30 * 86400000 }[timeFilter]
-      return !cutoff || age <= cutoff
-    },
-  )
+    .sort((left, right) =>
+      humanizeKind(left).localeCompare(humanizeKind(right)),
+    )
+  const items = notifications.filter((item) => {
+    if (typeFilter !== 'all' && item.kind !== typeFilter) return false
+    if (readFilter === 'unread' && item.read_at) return false
+    if (readFilter === 'read' && !item.read_at) return false
+    const age = Date.now() - new Date(item.created_at).getTime()
+    const cutoff = { day: 86400000, week: 7 * 86400000, month: 30 * 86400000 }[
+      timeFilter
+    ]
+    return !cutoff || age <= cutoff
+  })
   const pageSize = 5
   const pageCount = Math.max(1, Math.ceil(items.length / pageSize))
   const visibleItems = items.slice((page - 1) * pageSize, page * pageSize)
@@ -147,14 +149,18 @@ export function NotificationsPage({
     try {
       await Promise.all(
         [...selectedIds].map((id) =>
-          api(`/api/notifications/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+          api(`/api/notifications/${encodeURIComponent(id)}`, {
+            method: 'DELETE',
+          }),
         ),
       )
       setSelectedIds(new Set())
       setEmptyPageSelected(false)
       await reload()
     } catch (cause) {
-      setDetailError(cause.message || 'Could not delete selected notifications.')
+      setDetailError(
+        cause.message || 'Could not delete selected notifications.',
+      )
     } finally {
       setDeleting(false)
     }
@@ -171,20 +177,44 @@ export function NotificationsPage({
       )}
       <div className="notifications-toolbar">
         <div className="notification-filters">
-          <label className="form-field">Type
-            <select className="form-control form-control-compact" value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}>
+          <label className="form-field">
+            Type
+            <select
+              className="form-control form-control-compact"
+              value={typeFilter}
+              onChange={(event) => setTypeFilter(event.target.value)}
+            >
               <option value="all">All types</option>
-              {notificationTypes.map((type) => <option key={type} value={type}>{humanizeKind(type)}</option>)}
+              {notificationTypes.map((type) => (
+                <option key={type} value={type}>
+                  {humanizeKind(type)}
+                </option>
+              ))}
             </select>
           </label>
-          <label className="form-field">Status
-            <select className="form-control form-control-compact" value={readFilter} onChange={(event) => setReadFilter(event.target.value)}>
-              <option value="all">All</option><option value="unread">Unread</option><option value="read">Read</option>
+          <label className="form-field">
+            Status
+            <select
+              className="form-control form-control-compact"
+              value={readFilter}
+              onChange={(event) => setReadFilter(event.target.value)}
+            >
+              <option value="all">All</option>
+              <option value="unread">Unread</option>
+              <option value="read">Read</option>
             </select>
           </label>
-          <label className="form-field">Time
-            <select className="form-control form-control-compact" value={timeFilter} onChange={(event) => setTimeFilter(event.target.value)}>
-              <option value="all">Any time</option><option value="day">Last 24 hours</option><option value="week">Last 7 days</option><option value="month">Last 30 days</option>
+          <label className="form-field">
+            Time
+            <select
+              className="form-control form-control-compact"
+              value={timeFilter}
+              onChange={(event) => setTimeFilter(event.target.value)}
+            >
+              <option value="all">Any time</option>
+              <option value="day">Last 24 hours</option>
+              <option value="week">Last 7 days</option>
+              <option value="month">Last 30 days</option>
             </select>
           </label>
         </div>
@@ -286,7 +316,7 @@ export function NotificationsPage({
           onClose={() => setSelectedNotification(null)}
         >
           <div className="notification-detail">
-          <FormFeedback error={detailError} />
+            <FormFeedback error={detailError} />
             <dl>
               <div>
                 <dt>Type</dt>

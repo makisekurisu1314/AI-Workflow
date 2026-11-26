@@ -173,6 +173,9 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
       setError('Allow popups to connect this account.')
       return
     }
+    // Keep the popup reference so we can navigate and close it, but prevent
+    // the OAuth provider page from controlling this window via window.opener.
+    popup.opener = null
 
     setConnectingProvider(provider)
     setError('')
@@ -191,7 +194,11 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
           }),
         },
       )
-      popup.location.href = start.authorization_url
+      const authorizationUrl = new URL(start.authorization_url)
+      if (authorizationUrl.protocol !== 'https:') {
+        throw new Error('The authorization provider returned an insecure URL.')
+      }
+      popup.location.href = authorizationUrl.href
 
       const authorizationPath = `/api/workspaces/${encodeURIComponent(workspaceId)}/oauth/authorizations/${encodeURIComponent(start.id)}`
       const deadline = Date.now() + 10 * 60 * 1000

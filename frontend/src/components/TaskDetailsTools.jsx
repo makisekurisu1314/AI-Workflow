@@ -3,7 +3,11 @@ import { FormFeedback } from './FormFeedback'
 import { ExecutionDetails } from './ExecutionDetails'
 import { downloadBlob } from '../utils/download'
 import { formatDateTime, toLocalDateTime } from '../utils/format'
-import { fetchExecutionMetrics, cancelExecution as requestCancelExecution, retryExecution as requestRetryExecution } from '../services/executions'
+import {
+  fetchExecutionMetrics,
+  cancelExecution as requestCancelExecution,
+  retryExecution as requestRetryExecution,
+} from '../services/executions'
 import React, { useEffect, useState } from 'react'
 import { api } from '../api'
 import { DialogShell } from './DialogShell'
@@ -411,7 +415,8 @@ export function TaskDetailsTools({
                 <>
                   <label className="form-field">
                     Title
-                    <input className="form-control"
+                    <input
+                      className="form-control"
                       required
                       maxLength={200}
                       value={form.title}
@@ -422,7 +427,8 @@ export function TaskDetailsTools({
                   </label>
                   <label className="form-field">
                     Description
-                    <textarea className="form-control"
+                    <textarea
+                      className="form-control"
                       maxLength={5000}
                       rows={3}
                       value={form.description}
@@ -433,7 +439,8 @@ export function TaskDetailsTools({
                   </label>
                   <label className="form-field">
                     Priority
-                    <select className="form-control"
+                    <select
+                      className="form-control"
                       value={form.priority}
                       onChange={(event) =>
                         setForm({ ...form, priority: event.target.value })
@@ -446,7 +453,8 @@ export function TaskDetailsTools({
                   </label>
                   <label className="form-field">
                     Due date
-                    <input className="form-control"
+                    <input
+                      className="form-control"
                       type="datetime-local"
                       value={form.due_at}
                       onChange={(event) =>
@@ -459,7 +467,8 @@ export function TaskDetailsTools({
                 <>
                   <label className="form-field">
                     Assignee
-                    <select className="form-control"
+                    <select
+                      className="form-control"
                       required
                       value={form.assigned_to}
                       onChange={(event) =>
@@ -483,7 +492,8 @@ export function TaskDetailsTools({
                   </label>
                   <label className="form-field">
                     Reviewer
-                    <select className="form-control"
+                    <select
+                      className="form-control"
                       required
                       value={form.reviewer_id}
                       onChange={(event) =>
@@ -516,7 +526,10 @@ export function TaskDetailsTools({
                 >
                   Cancel
                 </button>
-                <button className="button button-primary button-compact" disabled={busy}>
+                <button
+                  className="button button-primary button-compact"
+                  disabled={busy}
+                >
                   {busy ? 'Saving...' : 'Save changes'}
                 </button>
               </div>
@@ -584,13 +597,23 @@ export function TaskDetailsTools({
                   )}
               </div>
               <FormFeedback error={error} />
-              <ExecutionDetails execution={execution} progress={executionProgress} analysis={executionAnalysis} />
+              <ExecutionDetails
+                execution={execution}
+                progress={executionProgress}
+                analysis={executionAnalysis}
+              />
             </div>
           )}
         </DialogShell>
       )}
-      {retryConfirmationOpen && <ExecutionRetryDialog busy={executionBusy} error={error}
-        onClose={() => setRetryConfirmationOpen(false)} onConfirm={retryExecution} />}
+      {retryConfirmationOpen && (
+        <ExecutionRetryDialog
+          busy={executionBusy}
+          error={error}
+          onClose={() => setRetryConfirmationOpen(false)}
+          onConfirm={retryExecution}
+        />
+      )}
     </div>
   )
 }

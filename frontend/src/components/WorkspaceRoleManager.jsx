@@ -249,81 +249,89 @@ export default function WorkspaceRoleManager({
       </div>
 
       {editorOpen && (
-        <DialogShell title={editingRole?.id ? 'Edit role' : 'Create role'} backdropClassName="workspace-role-backdrop"
+        <DialogShell
+          title={editingRole?.id ? 'Edit role' : 'Create role'}
+          backdropClassName="workspace-role-backdrop"
           description="Choose which workspace actions this role can access."
-          dialogClassName="workspace-role-dialog" closeDisabled={saving} onClose={() => !saving && setEditorOpen(false)}>
-            <form className="workspace-role-form" onSubmit={submitRole}>
-              <label className="role-name-field form-field">
-                Role name
-                <input className="form-control"
-                  autoFocus
-                  maxLength={100}
-                  required
-                  value={roleName}
-                  onChange={(event) => setRoleName(event.target.value)}
-                  placeholder="e.g. Workflow editor"
-                />
-              </label>
-              <div className="role-permission-groups">
-                {availableSections.map((section) => {
-                  const sectionEnabled = section.permissions.every(
-                    ([permission]) => selectedPermissions.includes(permission),
-                  )
-                  return (
-                    <section
-                      className="role-permission-section"
-                      key={section.title}
-                    >
-                      <header>
-                        <div>
-                          <h3>{section.title}</h3>
-                          <p>{section.description}</p>
-                        </div>
-                        <ToggleSwitch variant="permission"
-                          label="All"
-                          checked={sectionEnabled}
-                          onChange={(checked) => setSection(section, checked)}
-                        />
-                      </header>
-                      <div className="role-permission-options">
-                        {section.permissions.map(([permission, label]) => (
-                          <ToggleSwitch variant="permission"
-                            key={permission}
-                            label={label}
-                            checked={selectedPermissions.includes(permission)}
-                            onChange={(checked) =>
-                              togglePermission(permission, checked)
-                            }
-                          />
-                        ))}
+          dialogClassName="workspace-role-dialog"
+          closeDisabled={saving}
+          onClose={() => !saving && setEditorOpen(false)}
+        >
+          <form className="workspace-role-form" onSubmit={submitRole}>
+            <label className="role-name-field form-field">
+              Role name
+              <input
+                className="form-control"
+                autoFocus
+                maxLength={100}
+                required
+                value={roleName}
+                onChange={(event) => setRoleName(event.target.value)}
+                placeholder="e.g. Workflow editor"
+              />
+            </label>
+            <div className="role-permission-groups">
+              {availableSections.map((section) => {
+                const sectionEnabled = section.permissions.every(
+                  ([permission]) => selectedPermissions.includes(permission),
+                )
+                return (
+                  <section
+                    className="role-permission-section"
+                    key={section.title}
+                  >
+                    <header>
+                      <div>
+                        <h3>{section.title}</h3>
+                        <p>{section.description}</p>
                       </div>
-                    </section>
-                  )
-                })}
-              </div>
-              {dialogError && (
-                <p className="form-error" role="alert">
-                  {dialogError}
-                </p>
-              )}
-              <div className="workspace-role-actions">
-                <button
-                  className="button button-outline"
-                  type="button"
-                  onClick={() => setEditorOpen(false)}
-                  disabled={saving}
-                >
-                  Cancel
-                </button>
-                <button
-                  className="button button-primary"
-                  type="submit"
-                  disabled={saving || !roleName.trim()}
-                >
-                  {saving ? 'Saving…' : 'Save Role'}
-                </button>
-              </div>
-            </form>
+                      <ToggleSwitch
+                        variant="permission"
+                        label="All"
+                        checked={sectionEnabled}
+                        onChange={(checked) => setSection(section, checked)}
+                      />
+                    </header>
+                    <div className="role-permission-options">
+                      {section.permissions.map(([permission, label]) => (
+                        <ToggleSwitch
+                          variant="permission"
+                          key={permission}
+                          label={label}
+                          checked={selectedPermissions.includes(permission)}
+                          onChange={(checked) =>
+                            togglePermission(permission, checked)
+                          }
+                        />
+                      ))}
+                    </div>
+                  </section>
+                )
+              })}
+            </div>
+            {dialogError && (
+              <p className="form-error" role="alert">
+                {dialogError}
+              </p>
+            )}
+            <div className="workspace-role-actions">
+              <button
+                className="button button-outline"
+                type="button"
+                onClick={() => setEditorOpen(false)}
+                disabled={saving}
+              >
+                Cancel
+              </button>
+              <button
+                className="button button-primary"
+                type="submit"
+                disabled={saving || !roleName.trim()}
+              >
+                {saving ? 'Saving…' : 'Save Role'}
+              </button>
+            </div>
+          </form>
         </DialogShell>
       )}
     </div>

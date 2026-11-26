@@ -313,7 +313,8 @@ export default function WorkflowAiBuilderDialog({
 
             <label className="ai-workflow-prompt-field form-field">
               What should this workflow do?
-              <textarea className="form-control"
+              <textarea
+                className="form-control"
                 required
                 rows={4}
                 value={prompt}
@@ -330,7 +331,8 @@ export default function WorkflowAiBuilderDialog({
             <div className="ai-workflow-settings-grid">
               <label className="form-field">
                 AI connection
-                <select className="form-control"
+                <select
+                  className="form-control"
                   value={connectionId}
                   onChange={(event) =>
                     changeRequest(() => setConnectionId(event.target.value))
@@ -355,7 +357,8 @@ export default function WorkflowAiBuilderDialog({
               </label>
               <label className="form-field">
                 Validation repairs
-                <select className="form-control"
+                <select
+                  className="form-control"
                   value={maxRepairs}
                   onChange={(event) =>
                     changeRequest(() => setMaxRepairs(event.target.value))
@@ -628,7 +631,8 @@ export default function WorkflowAiBuilderDialog({
             </p>
             <label className="ai-workflow-refine-field form-field">
               Change this workflow
-              <textarea className="form-control"
+              <textarea
+                className="form-control"
                 rows={3}
                 value={refinePrompt}
                 onChange={(event) => setRefinePrompt(event.target.value)}

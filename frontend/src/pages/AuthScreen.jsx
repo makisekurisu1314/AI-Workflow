@@ -147,7 +147,8 @@ export default function AuthScreen() {
             {mode === 'register' && (
               <label className="form-field">
                 Your name
-                <input className="form-control"
+                <input
+                  className="form-control"
                   autoComplete="name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -158,7 +159,8 @@ export default function AuthScreen() {
             )}
             <label className="form-field">
               Email address
-              <input className="form-control"
+              <input
+                className="form-control"
                 type="email"
                 autoComplete="email"
                 value={email}
@@ -170,7 +172,8 @@ export default function AuthScreen() {
             {mode !== 'forgot' && (
               <label className="form-field">
                 Password
-                <input className="form-control"
+                <input
+                  className="form-control"
                   type="password"
                   autoComplete={
                     mode === 'login' ? 'current-password' : 'new-password'
@@ -184,7 +187,7 @@ export default function AuthScreen() {
               </label>
             )}
             <FormFeedback error={error} />
-      <FormFeedback notice={notice} />
+            <FormFeedback notice={notice} />
             <button
               className="button button-primary auth-submit"
               disabled={busy}

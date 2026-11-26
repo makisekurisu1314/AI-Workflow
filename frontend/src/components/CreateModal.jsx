@@ -48,7 +48,8 @@ export function CreateModal({ kind, onClose, onCreate }) {
         </p>
         <label className="form-field">
           {isWorkspace ? 'Workspace name' : 'Workflow name'}
-          <input className="form-control"
+          <input
+            className="form-control"
             autoFocus
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -61,7 +62,8 @@ export function CreateModal({ kind, onClose, onCreate }) {
         </label>
         <label className="form-field">
           Description <span className="optional">Optional</span>
-          <textarea className="form-control"
+          <textarea
+            className="form-control"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             rows={3}
@@ -86,7 +88,10 @@ export function CreateModal({ kind, onClose, onCreate }) {
           >
             Cancel
           </button>
-          <button className="button button-primary button-compact" disabled={busy}>
+          <button
+            className="button button-primary button-compact"
+            disabled={busy}
+          >
             {busy
               ? 'Creating…'
               : isWorkspace

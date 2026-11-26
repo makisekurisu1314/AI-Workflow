@@ -58,7 +58,8 @@ export default function MyWorkspacesPage({
       <div className="my-workspaces-actions">
         <label className="my-workspaces-search">
           <Icon name="search" />
-          <input className="search-control"
+          <input
+            className="search-control"
             type="search"
             value={query}
             onChange={(event) => updateQuery(event.target.value)}

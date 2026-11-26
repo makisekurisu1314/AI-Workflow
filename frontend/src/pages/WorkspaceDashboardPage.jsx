@@ -304,11 +304,16 @@ export function WorkspaceDashboardPage({
         >
           <div className="workspace-analytics-content">
             <div className="workspace-analytics-filters">
-              <AnalyticsScopeFields period={analyticsPeriod} mode={analyticsMode}
-                onPeriodChange={setAnalyticsPeriod} onModeChange={setAnalyticsMode} />
+              <AnalyticsScopeFields
+                period={analyticsPeriod}
+                mode={analyticsMode}
+                onPeriodChange={setAnalyticsPeriod}
+                onModeChange={setAnalyticsMode}
+              />
               <label className="form-field">
                 Workflow
-                <select className="form-control form-control-compact"
+                <select
+                  className="form-control form-control-compact"
                   value={analyticsWorkflow}
                   onChange={(event) => {
                     setAnalyticsWorkflow(event.target.value)
@@ -328,7 +333,8 @@ export function WorkspaceDashboardPage({
                 analyticsMode === 'published' && (
                   <label className="form-field">
                     Version
-                    <select className="form-control form-control-compact"
+                    <select
+                      className="form-control form-control-compact"
                       value={analyticsVersion}
                       onChange={(event) =>
                         setAnalyticsVersion(event.target.value)

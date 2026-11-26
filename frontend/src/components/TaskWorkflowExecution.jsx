@@ -146,7 +146,8 @@ export function TaskWorkflowExecution({
         {entries.length > 1 && (
           <label className="form-field">
             <span>Workflow entry</span>
-            <select className="form-control form-control-compact"
+            <select
+              className="form-control form-control-compact"
               required
               disabled={!runnable || busy || loading}
               value={entry}
@@ -175,7 +176,8 @@ export function TaskWorkflowExecution({
               <span>
                 Workflow input <small>Optional · JSON object</small>
               </span>
-              <textarea className="form-control form-control-compact"
+              <textarea
+                className="form-control form-control-compact"
                 rows={3}
                 spellCheck={false}
                 disabled={!runnable || busy || loading}
@@ -279,8 +281,17 @@ export function TaskWorkflowExecution({
           )}
         </div>
       )}
-      <WorkflowTestResult execution={testRun} canvas={canvas} title="Latest workflow test" className="task-workflow-test-result" />
-      <FormFeedback error={error} notice={notice} className="task-execution-message" />
+      <WorkflowTestResult
+        execution={testRun}
+        canvas={canvas}
+        title="Latest workflow test"
+        className="task-workflow-test-result"
+      />
+      <FormFeedback
+        error={error}
+        notice={notice}
+        className="task-execution-message"
+      />
     </form>
   )
 }

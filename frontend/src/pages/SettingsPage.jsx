@@ -121,8 +121,17 @@ export default function SettingsPage({
               <p>Personalize how the app looks on this device.</p>
             </div>
           </div>
-          <ToggleSwitch label="Dark mode" description="Use a darker color theme across the app."
-            checked={appearance.darkMode} onChange={(checked) => onAppearanceChange((current) => ({ ...current, darkMode: checked }))} />
+          <ToggleSwitch
+            label="Dark mode"
+            description="Use a darker color theme across the app."
+            checked={appearance.darkMode}
+            onChange={(checked) =>
+              onAppearanceChange((current) => ({
+                ...current,
+                darkMode: checked,
+              }))
+            }
+          />
           <label className="settings-color-row">
             <span>
               <strong>Accent color</strong>
@@ -163,10 +172,22 @@ export default function SettingsPage({
             <p className="muted">Loading preferences...</p>
           ) : (
             <div className="settings-switch-list">
-              <ToggleSwitch label="In-app notifications" description="Show updates in the Notifications tab."
-                checked={preferences.in_app} onChange={(checked) => setPreferences((current) => ({ ...current, in_app: checked }))} />
-              <ToggleSwitch label="Email notifications" description="Send eligible updates to your account email."
-                checked={preferences.email} onChange={(checked) => setPreferences((current) => ({ ...current, email: checked }))} />
+              <ToggleSwitch
+                label="In-app notifications"
+                description="Show updates in the Notifications tab."
+                checked={preferences.in_app}
+                onChange={(checked) =>
+                  setPreferences((current) => ({ ...current, in_app: checked }))
+                }
+              />
+              <ToggleSwitch
+                label="Email notifications"
+                description="Send eligible updates to your account email."
+                checked={preferences.email}
+                onChange={(checked) =>
+                  setPreferences((current) => ({ ...current, email: checked }))
+                }
+              />
             </div>
           )}
         </article>
@@ -190,13 +211,27 @@ export default function SettingsPage({
                   (kind) => !preferences.disabled_kinds.includes(kind),
                 )
                 return (
-                  <ToggleSwitch key={group.label} label={group.label} description={group.description}
-                    checked={enabled} onChange={(checked) => setPreferences((current) => ({
-                      ...current,
-                      disabled_kinds: checked
-                        ? current.disabled_kinds.filter((kind) => !group.kinds.includes(kind))
-                        : [...new Set([...current.disabled_kinds, ...group.kinds])],
-                    }))} />
+                  <ToggleSwitch
+                    key={group.label}
+                    label={group.label}
+                    description={group.description}
+                    checked={enabled}
+                    onChange={(checked) =>
+                      setPreferences((current) => ({
+                        ...current,
+                        disabled_kinds: checked
+                          ? current.disabled_kinds.filter(
+                              (kind) => !group.kinds.includes(kind),
+                            )
+                          : [
+                              ...new Set([
+                                ...current.disabled_kinds,
+                                ...group.kinds,
+                              ]),
+                            ],
+                      }))
+                    }
+                  />
                 )
               })}
             </div>

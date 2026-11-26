@@ -160,7 +160,8 @@ export default function WorkspaceWorkflowsPage({
         </h2>
         <label className="small-search">
           <Icon name="search" />
-          <input className="search-control"
+          <input
+            className="search-control"
             value={search}
             onChange={(event) => onSearchChange(event.target.value)}
             placeholder="Search workflow…"
@@ -209,18 +210,17 @@ export default function WorkspaceWorkflowsPage({
                     : ['unavailable', 'no_access'].includes(triggerStatus)
                       ? 'status-unavailable'
                       : 'status-pending'
-              const triggerStatusLabel =
-                !item.published_version
-                  ? 'Draft'
-                  : triggerStatus === true
-                    ? 'Enabled'
-                    : triggerStatus === false
-                      ? 'Disabled'
-                      : triggerStatus === 'no_access'
-                        ? 'No access'
-                        : triggerStatus === 'unavailable'
-                          ? 'Unavailable'
-                          : 'Checking…'
+              const triggerStatusLabel = !item.published_version
+                ? 'Draft'
+                : triggerStatus === true
+                  ? 'Enabled'
+                  : triggerStatus === false
+                    ? 'Disabled'
+                    : triggerStatus === 'no_access'
+                      ? 'No access'
+                      : triggerStatus === 'unavailable'
+                        ? 'Unavailable'
+                        : 'Checking…'
               return (
                 <article className="reference-workflow-card" key={item.id}>
                   <button
@@ -248,9 +248,7 @@ export default function WorkspaceWorkflowsPage({
                       {item.description ||
                         `${item.published_version ? 'Published' : 'Draft'} · revision ${item.revision}`}
                     </small>
-                    <span
-                      className={`status-badge ${triggerStatusClass}`}
-                    >
+                    <span className={`status-badge ${triggerStatusClass}`}>
                       <i />
                       {triggerStatusLabel}
                     </span>
@@ -366,8 +364,8 @@ export default function WorkspaceWorkflowsPage({
                 </div>
                 <div>
                   <strong>
-                    {importPreview.preview.node_definitions?.to_install?.length ||
-                      0}
+                    {importPreview.preview.node_definitions?.to_install
+                      ?.length || 0}
                   </strong>
                   <small>Node types to install</small>
                 </div>
@@ -380,14 +378,16 @@ export default function WorkspaceWorkflowsPage({
               </div>
               <section className="workflow-import-section">
                 <h3>Workflow preview</h3>
-                <WorkflowGraphPreview compact
+                <WorkflowGraphPreview
+                  compact
                   workflow={importPreview.packageData.workflow}
                 />
               </section>
               <div className="workflow-import-review-grid">
                 <section className="workflow-import-section">
                   <h3>Node types</h3>
-                  {!!importPreview.preview.node_definitions?.to_install?.length && (
+                  {!!importPreview.preview.node_definitions?.to_install
+                    ?.length && (
                     <>
                       <p>
                         These definitions will be installed with the workflow:
@@ -413,7 +413,8 @@ export default function WorkspaceWorkflowsPage({
                       </ul>
                     </>
                   )}
-                  {!importPreview.preview.node_definitions?.to_install?.length &&
+                  {!importPreview.preview.node_definitions?.to_install
+                    ?.length &&
                     !importPreview.preview.node_definitions?.reused?.length && (
                       <p className="muted">No node types are required.</p>
                     )}
@@ -432,12 +433,15 @@ export default function WorkspaceWorkflowsPage({
                     <ul>
                       {importPreview.preview.reconfigure_required.map(
                         (item, index) => {
-                          const node = importPreview.packageData.workflow.nodes.find(
-                            (candidate) => candidate.id === item.node_id,
-                          )
+                          const node =
+                            importPreview.packageData.workflow.nodes.find(
+                              (candidate) => candidate.id === item.node_id,
+                            )
                           return (
                             <li key={`${item.node_id}:${item.field}:${index}`}>
-                              <strong>{node?.name || node?.node_type || 'Node'}</strong>
+                              <strong>
+                                {node?.name || node?.node_type || 'Node'}
+                              </strong>
                               <span>{item.field}</span>
                             </li>
                           )
@@ -454,9 +458,10 @@ export default function WorkspaceWorkflowsPage({
                   <h3>Import issues</h3>
                   <ul>
                     {importPreview.preview.issues.map((issue, index) => {
-                      const node = importPreview.packageData.workflow.nodes.find(
-                        (candidate) => candidate.id === issue.node_id,
-                      )
+                      const node =
+                        importPreview.packageData.workflow.nodes.find(
+                          (candidate) => candidate.id === issue.node_id,
+                        )
                       return (
                         <li key={`${issue.node_id}:${issue.field}:${index}`}>
                           <strong>{issue.message || issue.code}</strong>
@@ -476,9 +481,10 @@ export default function WorkspaceWorkflowsPage({
                   <ul>
                     {importPreview.preview.required_settings.map(
                       (issue, index) => {
-                        const node = importPreview.packageData.workflow.nodes.find(
-                          (candidate) => candidate.id === issue.node_id,
-                        )
+                        const node =
+                          importPreview.packageData.workflow.nodes.find(
+                            (candidate) => candidate.id === issue.node_id,
+                          )
                         return (
                           <li key={`${issue.node_id}:${issue.field}:${index}`}>
                             <strong>{issue.message || issue.code}</strong>
@@ -495,7 +501,7 @@ export default function WorkspaceWorkflowsPage({
               )}
             </div>
             <div className="workflow-import-actions">
-            <FormFeedback error={importError} />
+              <FormFeedback error={importError} />
               <div className="modal-actions">
                 <button
                   className="button button-outline button-compact"

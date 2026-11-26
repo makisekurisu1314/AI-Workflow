@@ -48,7 +48,8 @@ export function WorkflowLogoDialog({
       <div className="modal-form workspace-action-form">
         <label className="form-field">
           Workflow name
-          <input className="form-control"
+          <input
+            className="form-control"
             autoFocus
             required
             maxLength={100}
@@ -58,7 +59,8 @@ export function WorkflowLogoDialog({
         </label>
         <label className="form-field">
           Description
-          <textarea className="form-control"
+          <textarea
+            className="form-control"
             rows={3}
             maxLength={500}
             value={description}
@@ -89,7 +91,8 @@ export function WorkflowLogoDialog({
             onClick={save}
             disabled={busy || !name.trim()}
           >
-            {busy ? 'Saving…' : 'Save settings'} <Icon name="chevron" size={16} />
+            {busy ? 'Saving…' : 'Save settings'}{' '}
+            <Icon name="chevron" size={16} />
           </button>
         </div>
       </div>

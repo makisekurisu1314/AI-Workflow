@@ -14,11 +14,14 @@ export function WorkspaceCard({
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef(null)
-  const preferences =
-    readLogoStyle('workspace', workspace.id)
+  const preferences = readLogoStyle('workspace', workspace.id)
   const borderColor = preferences.borderColor || preferences.color
 
-  useDismissableLayer({ open: menuOpen, refs: [menuRef], onDismiss: () => setMenuOpen(false) })
+  useDismissableLayer({
+    open: menuOpen,
+    refs: [menuRef],
+    onDismiss: () => setMenuOpen(false),
+  })
 
   return (
     <article
@@ -66,7 +69,8 @@ export function WorkspaceCard({
         </button>
         {menuOpen && (
           <div className="workspace-overview-menu-list" role="menu">
-            <button className="menu-item"
+            <button
+              className="menu-item"
               type="button"
               role="menuitem"
               onClick={() => {

@@ -67,9 +67,12 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
     snapshotRequest
       .then((snapshot) => {
         if (!active) return
-        setAnalyticsEntryNodes(getTriggerNodes(snapshot).map((node) => ({
-          id: node.id, name: node.name || node.node_type,
-        })))
+        setAnalyticsEntryNodes(
+          getTriggerNodes(snapshot).map((node) => ({
+            id: node.id,
+            name: node.name || node.node_type,
+          })),
+        )
       })
       .catch(() => {
         if (active) setAnalyticsEntryNodes([])
@@ -199,16 +202,24 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
     }
   }
 
-
   return (
     <div className="workflow-analytics-content">
       <div className="workflow-analytics-filters">
-        <AnalyticsScopeFields period={analyticsPeriod} mode={analyticsMode} onPeriodChange={setAnalyticsPeriod}
-          onModeChange={(value) => { setAnalyticsMode(value); setAnalyticsVersion(''); setAnalyticsEntryNodeId('') }} />
+        <AnalyticsScopeFields
+          period={analyticsPeriod}
+          mode={analyticsMode}
+          onPeriodChange={setAnalyticsPeriod}
+          onModeChange={(value) => {
+            setAnalyticsMode(value)
+            setAnalyticsVersion('')
+            setAnalyticsEntryNodeId('')
+          }}
+        />
         {analyticsMode === 'published' && (
           <label className="form-field">
             Version
-            <select className="form-control form-control-compact"
+            <select
+              className="form-control form-control-compact"
               value={analyticsVersion}
               onChange={(event) => {
                 setAnalyticsVersion(event.target.value)
@@ -217,10 +228,7 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
             >
               <option value="">All versions</option>
               {analyticsVersions.map((version) => (
-                <option
-                  value={String(version.version)}
-                  key={version.version}
-                >
+                <option value={String(version.version)} key={version.version}>
                   v{version.version}
                 </option>
               ))}
@@ -229,11 +237,10 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
         )}
         <label className="form-field">
           Entry node
-          <select className="form-control form-control-compact"
+          <select
+            className="form-control form-control-compact"
             value={analyticsEntryNodeId}
-            onChange={(event) =>
-              setAnalyticsEntryNodeId(event.target.value)
-            }
+            onChange={(event) => setAnalyticsEntryNodeId(event.target.value)}
             disabled={!analyticsEntryNodes.length}
           >
             <option value="">All entry nodes</option>
@@ -257,11 +264,10 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
         </button>
         <label className="form-field">
           Recommendation type
-          <select className="form-control form-control-compact"
+          <select
+            className="form-control form-control-compact"
             value={recommendationType}
-            onChange={(event) =>
-              setRecommendationType(event.target.value)
-            }
+            onChange={(event) => setRecommendationType(event.target.value)}
           >
             <option value="performance">Performance</option>
             <option value="reliability">Reliability</option>
@@ -280,7 +286,8 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
         </button>
       </div>
       <p className="muted workflow-analytics-ai-scope">
-        AI suggestions analyze published runs from the last 30 days and do not follow the selected filters.
+        AI suggestions analyze published runs from the last 30 days and do not
+        follow the selected filters.
       </p>
       {analyticsLoading && <p className="muted">Loading analytics…</p>}
       <FormFeedback error={analyticsError} />
@@ -309,9 +316,7 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
           <div>
             <small>Average turnaround</small>
             <strong>
-              {formatDuration(
-                analyticsStats.average_turnaround_ms,
-              )}
+              {formatDuration(analyticsStats.average_turnaround_ms)}
             </strong>
           </div>
         </div>
@@ -326,11 +331,20 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
           )}
         </section>
       )}
-      <WorkflowRecommendations items={ruleRecommendations} nodes={analyticsNodes || []}
-        emptyMessage="No rule based recommendations for this period. More execution data may reveal slow or unreliable steps." />
+      <WorkflowRecommendations
+        items={ruleRecommendations}
+        nodes={analyticsNodes || []}
+        emptyMessage="No rule based recommendations for this period. More execution data may reveal slow or unreliable steps."
+      />
       <FormFeedback error={recommendationError} />
-      {recommendations && <WorkflowRecommendations title="AI recommendations" items={recommendations}
-        nodes={analyticsNodes || []} emptyMessage="No recommendations returned." />}
+      {recommendations && (
+        <WorkflowRecommendations
+          title="AI recommendations"
+          items={recommendations}
+          nodes={analyticsNodes || []}
+          emptyMessage="No recommendations returned."
+        />
+      )}
       <section className="workflow-analytics-node-list">
         <h3>Node performance</h3>
         {analyticsNodes?.length
@@ -340,17 +354,14 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
                 key={`${node.version ?? 'draft'}:${node.node_id}`}
               >
                 <div>
-                  <strong>
-                    {node.node_name || node.node_type || 'Node'}
-                  </strong>
+                  <strong>{node.node_name || node.node_type || 'Node'}</strong>
                   <small>
                     {node.total_runs} runs · {node.failed_runs} failed
                   </small>
                   <small>
-                    Avg{' '}
-                    {formatDuration(node.average_duration_ms)} ·
-                    Min {formatDuration(node.min_duration_ms)} ·
-                    Max {formatDuration(node.max_duration_ms)} ·{' '}
+                    Avg {formatDuration(node.average_duration_ms)} · Min{' '}
+                    {formatDuration(node.min_duration_ms)} · Max{' '}
+                    {formatDuration(node.max_duration_ms)} ·{' '}
                     {node.duration_samples ?? 0} samples
                   </small>
                 </div>
@@ -362,9 +373,7 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
               </div>
             ))
           : !analyticsLoading && (
-              <p className="muted">
-                No node execution data for this period.
-              </p>
+              <p className="muted">No node execution data for this period.</p>
             )}
       </section>
     </div>

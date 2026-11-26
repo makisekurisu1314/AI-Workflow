@@ -50,7 +50,11 @@ export function WorkflowActions({
     setSelectedFolder(folderId)
   }, [workflow?.id, folderId])
 
-  useDismissableLayer({ open: menuOpen, refs: [menuRef, popoverRef], onDismiss: () => setMenuOpen(false) })
+  useDismissableLayer({
+    open: menuOpen,
+    refs: [menuRef, popoverRef],
+    onDismiss: () => setMenuOpen(false),
+  })
 
   useLayoutEffect(() => {
     if (!menuOpen) {
@@ -246,11 +250,21 @@ export function WorkflowActions({
               visibility: menuPosition ? 'visible' : 'hidden',
             }}
           >
-            <button className="menu-item" type="button" role="menuitem" onClick={() => { setMenuOpen(false); setError(''); setExecutionDialog('controls') }}>
+            <button
+              className="menu-item"
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenuOpen(false)
+                setError('')
+                setExecutionDialog('controls')
+              }}
+            >
               <Icon name="settings" size={15} /> Workflow controls
             </button>
             {onLogoChange && onRename && (
-              <button className="menu-item"
+              <button
+                className="menu-item"
                 type="button"
                 role="menuitem"
                 onClick={() => {
@@ -262,7 +276,8 @@ export function WorkflowActions({
               </button>
             )}
             {onAnalytics && (
-              <button className="menu-item"
+              <button
+                className="menu-item"
                 type="button"
                 role="menuitem"
                 onClick={() => {
@@ -274,7 +289,8 @@ export function WorkflowActions({
               </button>
             )}
             {onDuplicate && (
-              <button className="menu-item"
+              <button
+                className="menu-item"
                 type="button"
                 role="menuitem"
                 onClick={duplicateWorkflow}
@@ -282,7 +298,8 @@ export function WorkflowActions({
                 <Icon name="plus" size={15} /> Duplicate workflow
               </button>
             )}
-            <button className="menu-item"
+            <button
+              className="menu-item"
               type="button"
               role="menuitem"
               onClick={exportWorkflow}
@@ -301,7 +318,8 @@ export function WorkflowActions({
               </div>
             )}
             {onFolder && (
-              <button className="menu-item"
+              <button
+                className="menu-item"
                 type="button"
                 role="menuitem"
                 onClick={() => {
@@ -365,7 +383,8 @@ export function WorkflowActions({
             {selectedFolder === '__new__' && (
               <label className="form-field">
                 New folder name
-                <input className="form-control"
+                <input
+                  className="form-control"
                   autoFocus
                   required
                   maxLength={80}
@@ -384,7 +403,10 @@ export function WorkflowActions({
               >
                 Cancel
               </button>
-              <button className="button button-primary button-compact" disabled={busy}>
+              <button
+                className="button button-primary button-compact"
+                disabled={busy}
+              >
                 {busy ? 'Saving…' : 'Add to folder'}
               </button>
             </div>
@@ -393,11 +415,21 @@ export function WorkflowActions({
       )}
 
       {dialog === 'delete' && (
-        <ConfirmationDialog title="Delete workflow?" busy={busy} error={error}
-          backdropClassName="workflow-dialog-backdrop" dialogClassName="workspace-action-dialog workflow-action-dialog"
-          confirmLabel="Delete workflow" busyLabel="Deleting..."
-          onClose={() => setDialog('')} onConfirm={confirmDelete}>
-          <p>Delete <strong>{workflow.name}</strong>? This action cannot be undone.</p>
+        <ConfirmationDialog
+          title="Delete workflow?"
+          busy={busy}
+          error={error}
+          backdropClassName="workflow-dialog-backdrop"
+          dialogClassName="workspace-action-dialog workflow-action-dialog"
+          confirmLabel="Delete workflow"
+          busyLabel="Deleting..."
+          onClose={() => setDialog('')}
+          onConfirm={confirmDelete}
+        >
+          <p>
+            Delete <strong>{workflow.name}</strong>? This action cannot be
+            undone.
+          </p>
         </ConfirmationDialog>
       )}
 
@@ -408,9 +440,17 @@ export function WorkflowActions({
           title="Activity log"
           onClose={() => setDialog('')}
         >
-          <WorkflowActivityList workflowId={workflow.id} activity={activity} versions={versions}
-            loading={historyLoading} error={error}
-            onOpenVersion={(version) => { setDialog(''); onOpenWorkflowVersion?.(version) }} />
+          <WorkflowActivityList
+            workflowId={workflow.id}
+            activity={activity}
+            versions={versions}
+            loading={historyLoading}
+            error={error}
+            onOpenVersion={(version) => {
+              setDialog('')
+              onOpenWorkflowVersion?.(version)
+            }}
+          />
         </DialogShell>
       )}
       {dialog === 'logo' && onLogoChange && onRename && (

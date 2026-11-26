@@ -9,8 +9,7 @@ import { LogoColorPicker, logoColorPresets } from './LogoColorPicker'
 export function WorkspaceRenameDialog({ workspace, busy, onClose, onSave }) {
   const [name, setName] = useState(workspace.name)
   const [description, setDescription] = useState(workspace.description || '')
-  const preferences =
-    readLogoStyle('workspace', workspace.id)
+  const preferences = readLogoStyle('workspace', workspace.id)
   const [borderColor, setBorderColor] = useState(
     preferences.borderColor || preferences.color || logoColorPresets[0].border,
   )
@@ -39,7 +38,8 @@ export function WorkspaceRenameDialog({ workspace, busy, onClose, onSave }) {
       <form className="modal-form workspace-action-form" onSubmit={submit}>
         <label className="form-field">
           Workspace name
-          <input className="form-control"
+          <input
+            className="form-control"
             autoFocus
             required
             maxLength={100}
@@ -49,7 +49,8 @@ export function WorkspaceRenameDialog({ workspace, busy, onClose, onSave }) {
         </label>
         <label className="form-field">
           Description
-          <textarea className="form-control"
+          <textarea
+            className="form-control"
             rows={3}
             value={description}
             onChange={(event) => setDescription(event.target.value)}
@@ -72,7 +73,10 @@ export function WorkspaceRenameDialog({ workspace, busy, onClose, onSave }) {
           >
             Cancel
           </button>
-          <button className="button button-primary button-compact" disabled={busy}>
+          <button
+            className="button button-primary button-compact"
+            disabled={busy}
+          >
             {busy ? 'Saving…' : 'Save changes'}
           </button>
         </div>
@@ -83,20 +87,38 @@ export function WorkspaceRenameDialog({ workspace, busy, onClose, onSave }) {
 
 export function WorkspaceDeleteDialog({ workspace, busy, onClose, onConfirm }) {
   return (
-    <ConfirmationDialog title="Delete workspace?" busy={busy} onClose={onClose}
-      confirmLabel="Delete workspace" busyLabel="Deleting..."
-      onConfirm={() => onConfirm(workspace)}>
-      <p>Delete <strong>{workspace.name}</strong>? This action cannot be undone.</p>
+    <ConfirmationDialog
+      title="Delete workspace?"
+      busy={busy}
+      onClose={onClose}
+      confirmLabel="Delete workspace"
+      busyLabel="Deleting..."
+      onConfirm={() => onConfirm(workspace)}
+    >
+      <p>
+        Delete <strong>{workspace.name}</strong>? This action cannot be undone.
+      </p>
     </ConfirmationDialog>
   )
 }
 
 export function MemberRemoveDialog({ member, busy, onClose, onConfirm }) {
   return (
-    <ConfirmationDialog title="Remove workspace member?" busy={busy} onClose={onClose}
-      confirmLabel="Remove member" busyLabel="Removing..."
-      onConfirm={async () => { await onConfirm(member); onClose() }}>
-      <p>Remove <strong>{member.name || member.email}</strong> from this workspace? They will lose access to its workflows and resources.</p>
+    <ConfirmationDialog
+      title="Remove workspace member?"
+      busy={busy}
+      onClose={onClose}
+      confirmLabel="Remove member"
+      busyLabel="Removing..."
+      onConfirm={async () => {
+        await onConfirm(member)
+        onClose()
+      }}
+    >
+      <p>
+        Remove <strong>{member.name || member.email}</strong> from this
+        workspace? They will lose access to its workflows and resources.
+      </p>
     </ConfirmationDialog>
   )
 }
@@ -128,7 +150,8 @@ export function MemberRoleDialog({ member, roles, busy, onClose, onSave }) {
         <div className="member-role-field">
           <label htmlFor="member-role-select">Workspace role</label>
           <div className="member-role-select-wrap select-with-icon">
-            <select className="form-control"
+            <select
+              className="form-control"
               id="member-role-select"
               value={roleId}
               onChange={(event) => setRoleId(event.target.value)}
@@ -155,7 +178,10 @@ export function MemberRoleDialog({ member, roles, busy, onClose, onSave }) {
           >
             Cancel
           </button>
-          <button className="button button-primary button-compact" disabled={busy || !roleId}>
+          <button
+            className="button button-primary button-compact"
+            disabled={busy || !roleId}
+          >
             {busy ? 'Saving…' : 'Save role'}
           </button>
         </div>
@@ -164,22 +190,65 @@ export function MemberRoleDialog({ member, roles, busy, onClose, onSave }) {
   )
 }
 
-export function WorkflowNodeDeleteDialog({ node, busy, error, onClose, onConfirm }) {
+export function WorkflowNodeDeleteDialog({
+  node,
+  busy,
+  error,
+  onClose,
+  onConfirm,
+}) {
   return (
-    <ConfirmationDialog title="Delete workflow node?" busy={busy} error={error} onClose={onClose}
-      confirmLabel="Delete node" busyLabel="Deleting..."
-      onConfirm={async () => { if (await onConfirm(node)) onClose() }}>
-      <p>Delete <strong>{node.name}</strong> from this workflow? This action cannot be undone.</p>
+    <ConfirmationDialog
+      title="Delete workflow node?"
+      busy={busy}
+      error={error}
+      onClose={onClose}
+      confirmLabel="Delete node"
+      busyLabel="Deleting..."
+      onConfirm={async () => {
+        if (await onConfirm(node)) onClose()
+      }}
+    >
+      <p>
+        Delete <strong>{node.name}</strong> from this workflow? This action
+        cannot be undone.
+      </p>
     </ConfirmationDialog>
   )
 }
 
-export function WorkflowEdgeDeleteDialog({ edge, sourceNode, targetNode, busy, error, onClose, onConfirm }) {
+export function WorkflowEdgeDeleteDialog({
+  edge,
+  sourceNode,
+  targetNode,
+  busy,
+  error,
+  onClose,
+  onConfirm,
+}) {
   return (
-    <ConfirmationDialog title="Delete workflow connection?" busy={busy} error={error} onClose={onClose}
-      confirmLabel="Remove connection" busyLabel="Removing..."
-      onConfirm={async () => { if (await onConfirm(edge)) onClose() }}>
-      <p>Remove the connection from <strong>{sourceNode?.name || sourceNode?.node_type || 'source node'}</strong> to <strong>{targetNode?.name || targetNode?.node_type || 'target node'}</strong>? You can save the workflow after making this change.</p>
+    <ConfirmationDialog
+      title="Delete workflow connection?"
+      busy={busy}
+      error={error}
+      onClose={onClose}
+      confirmLabel="Remove connection"
+      busyLabel="Removing..."
+      onConfirm={async () => {
+        if (await onConfirm(edge)) onClose()
+      }}
+    >
+      <p>
+        Remove the connection from{' '}
+        <strong>
+          {sourceNode?.name || sourceNode?.node_type || 'source node'}
+        </strong>{' '}
+        to{' '}
+        <strong>
+          {targetNode?.name || targetNode?.node_type || 'target node'}
+        </strong>
+        ? You can save the workflow after making this change.
+      </p>
     </ConfirmationDialog>
   )
 }
