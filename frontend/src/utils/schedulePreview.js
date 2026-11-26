@@ -96,10 +96,13 @@ export function getSchedulePreview(expression, timezone, now = new Date()) {
       minute: 'numeric',
       hourCycle: 'h23',
     })
-    outputFormatter = new Intl.DateTimeFormat(undefined, {
+    outputFormatter = new Intl.DateTimeFormat('en-GB', {
       timeZone: timezone,
-      dateStyle: 'medium',
-      timeStyle: 'short',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
     })
   } catch {
     return { error: 'Enter a valid IANA time zone to preview run times.' }

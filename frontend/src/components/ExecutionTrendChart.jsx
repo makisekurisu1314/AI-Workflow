@@ -1,3 +1,5 @@
+import { formatDate } from '../utils/format'
+
 export function ExecutionTrendChart({ points }) {
   const width = 600
   const height = 190
@@ -65,10 +67,7 @@ export function ExecutionTrendChart({ points }) {
                 className="chart-date-label"
                 textAnchor="middle"
               >
-                {new Date(point.bucket_start).toLocaleDateString(undefined, {
-                  month: 'short',
-                  day: 'numeric',
-                })}
+                {formatDate(point.bucket_start)}
               </text>
             ),
         )}

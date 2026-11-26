@@ -206,6 +206,10 @@
   overflow: hidden;
 }
 
+.activity-loading-state {
+  grid-column: 1 / -1;
+}
+
 .activity-table-head,
 .activity-table-row {
   display: grid;

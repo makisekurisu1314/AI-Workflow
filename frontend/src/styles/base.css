@@ -48,6 +48,40 @@ button {
   -webkit-mask-size: contain;
 }
 
+.app-loading-state {
+  display: flex;
+  min-height: 220px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #718092;
+  font-size: 13px;
+}
+
+.app-loading-spinner {
+  width: 20px;
+  height: 20px;
+  border: 2px solid #d8e4eb;
+  border-top-color: #258bc7;
+  border-radius: 50%;
+  animation: app-loading-spin 0.75s linear infinite;
+}
+
+@keyframes app-loading-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.site-dark-mode .app-loading-state {
+  color: #a6b3c2;
+}
+
+.site-dark-mode .app-loading-spinner {
+  border-color: #405165;
+  border-top-color: #74c8f1;
+}
+
 button:disabled {
   cursor: not-allowed;
   opacity: 0.65;

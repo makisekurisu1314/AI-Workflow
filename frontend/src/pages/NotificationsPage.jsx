@@ -287,8 +287,9 @@ export function NotificationsPage({
                   )?.name || 'Workspace'}
                 </small>
               )}
+
               <small className="notification-timestamp">
-                {formatDate(item.created_at)} · {formatTime(item.created_at)}
+                · {formatDate(item.created_at)} · {formatTime(item.created_at)}
               </small>
             </div>
             {!item.read_at && <span className="unread-dot" />}

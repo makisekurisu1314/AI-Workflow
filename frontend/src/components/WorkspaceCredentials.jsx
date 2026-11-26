@@ -1,6 +1,8 @@
 import { ConfirmationDialog } from './ConfirmationDialog'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
+import { LoadingState } from './LoadingState'
+import { useDelayedLoading } from '../hooks/useDelayedLoading'
 
 const credentialServices = {
   discord: {
@@ -63,6 +65,7 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
   const [aiModel, setAiModel] = useState('')
   const [aiCredentialId, setAiCredentialId] = useState('')
   const [loading, setLoading] = useState(true)
+  const showLoading = useDelayedLoading(loading)
   const [saving, setSaving] = useState(false)
   const [savingAi, setSavingAi] = useState(false)
   const [connectingProvider, setConnectingProvider] = useState('')
@@ -494,8 +497,8 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
 
         <div className="reference-card credentials-list-card">
           <h3>Service connections</h3>
-          {loading ? (
-            <p className="muted">Loading connections...</p>
+          {showLoading ? (
+            <LoadingState label="Loading connections…" />
           ) : credentials.length ? (
             <div className="credential-list">
               {credentials.map((item) => (
@@ -651,8 +654,8 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
         )}
         <div className="reference-card credentials-list-card">
           <h3>AI connections</h3>
-          {loading ? (
-            <p className="muted">Loading connections...</p>
+          {showLoading ? (
+            <LoadingState label="Loading connections…" />
           ) : aiConnections.length || platformDefault?.enabled ? (
             <div className="credential-list">
               {platformDefault?.enabled &&

@@ -10,6 +10,9 @@ import { Icon } from '../components/Icon'
 import { Pagination } from '../components/Pagination'
 import { DialogShell } from '../components/DialogShell'
 import { TaskDetailsTools } from '../components/TaskDetailsTools'
+import { LoadingState } from '../components/LoadingState'
+import { useDelayedLoading } from '../hooks/useDelayedLoading'
+import { ToggleSwitch } from '../components/ToggleSwitch'
 
 const pageSize = 8
 
@@ -29,6 +32,7 @@ export default function WorkspaceTasksPage({
   const [tasks, setTasks] = useState([])
   const [roles, setRoles] = useState([])
   const [loading, setLoading] = useState(true)
+  const showLoading = useDelayedLoading(loading)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [filter, setFilter] = useState('all')
@@ -42,8 +46,10 @@ export default function WorkspaceTasksPage({
   const [taskToCancel, setTaskToCancel] = useState(null)
   const [cancelError, setCancelError] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
+  const [createError, setCreateError] = useState('')
   const [batchCreate, setBatchCreate] = useState(false)
   const [batchAssignees, setBatchAssignees] = useState([])
+  const [batchAssigneeSearch, setBatchAssigneeSearch] = useState('')
   const batchRequest = useRef(null)
   const listRequest = useRef(0)
   const [listScope, setListScope] = useState('workspace')
@@ -167,7 +173,7 @@ export default function WorkspaceTasksPage({
   async function createTask(event) {
     event.preventDefault()
     setBusy(true)
-    setError('')
+    setCreateError('')
     try {
       const workflow = publishedWorkflows.find(
         (item) => item.id === createForm.workflow_id,
@@ -230,7 +236,7 @@ export default function WorkspaceTasksPage({
       )
       await loadTasks()
     } catch (err) {
-      setError(
+      setCreateError(
         err.code === 'TASK_FORBIDDEN'
           ? 'Task creation needs tasks.manage. The assignee needs tasks.work, and the reviewer needs tasks.review. Everyone involved also needs workflows.read.'
           : err.message,
@@ -494,187 +500,297 @@ export default function WorkspaceTasksPage({
           <button
             className="button button-primary"
             type="button"
-            onClick={() => setCreateOpen((open) => !open)}
+            onClick={() => {
+              setCreateError('')
+              setCreateOpen(true)
+            }}
           >
-            <Icon name="plus" size={15} /> {createOpen ? 'Close' : 'New task'}
+            <Icon name="plus" size={15} /> New task
           </button>
         )}
       </div>
 
       {createOpen && (
-        <form
-          className="reference-card workspace-task-create"
-          onSubmit={createTask}
+        <DialogShell
+          title="Create a task"
+          description="Assign a published workflow to one or more workspace members."
+          closeDisabled={busy}
+          onClose={() => setCreateOpen(false)}
+          dialogClassName="workspace-task-create-dialog"
         >
-          <h3>Create a task</h3>
-          <label className="task-checkbox-label">
-            <input
-              type="checkbox"
-              checked={batchCreate}
-              onChange={(event) => setBatchCreate(event.target.checked)}
-            />
-            Create one task per assignee (up to 25)
-          </label>
-          <label className="form-field">
-            Title
-            <input
-              className="form-control"
-              required
-              maxLength={200}
-              value={createForm.title}
-              onChange={(event) =>
-                setCreateForm({ ...createForm, title: event.target.value })
-              }
-            />
-          </label>
-          <label className="form-field">
-            Description
-            <textarea
-              className="form-control"
-              rows={3}
-              value={createForm.description}
-              onChange={(event) =>
-                setCreateForm({
-                  ...createForm,
-                  description: event.target.value,
-                })
-              }
-            />
-          </label>
-          <div className="workspace-task-form-grid">
+          <form
+            className="workspace-task-create workspace-task-create-modal"
+            onSubmit={createTask}
+          >
             <label className="form-field">
-              Published workflow
-              <select
-                className="form-control"
-                required
-                value={createForm.workflow_id}
-                onChange={(event) =>
-                  setCreateForm({
-                    ...createForm,
-                    workflow_id: event.target.value,
-                  })
-                }
-              >
-                <option value="">Choose workflow</option>
-                {publishedWorkflows.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name} · v{item.published_version}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="form-field">
-              Priority
-              <select
-                className="form-control"
-                value={createForm.priority}
-                onChange={(event) =>
-                  setCreateForm({ ...createForm, priority: event.target.value })
-                }
-              >
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-                <option value="urgent">Urgent</option>
-              </select>
-            </label>
-            <label className="form-field">
-              {batchCreate ? 'Assignees (select multiple members)' : 'Assignee'}
-              <select
-                className="form-control"
-                required
-                multiple={batchCreate}
-                value={batchCreate ? batchAssignees : createForm.assigned_to}
-                onChange={(event) => {
-                  if (batchCreate) {
-                    const ids = Array.from(
-                      event.target.selectedOptions,
-                      (option) => option.value,
-                    ).filter(Boolean)
-                    setBatchAssignees(ids)
-                    if (ids.includes(createForm.reviewer_id))
-                      setCreateForm({ ...createForm, reviewer_id: '' })
-                  } else
-                    setCreateForm({
-                      ...createForm,
-                      assigned_to: event.target.value,
-                      reviewer_id:
-                        createForm.reviewer_id === event.target.value
-                          ? ''
-                          : createForm.reviewer_id,
-                    })
-                }}
-              >
-                <option value="">Choose member</option>
-                {taskAssignees.map((item) => (
-                  <option key={item.user_id} value={item.user_id}>
-                    {item.name || item.email}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="form-field">
-              Reviewer
-              <select
-                className="form-control"
-                required
-                value={createForm.reviewer_id}
-                onChange={(event) =>
-                  setCreateForm({
-                    ...createForm,
-                    reviewer_id: event.target.value,
-                  })
-                }
-              >
-                <option value="">Choose reviewer</option>
-                {taskReviewers
-                  .filter((item) =>
-                    batchCreate
-                      ? !batchAssignees.includes(item.user_id)
-                      : item.user_id !== createForm.assigned_to,
-                  )
-                  .map((item) => (
-                    <option key={item.user_id} value={item.user_id}>
-                      {item.name || item.email}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <label className="form-field">
-              Due date
+              Title
               <input
                 className="form-control"
-                type="datetime-local"
-                value={createForm.due_at}
+                required
+                maxLength={200}
+                value={createForm.title}
                 onChange={(event) =>
-                  setCreateForm({ ...createForm, due_at: event.target.value })
+                  setCreateForm({ ...createForm, title: event.target.value })
                 }
               />
             </label>
-          </div>
-          {!publishedWorkflows.length && (
-            <p className="muted">
-              Publish a workflow before assigning it as a task.
-            </p>
-          )}
-          {(!taskAssignees.length || !taskReviewers.length) && (
-            <p className="muted">
-              Choose members with task work and review permissions before
-              creating a task.
-            </p>
-          )}
-          <button
-            className="button button-primary"
-            disabled={
-              busy ||
-              !publishedWorkflows.length ||
-              !taskAssignees.length ||
-              !taskReviewers.length
-            }
-          >
-            {busy ? 'Creating…' : batchCreate ? 'Create tasks' : 'Create task'}
-          </button>
-        </form>
+            <label className="form-field">
+              Description
+              <textarea
+                className="form-control"
+                rows={3}
+                value={createForm.description}
+                onChange={(event) =>
+                  setCreateForm({
+                    ...createForm,
+                    description: event.target.value,
+                  })
+                }
+              />
+            </label>
+            <div className="workspace-task-form-grid">
+              <label className="form-field">
+                Published workflow
+                <select
+                  className="form-control"
+                  required
+                  value={createForm.workflow_id}
+                  onChange={(event) =>
+                    setCreateForm({
+                      ...createForm,
+                      workflow_id: event.target.value,
+                    })
+                  }
+                >
+                  <option value="">Choose workflow</option>
+                  {publishedWorkflows.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name} · v{item.published_version}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="form-field">
+                Priority
+                <select
+                  className="form-control"
+                  value={createForm.priority}
+                  onChange={(event) =>
+                    setCreateForm({
+                      ...createForm,
+                      priority: event.target.value,
+                    })
+                  }
+                >
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                  <option value="urgent">Urgent</option>
+                </select>
+              </label>
+              {!batchCreate && (
+                <label className="form-field">
+                  Assignee
+                  <select
+                    className="form-control"
+                    required
+                    value={createForm.assigned_to}
+                    onChange={(event) =>
+                      setCreateForm({
+                        ...createForm,
+                        assigned_to: event.target.value,
+                        reviewer_id:
+                          createForm.reviewer_id === event.target.value
+                            ? ''
+                            : createForm.reviewer_id,
+                      })
+                    }
+                  >
+                    <option value="">Choose member</option>
+                    {taskAssignees.map((item) => (
+                      <option key={item.user_id} value={item.user_id}>
+                        {item.name || item.email}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label className="form-field">
+                Reviewer
+                <select
+                  className="form-control"
+                  required
+                  value={createForm.reviewer_id}
+                  onChange={(event) =>
+                    setCreateForm({
+                      ...createForm,
+                      reviewer_id: event.target.value,
+                    })
+                  }
+                >
+                  <option value="">Choose reviewer</option>
+                  {taskReviewers
+                    .filter((item) =>
+                      batchCreate
+                        ? !batchAssignees.includes(item.user_id)
+                        : item.user_id !== createForm.assigned_to,
+                    )
+                    .map((item) => (
+                      <option key={item.user_id} value={item.user_id}>
+                        {item.name || item.email}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label className="form-field">
+                Due date
+                <input
+                  className="form-control"
+                  type="datetime-local"
+                  value={createForm.due_at}
+                  onChange={(event) =>
+                    setCreateForm({ ...createForm, due_at: event.target.value })
+                  }
+                />
+              </label>
+            </div>
+            <ToggleSwitch
+              className="workspace-task-batch-toggle"
+              label="Create one task per assignee"
+              description="Select multiple members below, up to 25 people."
+              checked={batchCreate}
+              onChange={(checked) => {
+                setBatchCreate(checked)
+                if (!checked) {
+                  setBatchAssignees([])
+                  setBatchAssigneeSearch('')
+                }
+              }}
+            />
+            {batchCreate && (
+              <section className="workspace-task-assignee-picker">
+                <div className="workspace-task-assignee-picker-heading">
+                  <div>
+                    <strong>Assignees</strong>
+                    <small>Select up to 25 members</small>
+                  </div>
+                  <span>{batchAssignees.length} / 25 selected</span>
+                </div>
+                <input
+                  className="form-control form-control-compact"
+                  type="search"
+                  value={batchAssigneeSearch}
+                  onChange={(event) =>
+                    setBatchAssigneeSearch(event.target.value)
+                  }
+                  placeholder="Search members"
+                  aria-label="Search task assignees"
+                />
+                <div
+                  className="workspace-task-assignee-list"
+                  role="group"
+                  aria-label="Select task assignees"
+                >
+                  {taskAssignees
+                    .filter((member) =>
+                      `${member.name || ''} ${member.email || ''}`
+                        .toLowerCase()
+                        .includes(batchAssigneeSearch.trim().toLowerCase()),
+                    )
+                    .map((member) => {
+                      const selected = batchAssignees.includes(member.user_id)
+                      return (
+                        <label
+                          className="workspace-task-assignee-option"
+                          key={member.user_id}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={selected}
+                            disabled={!selected && batchAssignees.length >= 25}
+                            onChange={(event) => {
+                              if (event.target.checked) {
+                                setBatchAssignees((current) =>
+                                  current.length < 25 &&
+                                  !current.includes(member.user_id)
+                                    ? [...current, member.user_id]
+                                    : current,
+                                )
+                                if (createForm.reviewer_id === member.user_id)
+                                  setCreateForm({
+                                    ...createForm,
+                                    reviewer_id: '',
+                                  })
+                              } else {
+                                setBatchAssignees((current) =>
+                                  current.filter((id) => id !== member.user_id),
+                                )
+                              }
+                            }}
+                          />
+                          <span>
+                            <strong>{member.name || 'Workspace member'}</strong>
+                            <small>{member.email || member.user_id}</small>
+                          </span>
+                        </label>
+                      )
+                    })}
+                  {!taskAssignees.length && (
+                    <p className="muted">No eligible members are available.</p>
+                  )}
+                  {taskAssignees.length > 0 &&
+                    !taskAssignees.some((member) =>
+                      `${member.name || ''} ${member.email || ''}`
+                        .toLowerCase()
+                        .includes(batchAssigneeSearch.trim().toLowerCase()),
+                    ) && <p className="muted">No members match your search.</p>}
+                </div>
+              </section>
+            )}
+            {!publishedWorkflows.length && (
+              <p className="muted">
+                Publish a workflow before assigning it as a task.
+              </p>
+            )}
+            {(!taskAssignees.length || !taskReviewers.length) && (
+              <p className="muted">
+                Choose members with task work and review permissions before
+                creating a task.
+              </p>
+            )}
+            {createError && (
+              <p className="form-alert" role="alert">
+                {createError}
+              </p>
+            )}
+            <div className="workspace-task-create-modal-actions">
+              <button
+                className="button button-subtle"
+                type="button"
+                disabled={busy}
+                onClick={() => setCreateOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                className="button button-primary"
+                disabled={
+                  busy ||
+                  (batchCreate && !batchAssignees.length) ||
+                  !publishedWorkflows.length ||
+                  !taskAssignees.length ||
+                  !taskReviewers.length
+                }
+              >
+                {busy
+                  ? 'Creating…'
+                  : batchCreate
+                    ? 'Create tasks'
+                    : 'Create task'}
+              </button>
+            </div>
+          </form>
+        </DialogShell>
       )}
 
       {error && !selectedId && (
@@ -763,8 +879,8 @@ export default function WorkspaceTasksPage({
       </div>
 
       <div className="workspace-task-list">
-        {loading ? (
-          <div className="reference-empty">Loading tasks…</div>
+        {showLoading ? (
+          <LoadingState label="Loading tasks…" />
         ) : (
           visibleTasks.map((task) => (
             <article

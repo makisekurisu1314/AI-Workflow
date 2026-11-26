@@ -501,6 +501,51 @@
   border-color: var(--dark-border);
 }
 
+.site-dark-mode .workspace-task-create.workspace-task-create-modal {
+  border: 0;
+  background: transparent;
+}
+
+.site-dark-mode .workspace-task-batch-toggle {
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .workspace-task-assignee-picker {
+  border-color: var(--dark-border);
+  background: var(--dark-surface);
+}
+
+.site-dark-mode .workspace-task-assignee-picker-heading strong,
+.site-dark-mode .workspace-task-assignee-option strong {
+  color: var(--dark-text);
+}
+
+.site-dark-mode .workspace-task-assignee-picker-heading > span {
+  color: var(--dark-text);
+  background: var(--dark-surface-raised);
+}
+
+.site-dark-mode .workspace-task-assignee-list {
+  border-color: var(--dark-border);
+  background: var(--dark-surface-raised);
+}
+
+.site-dark-mode .workspace-task-assignee-option + .workspace-task-assignee-option {
+  border-color: var(--dark-border);
+}
+
+.site-dark-mode .workspace-task-assignee-option:hover {
+  background: #34465e;
+}
+
+.site-dark-mode .workspace-task-create-dialog .modal-head h2 {
+  color: var(--dark-text);
+}
+
+.site-dark-mode .workspace-task-create-dialog .modal-head p {
+  color: var(--dark-muted);
+}
+
 .site-dark-mode .notification-row.unread,
 .site-dark-mode .notification-row:hover,
 .site-dark-mode .workspace-task-summary:hover,
