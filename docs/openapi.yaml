@@ -13629,6 +13629,7 @@ components:
       type: object
       additionalProperties: false
       required: [x, y]
+      description: Canvas coordinates in pixels. Zoom and pan affect display only and are not applied to stored values.
       properties:
         x:
           type: number

@@ -30,8 +30,9 @@ pub const MAX_DRAFT_NODES: usize = 20;
 pub const MAX_DRAFT_EDGES: usize = 50;
 pub const MAX_CATALOG_TYPES: usize = 16;
 const MAX_CATALOG_CONTEXT_BYTES: usize = 24000;
-const CANVAS_COORDINATE_OFFSET: f64 = 500000.0;
-const CANVAS_COORDINATE_SCALE: f64 = 1000.0;
+const LEGACY_CANVAS_COORDINATE_OFFSET: f64 = 500000.0;
+const LEGACY_CANVAS_COORDINATE_SCALE: f64 = 1000.0;
+const LEGACY_CANVAS_COORDINATE_RANGE: f64 = 1000.0;
 
 pub(super) fn default_max_repairs() -> u8 {
     1
@@ -42,13 +43,17 @@ pub(super) fn default_semantic_review() -> bool {
 }
 
 fn canvas_position(position: &Position) -> (f64, f64) {
-    if position.x.abs() <= 100.0 && position.y.abs() <= 100.0 {
-        (position.x * 12.0, position.y * 7.0)
-    } else {
+    if (position.x - LEGACY_CANVAS_COORDINATE_OFFSET).abs()
+        <= LEGACY_CANVAS_COORDINATE_RANGE
+        && (position.y - LEGACY_CANVAS_COORDINATE_OFFSET).abs()
+            <= LEGACY_CANVAS_COORDINATE_RANGE
+    {
         (
-            (position.x - CANVAS_COORDINATE_OFFSET) * CANVAS_COORDINATE_SCALE,
-            (position.y - CANVAS_COORDINATE_OFFSET) * CANVAS_COORDINATE_SCALE,
+            (position.x - LEGACY_CANVAS_COORDINATE_OFFSET) * LEGACY_CANVAS_COORDINATE_SCALE,
+            (position.y - LEGACY_CANVAS_COORDINATE_OFFSET) * LEGACY_CANVAS_COORDINATE_SCALE,
         )
+    } else {
+        (position.x, position.y)
     }
 }
 
@@ -857,7 +862,10 @@ async fn assemble(
         }
         let existing_position = base
             .and_then(|workflow| workflow.nodes.iter().find(|old| old.id == ids[&node.key]))
-            .map(|old| old.position.clone());
+            .map(|old| {
+                let (x, y) = canvas_position(&old.position);
+                Position { x, y }
+            });
         let position = if let Some(position) = existing_position {
             position
         } else {
@@ -869,8 +877,8 @@ async fn assemble(
                 index as f64 * 280.0
             };
             Position {
-                x: CANVAS_COORDINATE_OFFSET + x / CANVAS_COORDINATE_SCALE,
-                y: CANVAS_COORDINATE_OFFSET + base_bottom / CANVAS_COORDINATE_SCALE,
+                x,
+                y: base_bottom,
             }
         };
         nodes.push(Node {

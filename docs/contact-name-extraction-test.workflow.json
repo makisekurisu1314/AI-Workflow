@@ -1,0 +1,93 @@
+{
+  "format": "ai_workflow.workflow",
+  "format_version": 1,
+  "workflow": {
+    "name": "Contact Name Extraction Test",
+    "description": "Extract a contact name from text and check it against the expected result.",
+    "variables": {},
+    "nodes": [
+      {
+        "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "node_type": "manual_trigger",
+        "name": "Manual Trigger",
+        "setting": {},
+        "bindings": {},
+        "node_type_version": 1,
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+        "node_type": "ai_extract_data",
+        "name": "Extract Contact Name",
+        "setting": {
+          "instruction": "Extract the customer contact's full name exactly as written.",
+          "max_output_tokens": 1024,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "bindings": {
+          "input": {
+            "source": "input",
+            "field": "text"
+          }
+        },
+        "node_type_version": 1,
+        "position": {
+          "x": 300,
+          "y": 0
+        }
+      },
+      {
+        "id": "01ARZ3NDEKTSV4RRFFQ69G5FAX",
+        "node_type": "condition",
+        "name": "Check Contact Name",
+        "setting": {
+          "variable": "expected_name",
+          "operator": "equals"
+        },
+        "bindings": {
+          "value": {
+            "source": "node_output",
+            "node_id": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+            "field": "data",
+            "pointer": "/name"
+          }
+        },
+        "node_type_version": 1,
+        "position": {
+          "x": 600,
+          "y": 0
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "01ARZ3NDEKTSV4RRFFQ69G5FAY",
+        "source_node_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "target_node_id": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+        "source_port": "next",
+        "target_port": "in"
+      },
+      {
+        "id": "01ARZ3NDEKTSV4RRFFQ69G5FAZ",
+        "source_node_id": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+        "target_node_id": "01ARZ3NDEKTSV4RRFFQ69G5FAX",
+        "source_port": "next",
+        "target_port": "in"
+      }
+    ]
+  }
+}

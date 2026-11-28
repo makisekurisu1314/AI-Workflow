@@ -71,6 +71,101 @@
   flex: 0 0 auto;
 }
 
+.workflow-import-source-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(88vh, 760px);
+  overflow: hidden;
+}
+
+.workflow-import-source-dialog > .modal-head {
+  flex: 0 0 auto;
+}
+
+.workflow-import-source-content {
+  display: grid;
+  gap: 16px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.workflow-import-source-content > section {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid #e4eaf0;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.workflow-import-source-content > section .button {
+  margin-top: 4px;
+}
+
+.workflow-import-source-content > label {
+  display: grid;
+  gap: 8px;
+  color: #405066;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.workflow-import-source-content textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 190px;
+  padding: 11px 12px;
+  border: 1px solid #d6e2eb;
+  border-radius: 8px;
+  color: #33445a;
+  background: #fff;
+  font: 12px/1.5 Consolas, monospace;
+  resize: vertical;
+}
+
+.workflow-import-source-content textarea:focus {
+  border-color: #3293d1;
+  outline: 0;
+  box-shadow: 0 0 0 3px #3293d11b;
+}
+
+.workflow-import-source-content h3,
+.workflow-import-source-content p {
+  margin: 0;
+}
+
+.workflow-import-source-content h3 {
+  color: #344256;
+  font-size: 13px;
+}
+
+.workflow-import-source-content p,
+.workflow-import-source-divider {
+  color: #8491a0;
+  font-size: 11px;
+}
+
+.workflow-import-source-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.workflow-import-source-divider::before,
+.workflow-import-source-divider::after {
+  flex: 1;
+  height: 1px;
+  background: #e7ecf2;
+  content: '';
+}
+
+.workflow-import-source-content .form-alert {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .workflow-import-dialog-content {
   display: flex;
   flex: 1 1 auto;

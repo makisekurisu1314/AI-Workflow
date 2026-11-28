@@ -715,8 +715,8 @@ export function WorkflowNodeInspector({
                 <input
                   type="number"
                   disabled={readOnly}
-                  min="-1000000000"
-                  max="1000000000"
+                  min="-1000000"
+                  max="1000000"
                   step="0.01"
                   value={roundCoordinateUp(position.x)}
                   onBlur={() =>
@@ -738,8 +738,8 @@ export function WorkflowNodeInspector({
                 <input
                   type="number"
                   disabled={readOnly}
-                  min="-1000000000"
-                  max="1000000000"
+                  min="-1000000"
+                  max="1000000"
                   step="0.01"
                   value={roundCoordinateUp(position.y)}
                   onBlur={() =>

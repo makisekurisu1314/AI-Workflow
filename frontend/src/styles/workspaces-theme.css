@@ -717,13 +717,26 @@
 
 .site-dark-mode .modal-head h2,
 .site-dark-mode .modal-form label,
-.site-dark-mode .workspace-action-form label {
+.site-dark-mode .workspace-action-form label,
+.site-dark-mode .workflow-import-source-content h3 {
   color: var(--dark-text);
 }
 
+.site-dark-mode .workflow-import-source-content > section {
+  border-color: var(--dark-border);
+  background: var(--dark-surface-raised);
+}
+
 .site-dark-mode .modal-head p,
-.site-dark-mode .modal-form > p {
+.site-dark-mode .modal-form > p,
+.site-dark-mode .workflow-import-source-content p,
+.site-dark-mode .workflow-import-source-divider {
   color: var(--dark-muted);
+}
+
+.site-dark-mode .workflow-import-source-divider::before,
+.site-dark-mode .workflow-import-source-divider::after {
+  background: var(--dark-border);
 }
 
 .site-dark-mode .workflow-zoom-controls button:hover,
@@ -738,6 +751,7 @@
 .site-dark-mode .workflow-action-dialog .workspace-action-form input,
 .site-dark-mode .workflow-action-dialog .workspace-action-form select,
 .site-dark-mode .workflow-action-dialog .workspace-action-form textarea,
+.site-dark-mode .workflow-import-source-content textarea,
 .site-dark-mode .workflow-setting-field input:not([type='checkbox']),
 .site-dark-mode .workflow-setting-field select,
 .site-dark-mode .workflow-setting-field textarea,

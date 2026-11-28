@@ -203,25 +203,16 @@ export default function WorkspaceWorkflowsPage({
   const [recommendationBusy, setRecommendationBusy] = useState(false)
   const [recommendationError, setRecommendationError] = useState('')
   const [importPreview, setImportPreview] = useState(null)
+  const [importSourceOpen, setImportSourceOpen] = useState(false)
+  const [importJsonText, setImportJsonText] = useState('')
   const [importBusy, setImportBusy] = useState(false)
   const [importError, setImportError] = useState('')
   const importFileRef = useRef(null)
 
-  async function readImportFile(event) {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file) return
+  async function previewImportPackage(packageData) {
     setImportBusy(true)
     setImportError('')
     try {
-      let packageData
-      try {
-        packageData = JSON.parse(await file.text())
-      } catch {
-        throw new Error(
-          'This file is not valid workflow JSON. Export the workflow again, then choose the new .json file.',
-        )
-      }
       const preview = await api(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/workflows/import/preview`,
         {
@@ -230,11 +221,41 @@ export default function WorkspaceWorkflowsPage({
         },
       )
       setImportPreview({ packageData, preview })
+      setImportSourceOpen(false)
+      setImportJsonText('')
     } catch (error) {
-      setImportError(error.message || 'Could not read this workflow file.')
+      setImportError(error.message || 'Could not preview this workflow.')
     } finally {
       setImportBusy(false)
     }
+  }
+
+  async function readImportFile(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    setImportError('')
+    try {
+      const packageData = JSON.parse(await file.text())
+      await previewImportPackage(packageData)
+    } catch (error) {
+      setImportError(
+        error instanceof SyntaxError
+          ? 'This file is not valid workflow JSON. Export the workflow again, then choose the new .json file.'
+          : error.message || 'Could not read this workflow file.',
+      )
+    }
+  }
+
+  async function previewImportText() {
+    let packageData
+    try {
+      packageData = JSON.parse(importJsonText)
+    } catch {
+      setImportError('The pasted content is not valid JSON.')
+      return
+    }
+    await previewImportPackage(packageData)
   }
 
   async function importWorkflow() {
@@ -519,9 +540,12 @@ export default function WorkspaceWorkflowsPage({
               className="button button-outline"
               type="button"
               disabled={importBusy}
-              onClick={() => importFileRef.current?.click()}
+              onClick={() => {
+                setImportError('')
+                setImportSourceOpen(true)
+              }}
             >
-              <Icon name="upload" /> {importBusy ? 'Checking…' : 'Import'}
+              <Icon name="upload" /> Import
             </button>
             <button className="button button-outline" onClick={onOpenAiBuilder}>
               <Icon name="spark" /> AI Builder
@@ -1111,7 +1135,64 @@ export default function WorkspaceWorkflowsPage({
           </div>
         </DialogShell>
       )}
-      {importError && !importPreview && (
+      {importSourceOpen && (
+        <DialogShell
+          title="Import workflow"
+          onClose={() => !importBusy && setImportSourceOpen(false)}
+          dialogClassName="workspace-action-dialog workflow-import-source-dialog"
+        >
+          <div className="workflow-import-source-content workspace-action-form">
+            <section>
+              <h3>Choose a JSON file</h3>
+              <p>Upload a workflow package exported from this system.</p>
+              <button
+                className="button button-outline"
+                type="button"
+                disabled={importBusy}
+                onClick={() => importFileRef.current?.click()}
+              >
+                <Icon name="upload" /> Choose JSON file
+              </button>
+            </section>
+            <div className="workflow-import-source-divider">or paste JSON</div>
+            <label>
+              Workflow JSON
+              <textarea
+                rows={10}
+                spellCheck={false}
+                value={importJsonText}
+                onChange={(event) => setImportJsonText(event.target.value)}
+                placeholder="Paste the exported workflow JSON here"
+                disabled={importBusy}
+              />
+            </label>
+            {importError && (
+              <div className="form-alert" role="alert">
+                {importError}
+              </div>
+            )}
+            <div className="modal-actions">
+              <button
+                className="button button-outline"
+                type="button"
+                disabled={importBusy}
+                onClick={() => setImportSourceOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                className="button button-primary"
+                type="button"
+                disabled={importBusy || !importJsonText.trim()}
+                onClick={previewImportText}
+              >
+                {importBusy ? 'Checking…' : 'Preview JSON'}
+              </button>
+            </div>
+          </div>
+        </DialogShell>
+      )}
+      {importError && !importPreview && !importSourceOpen && (
         <div className="form-alert workflow-import-error" role="alert">
           {importError}
         </div>
