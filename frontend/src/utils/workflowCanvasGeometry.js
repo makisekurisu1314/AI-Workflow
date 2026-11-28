@@ -3,9 +3,10 @@ import { edgeIdentity, roundCoordinateUp } from './workflowGraph'
 export const NODE_TYPE_DRAG = 'application/x-flowpilot-node-type'
 export const EXISTING_NODE_DRAG = 'application/x-flowpilot-existing-node'
 export const EDGE_SOURCE_DRAG = 'application/x-flowpilot-edge-source'
-export const CANVAS_COORDINATE_OFFSET = 500000
-export const CANVAS_COORDINATE_SCALE = 1000
-export const MAX_CANVAS_COORDINATE = 1000000000
+const LEGACY_CANVAS_COORDINATE_OFFSET = 500000
+const LEGACY_CANVAS_COORDINATE_SCALE = 1000
+const LEGACY_CANVAS_COORDINATE_RANGE = 1000
+export const MAX_CANVAS_COORDINATE = 1000000
 
 export function clamp(value, minimum, maximum) {
   return Math.min(maximum, Math.max(minimum, value))
@@ -14,12 +15,28 @@ export function clamp(value, minimum, maximum) {
 export function nodeCanvasPosition(node) {
   const x = Number(node.position?.x) || 0
   const y = Number(node.position?.y) || 0
-  if (Math.abs(x) <= 100 && Math.abs(y) <= 100) {
-    return { x: x * 12, y: y * 7 }
+  if (
+    Math.abs(x - LEGACY_CANVAS_COORDINATE_OFFSET) <=
+      LEGACY_CANVAS_COORDINATE_RANGE &&
+    Math.abs(y - LEGACY_CANVAS_COORDINATE_OFFSET) <=
+      LEGACY_CANVAS_COORDINATE_RANGE
+  ) {
+    return {
+      x: (x - LEGACY_CANVAS_COORDINATE_OFFSET) * LEGACY_CANVAS_COORDINATE_SCALE,
+      y: (y - LEGACY_CANVAS_COORDINATE_OFFSET) * LEGACY_CANVAS_COORDINATE_SCALE,
+    }
   }
+  return { x, y }
+}
+
+export function normalizeCanvasPositions(canvas) {
+  if (!canvas || !Array.isArray(canvas.nodes)) return canvas
   return {
-    x: (x - CANVAS_COORDINATE_OFFSET) * CANVAS_COORDINATE_SCALE,
-    y: (y - CANVAS_COORDINATE_OFFSET) * CANVAS_COORDINATE_SCALE,
+    ...canvas,
+    nodes: canvas.nodes.map((node) => ({
+      ...node,
+      position: nodeCanvasPosition(node),
+    })),
   }
 }
 
