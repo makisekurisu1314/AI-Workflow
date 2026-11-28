@@ -1,3 +1,11 @@
+import { useDismissableLayer } from '../hooks/useDismissableLayer'
+import { readSiteAppearance } from '../utils/appearance'
+import { SignOutDialog } from '../components/SignOutDialog'
+import { WorkflowTestResult } from '../components/WorkflowTestResult'
+import { LoadingState } from '../components/LoadingState'
+import { createRequestKey } from '../utils/requestKey'
+import { ConfirmationDialog } from '../components/ConfirmationDialog'
+import { readLogoStyle, writeLogoStyle } from '../utils/logoStyle'
 import React, {
   useEffect,
   useLayoutEffect,
@@ -43,29 +51,8 @@ import MyWorkspacesPage from './MyWorkspacesPage'
 import HelpCenterPage from './HelpCenterPage'
 import SettingsPage from './SettingsPage'
 import { useWorkspaceStats } from '../hooks/useWorkspaceStats'
+import { useDelayedLoading } from '../hooks/useDelayedLoading'
 import { formatDate, humanizeKind } from '../utils/format'
-import {
-  orderNodesByFlow,
-  workflowNodeOrder,
-} from '../utils/workflowNodeOrder'
-
-const defaultSiteAppearance = {
-  accentColor: '#6956d8',
-  darkMode: false,
-}
-
-function readSiteAppearance() {
-  try {
-    return {
-      ...defaultSiteAppearance,
-      ...JSON.parse(
-        localStorage.getItem('ai-workflow-site-appearance') || '{}',
-      ),
-    }
-  } catch {
-    return defaultSiteAppearance
-  }
-}
 
 const workspaceTabs = [
   'dashboard',
@@ -146,6 +133,8 @@ export default function AppShell({ session }) {
   const [page, setPageState] = useState(initialRoute.page)
   const [tab, setTabState] = useState(initialRoute.tab || 'dashboard')
   const [workspaces, setWorkspaces] = useState([])
+  const [workspacesLoading, setWorkspacesLoading] = useState(true)
+  const [invitationsLoading, setInvitationsLoading] = useState(false)
   const [receivedInvitations, setReceivedInvitations] = useState([])
   const [respondingInvitationId, setRespondingInvitationId] = useState('')
   const [workspaceId, setWorkspaceId] = useState(
@@ -192,6 +181,18 @@ export default function AppShell({ session }) {
   const [workspaceRoles, setWorkspaceRoles] = useState([])
   const [workspacePermissions, setWorkspacePermissions] = useState([])
   const [workspaceMembership, setWorkspaceMembership] = useState(null)
+  const [workspacePageLoading, setWorkspacePageLoading] = useState(
+    initialRoute.page === 'workspace',
+  )
+  const [workspaceActivityLoading, setWorkspaceActivityLoading] = useState(
+    initialRoute.page === 'workspace' && initialRoute.tab === 'activity',
+  )
+  const showWorkspacesLoading = useDelayedLoading(
+    page === 'workspaces' && (workspacesLoading || invitationsLoading),
+  )
+  const showWorkspaceLoading = useDelayedLoading(
+    page === 'workspace' && (workspacesLoading || workspacePageLoading),
+  )
   const [rolesLoading, setRolesLoading] = useState(false)
   const [trend, setTrend] = useState(null)
   const [selectedWorkflow, setSelectedWorkflow] = useState(null)
@@ -254,6 +255,7 @@ export default function AppShell({ session }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => localStorage.getItem('ai-workflow-sidebar-collapsed') === 'true',
   )
+  const [confirmSignOut, setConfirmSignOut] = useState(false)
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
   const [profileAvatar, setProfileAvatar] = useState(
     () => localStorage.getItem('ai-workflow-profile-avatar') || '',
@@ -274,28 +276,17 @@ export default function AppShell({ session }) {
     )
   }, [siteAppearance])
 
-  const workspace =
-    workspaces.find((item) => item.id === workspaceId) || workspaces[0]
+  const workspace = workspaceId
+    ? workspaces.find((item) => item.id === workspaceId)
+    : workspaces[0]
   const workspacePrefs = workspace
-    ? JSON.parse(
-        localStorage.getItem(`ai-workflow-workspace-style:${workspace.id}`) ||
-          'null',
-      ) || {}
+    ? readLogoStyle('workspace', workspace.id)
     : {}
   const activeWorkflowForHeader = canvas?.workflow || selectedWorkflow
-  let workflowLogoPrefs = {}
-  if (activeWorkflowForHeader?.id) {
-    try {
-      workflowLogoPrefs =
-        JSON.parse(
-          localStorage.getItem(
-            `ai-workflow-workflow-style:${activeWorkflowForHeader.id}`,
-          ) || '{}',
-        ) || {}
-    } catch {
-      workflowLogoPrefs = {}
-    }
-  }
+  const workflowLogoPrefs = readLogoStyle(
+    'workflow',
+    activeWorkflowForHeader?.id,
+  )
   const workspacesForStats = useMemo(
     () =>
       page === 'workspaces'
@@ -310,10 +301,7 @@ export default function AppShell({ session }) {
     [page, workspaces, search],
   )
   function saveWorkflowLogo(workflow, style) {
-    localStorage.setItem(
-      `ai-workflow-workflow-style:${workflow.id}`,
-      JSON.stringify(style),
-    )
+    writeLogoStyle('workflow', workflow.id, style)
     setWorkflowLogoRevision((revision) => revision + 1)
   }
   const workspaceStats = useWorkspaceStats(workspacesForStats)
@@ -412,6 +400,11 @@ export default function AppShell({ session }) {
       workflowDirtyRef.current = false
       setWorkflowDirty(false)
     }
+    if (
+      nextPage === 'workspace' &&
+      (page !== 'workspace' || nextWorkspaceId !== workspaceId)
+    )
+      setWorkspacePageLoading(true)
     if (currentLocation !== path) window.history.pushState({}, '', path)
     setPageState(nextPage)
     setTaskViewer(null)
@@ -421,10 +414,16 @@ export default function AppShell({ session }) {
   }
 
   function setPage(nextPage) {
-    navigate(nextPage)
+    if (nextPage === 'workspaces' && page !== 'workspaces')
+      setInvitationsLoading(true)
+    if (nextPage === 'workspace' && page !== 'workspace')
+      setWorkspacePageLoading(true)
+    navigate(nextPage, nextPage === 'workspace' ? 'dashboard' : tab)
   }
 
   function setTab(nextTab) {
+    if (nextTab === 'activity' && (page !== 'workspace' || tab !== 'activity'))
+      setWorkspaceActivityLoading(true)
     navigate('workspace', nextTab)
   }
 
@@ -451,6 +450,14 @@ export default function AppShell({ session }) {
         setShowUnsavedPrompt(true)
         return
       }
+      if (
+        route.page === 'workspace' &&
+        (routeStateRef.current.page !== 'workspace' ||
+          routeStateRef.current.workspaceId !== route.workspaceId)
+      )
+        setWorkspacePageLoading(true)
+      if (route.page === 'workspace' && route.tab === 'activity')
+        setWorkspaceActivityLoading(true)
       setPageState(route.page)
       setTaskViewer(window.history.state?.taskViewer || null)
       setTabState(route.tab || 'dashboard')
@@ -468,13 +475,19 @@ export default function AppShell({ session }) {
   }, [])
 
   async function loadWorkspaces() {
-    const items = await api('/api/workspaces?limit=100')
-    setWorkspaces(items || [])
-    setWorkspaceId((current) => {
-      const selected = items?.find((item) => item.id === current) || items?.[0]
-      if (selected) localStorage.setItem('ai-workflow-workspace', selected.id)
-      return selected?.id || ''
-    })
+    setWorkspacesLoading(true)
+    try {
+      const items = await api('/api/workspaces?limit=100')
+      setWorkspaces(items || [])
+      setWorkspaceId((current) => {
+        const selected =
+          items?.find((item) => item.id === current) || items?.[0]
+        if (selected) localStorage.setItem('ai-workflow-workspace', selected.id)
+        return selected?.id || ''
+      })
+    } finally {
+      setWorkspacesLoading(false)
+    }
   }
 
   async function loadReceivedInvitations() {
@@ -625,45 +638,25 @@ export default function AppShell({ session }) {
 
   useEffect(() => {
     if (page === 'workspaces') {
-      loadReceivedInvitations().catch((err) => setError(err.message))
+      setInvitationsLoading(true)
+      loadReceivedInvitations()
+        .catch((err) => setError(err.message))
+        .finally(() => setInvitationsLoading(false))
+    } else {
+      setInvitationsLoading(false)
     }
   }, [page])
 
-  useEffect(() => {
-    if (!openMemberMenuId) return undefined
-    function closeMenu(event) {
-      if (
-        event.key === 'Escape' ||
-        !event.target.closest?.('.member-actions-menu')
-      ) {
-        setOpenMemberMenuId('')
-      }
-    }
-    document.addEventListener('pointerdown', closeMenu)
-    document.addEventListener('keydown', closeMenu)
-    return () => {
-      document.removeEventListener('pointerdown', closeMenu)
-      document.removeEventListener('keydown', closeMenu)
-    }
-  }, [openMemberMenuId])
-
-  useEffect(() => {
-    if (!profileMenuOpen) return undefined
-    function closeProfileMenu(event) {
-      if (
-        event.key === 'Escape' ||
-        !event.target.closest?.('.sidebar-profile-area')
-      ) {
-        setProfileMenuOpen(false)
-      }
-    }
-    document.addEventListener('pointerdown', closeProfileMenu)
-    document.addEventListener('keydown', closeProfileMenu)
-    return () => {
-      document.removeEventListener('pointerdown', closeProfileMenu)
-      document.removeEventListener('keydown', closeProfileMenu)
-    }
-  }, [profileMenuOpen])
+  useDismissableLayer({
+    open: Boolean(openMemberMenuId),
+    selector: '.member-actions-menu',
+    onDismiss: () => setOpenMemberMenuId(''),
+  })
+  useDismissableLayer({
+    open: profileMenuOpen,
+    selector: '.sidebar-profile-area',
+    onDismiss: () => setProfileMenuOpen(false),
+  })
 
   async function respondToInvitation(invitation, action) {
     if (!invitation?.id || respondingInvitationId) return
@@ -701,6 +694,7 @@ export default function AppShell({ session }) {
     if (!workspaceId) {
       setWorkflows([])
       setWorkspaceMembership(null)
+      setWorkspacePageLoading(false)
       return
     }
 
@@ -708,10 +702,12 @@ export default function AppShell({ session }) {
     if (page !== 'workspace' && page !== 'editor') {
       setWorkflows([])
       setWorkspaceMembership(null)
+      setWorkspacePageLoading(false)
       return
     }
 
     let active = true
+    setWorkspacePageLoading(page === 'workspace')
     setWorkflows([])
     setWorkspaceMembership(null)
     api(`/api/workspaces/${encodeURIComponent(workspaceId)}/members/me`)
@@ -733,7 +729,17 @@ export default function AppShell({ session }) {
       .catch((err) => {
         if (!active) return
         setWorkflows([])
+        if (err.status === 403 || err.status === 404) {
+          setWorkspaceMembership(null)
+          setWorkspaceId('')
+          navigate('workspaces', 'dashboard', '', '', true)
+          setError('You are not a member of that workspace.')
+          return
+        }
         setError(err.message)
+      })
+      .finally(() => {
+        if (active) setWorkspacePageLoading(false)
       })
 
     return () => {
@@ -774,9 +780,11 @@ export default function AppShell({ session }) {
   useEffect(() => {
     if (!workspaceId || page !== 'workspace' || tab !== 'activity') {
       setWorkspaceAuditActivity([])
+      setWorkspaceActivityLoading(false)
       return undefined
     }
     let active = true
+    setWorkspaceActivityLoading(true)
     api(`/api/workspaces/${encodeURIComponent(workspaceId)}/activity?limit=100`)
       .then((items) => {
         if (active) setWorkspaceAuditActivity(items || [])
@@ -785,6 +793,9 @@ export default function AppShell({ session }) {
         if (!active) return
         setWorkspaceAuditActivity([])
         setError(err.message)
+      })
+      .finally(() => {
+        if (active) setWorkspaceActivityLoading(false)
       })
     return () => {
       active = false
@@ -953,6 +964,7 @@ export default function AppShell({ session }) {
 
   function selectWorkspace(item) {
     setWorkspaceId(item.id)
+    setWorkspacePageLoading(true)
     localStorage.setItem('ai-workflow-workspace', item.id)
     navigate('workspace', 'dashboard', item.id)
     setSelectedWorkflow(null)
@@ -986,14 +998,11 @@ export default function AppShell({ session }) {
       )
       setWorkspaceId(created.id)
       localStorage.setItem('ai-workflow-workspace', created.id)
-      localStorage.setItem(
-        `ai-workflow-workspace-style:${created.id}`,
-        JSON.stringify({
-          icon: workspaceIcon,
-          borderColor: workspaceBorderColor,
-          backgroundColor: workspaceBackgroundColor,
-        }),
-      )
+      writeLogoStyle('workspace', created.id, {
+        icon: workspaceIcon,
+        borderColor: workspaceBorderColor,
+        backgroundColor: workspaceBackgroundColor,
+      })
       setWorkspaceForm({ name: '', description: '' })
       navigate('workspace', 'dashboard', created.id)
     } catch (err) {
@@ -1016,10 +1025,7 @@ export default function AppShell({ session }) {
       },
     )
     setWorkflows((items) => [created, ...items])
-    localStorage.setItem(
-      `ai-workflow-workflow-style:${created.id}`,
-      JSON.stringify(logoColors),
-    )
+    writeLogoStyle('workflow', created.id, logoColors)
     recordWorkspaceActivity(
       'workflow.created',
       `Created workflow "${created.name || name}"`,
@@ -1202,7 +1208,7 @@ export default function AppShell({ session }) {
           method: 'POST',
           body: JSON.stringify({
             revision: currentCanvas.workflow.revision,
-            request_key: crypto.randomUUID(),
+            request_key: createRequestKey(),
             input: {},
           }),
         },
@@ -1516,17 +1522,11 @@ export default function AppShell({ session }) {
       setWorkspaces((items) =>
         items.map((item) => (item.id === updated.id ? updated : item)),
       )
-      localStorage.setItem(
-        `ai-workflow-workspace-style:${updated.id}`,
-        JSON.stringify({
-          ...(JSON.parse(
-            localStorage.getItem(`ai-workflow-workspace-style:${updated.id}`) ||
-              'null',
-          ) || {}),
-          borderColor: workspaceSettingsBorderColor,
-          backgroundColor: workspaceSettingsBackgroundColor,
-        }),
-      )
+      writeLogoStyle('workspace', updated.id, {
+        ...readLogoStyle('workspace', updated.id),
+        borderColor: workspaceSettingsBorderColor,
+        backgroundColor: workspaceSettingsBackgroundColor,
+      })
       recordWorkspaceActivity(
         'workspace.updated',
         `Updated workspace "${updated.name}"`,
@@ -1558,19 +1558,12 @@ export default function AppShell({ session }) {
           workspaceItem.id === updated.id ? updated : workspaceItem,
         ),
       )
-      const preferences =
-        JSON.parse(
-          localStorage.getItem(`ai-workflow-workspace-style:${updated.id}`) ||
-            'null',
-        ) || {}
-      localStorage.setItem(
-        `ai-workflow-workspace-style:${updated.id}`,
-        JSON.stringify({
-          ...preferences,
-          borderColor: changes.borderColor,
-          backgroundColor: changes.backgroundColor,
-        }),
-      )
+      const preferences = readLogoStyle('workspace', updated.id)
+      writeLogoStyle('workspace', updated.id, {
+        ...preferences,
+        borderColor: changes.borderColor,
+        backgroundColor: changes.backgroundColor,
+      })
       recordWorkspaceActivity(
         'workspace.updated',
         `Updated workspace "${updated.name}"`,
@@ -1696,9 +1689,9 @@ export default function AppShell({ session }) {
     { total: 0, completed: 0, failed: 0 },
   ) || { total: 0, completed: 0, failed: 0 }
   const hasWorkspacePermission = (permission) =>
-    workspaceMembership?.workspace_id !== workspaceId ||
-    workspaceMembership?.is_owner ||
-    workspaceMembership?.permissions?.includes(permission)
+    workspaceMembership?.workspace_id === workspaceId &&
+    (workspaceMembership?.is_owner ||
+      workspaceMembership?.permissions?.includes(permission))
   const hasConfirmedWorkspacePermission = (permission) =>
     workspaceMembership?.workspace_id === workspaceId &&
     (workspaceMembership?.is_owner ||
@@ -1826,8 +1819,8 @@ export default function AppShell({ session }) {
     (workspaceMembership?.is_owner ||
       workspaceMembership?.permissions?.includes('workspace.manage_join_code'))
   const tabs = workspaceTabs.filter((value) => {
-    if (value === 'dashboard' || value === 'workflows')
-      return hasWorkspacePermission('workflows.read')
+    if (value === 'dashboard') return true
+    if (value === 'workflows') return hasWorkspacePermission('workflows.read')
     if (value === 'tasks')
       return (
         hasWorkspacePermission('workflows.read') &&
@@ -2011,9 +2004,8 @@ export default function AppShell({ session }) {
                 <button
                   type="button"
                   onClick={() => {
-                    if (window.confirm('Are you sure you want to sign out?')) {
-                      signOut()
-                    }
+                    setProfileMenuOpen(false)
+                    setConfirmSignOut(true)
                   }}
                 >
                   <Icon name="logout" size={16} /> Sign out
@@ -2061,6 +2053,7 @@ export default function AppShell({ session }) {
                 <label className="home-search">
                   <Icon name="search" />
                   <input
+                    className="search-control"
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
                     placeholder={
@@ -2197,20 +2190,23 @@ export default function AppShell({ session }) {
             </>
           )}
 
-          {page === 'workspaces' && (
-            <MyWorkspacesPage
-              workspaces={workspaces}
-              invitations={receivedInvitations}
-              respondingInvitationId={respondingInvitationId}
-              workspaceStats={workspaceStats}
-              onCreate={() => setPage('create')}
-              onOpen={selectWorkspace}
-              onEdit={setEditingWorkspace}
-              onDelete={setDeletingWorkspace}
-              onRespondToInvitation={respondToInvitation}
-              onJoinByCode={joinWorkspaceByCode}
-            />
-          )}
+          {page === 'workspaces' &&
+            (showWorkspacesLoading ? (
+              <LoadingState label="Loading My Workspaces…" />
+            ) : (
+              <MyWorkspacesPage
+                workspaces={workspaces}
+                invitations={receivedInvitations}
+                respondingInvitationId={respondingInvitationId}
+                workspaceStats={workspaceStats}
+                onCreate={() => setPage('create')}
+                onOpen={selectWorkspace}
+                onEdit={setEditingWorkspace}
+                onDelete={setDeletingWorkspace}
+                onRespondToInvitation={respondToInvitation}
+                onJoinByCode={joinWorkspaceByCode}
+              />
+            ))}
 
           {page === 'create' && (
             <section className="create-workspace-page">
@@ -2244,9 +2240,10 @@ export default function AppShell({ session }) {
                 className="reference-card create-form"
                 onSubmit={createWorkspace}
               >
-                <label>
+                <label className="form-field">
                   Workspace Name <b>*</b>
                   <input
+                    className="form-control"
                     required
                     maxLength={100}
                     value={workspaceForm.name}
@@ -2262,9 +2259,10 @@ export default function AppShell({ session }) {
                 <small>
                   Choose a name that represents your team or department.
                 </small>
-                <label>
+                <label className="form-field">
                   Description
                   <textarea
+                    className="form-control"
                     maxLength={500}
                     rows={4}
                     value={workspaceForm.description}
@@ -2323,313 +2321,327 @@ export default function AppShell({ session }) {
             </section>
           )}
 
-          {page === 'workspace' && workspace && (
-            <>
-              <div className="workspace-detail-head">
-                <div
-                  className="workspace-card-icon"
-                  style={
-                    workspacePrefs.borderColor ||
-                    workspacePrefs.color ||
-                    workspacePrefs.backgroundColor
-                      ? {
-                          borderColor:
-                            workspacePrefs.borderColor || workspacePrefs.color,
-                          color:
-                            workspacePrefs.borderColor || workspacePrefs.color,
-                          backgroundColor: workspacePrefs.backgroundColor,
-                        }
-                      : undefined
-                  }
-                >
-                  <Icon name={workspacePrefs.icon || 'layers'} size={28} />
-                </div>
-                <div className="workspace-detail-title">
-                  <h1>
-                    {workspace.name} <span className="status-dot">Active</span>
-                  </h1>
-                  <p>
-                    Created {formatDate(workspace.created_at)} <span></span>{' '}
-                    Updated {formatDate(workspace.updated_at)} <span></span>{' '}
-                    Shared with {members.length || 1} members
-                  </p>
-                </div>
-                {canCreateWorkflow && (
-                  <button
-                    className="button button-primary"
-                    onClick={() => setWorkflowModal(true)}
-                  >
-                    <Icon name="plus" /> New Workflow
-                  </button>
-                )}
-              </div>
-              <nav className="workspace-tabs">
-                {tabs.map((value) => (
-                  <button
-                    key={value}
-                    className={tab === value ? 'selected' : ''}
-                    onClick={() => {
-                      setTab(value)
-                      setError('')
-                      if (value === 'settings') {
-                        setWorkspaceForm({
-                          name: workspace.name,
-                          description: workspace.description || '',
-                        })
-                        const preferences =
-                          JSON.parse(
-                            localStorage.getItem(
-                              `ai-workflow-workspace-style:${workspace.id}`,
-                            ) || 'null',
-                          ) || {}
-                        setWorkspaceSettingsBorderColor(
-                          preferences.borderColor ||
-                            preferences.color ||
-                            logoColorPresets[0].border,
-                        )
-                        setWorkspaceSettingsBackgroundColor(
-                          preferences.backgroundColor ||
-                            logoColorPresets[0].background,
-                        )
-                      }
-                    }}
-                  >
-                    {value[0].toUpperCase() + value.slice(1)}
-                  </button>
-                ))}
-              </nav>
-              {tab === 'dashboard' && (
-                <WorkspaceDashboardPage
-                  workspace={workspace}
-                  workflows={workflows}
-                  trend={trend}
-                  counts={counts}
-                  notifications={notifications.filter(
-                    (item) => item.workspace_id === workspace.id,
-                  )}
-                  members={members}
-                  onNavigate={setTab}
-                  onCreate={
-                    canCreateWorkflow ? () => setWorkflowModal(true) : undefined
-                  }
-                />
-              )}
-              {tab === 'workflows' && (
-                <WorkspaceWorkflowsPage
-                  workspaceId={workspaceId}
-                  onImported={() => loadWorkflows(workspaceId)}
-                  workflows={workflows}
-                  folders={workflowOrganization.folders}
-                  assignments={workflowOrganization.assignments}
-                  folderFilter={workflowFolderFilter}
-                  onFolderFilterChange={(value) => {
-                    setWorkflowFolderFilter(value)
-                    setWorkflowPage(1)
-                  }}
-                  search={search}
-                  onSearchChange={(value) => {
-                    setSearch(value)
-                    setWorkflowPage(1)
-                  }}
-                  canCreateWorkflow={canCreateWorkflow}
-                  onCreateWorkflow={() => setWorkflowModal(true)}
-                  onOpenAiBuilder={() => setWorkflowAiBuilderOpen(true)}
-                  matchedWorkflows={matchedWorkflows}
-                  visibleWorkflows={visibleWorkflows}
-                  workflowGridRef={workflowGridRef}
-                  triggerStatuses={workflowTriggerStatuses}
-                  onTriggerStatusChange={(id, enabled) =>
-                    setWorkflowTriggerStatuses((current) => ({
-                      ...current,
-                      [id]: enabled,
-                    }))
-                  }
-                  onOpenWorkflow={openWorkflow}
-                  onOpenWorkflowVersion={openWorkflowVersion}
-                  onRename={updateWorkflowDetails}
-                  onLogoChange={saveWorkflowLogo}
-                  onDelete={deleteWorkflowItem}
-                  onDuplicateWorkflow={duplicateWorkflow}
-                  canExecuteWorkflow={hasConfirmedWorkspacePermission(
-                    'workflows.execute',
-                  )}
-                  onToggle={toggleWorkflow}
-                  onMoveToFolder={moveWorkflowToFolder}
-                  onCreateFolder={createWorkflowFolder}
-                  notifications={notifications}
-                  page={workflowPage}
-                  pageCount={workflowPageCount}
-                  pageSize={workflowPageSize}
-                  onPageChange={setWorkflowPage}
-                  onAddFolder={() => {
-                    setNewFolderName('')
-                    setCreateFolderOpen(true)
-                  }}
-                />
-              )}
-              {tab === 'tasks' && (
-                <WorkspaceTasksPage
-                  workspaceId={workspaceId}
-                  workflows={workflows}
-                  members={members}
-                  userId={user.id || user.user_id}
-                  canManage={hasConfirmedWorkspacePermission('tasks.manage')}
-                  canWork={hasConfirmedWorkspacePermission('tasks.work')}
-                  canExecuteWorkflow={hasConfirmedWorkspacePermission(
-                    'workflows.execute',
-                  )}
-                  canReview={hasConfirmedWorkspacePermission('tasks.review')}
-                  onOpenWorkflow={(task) => {
-                    setError('')
-                    setNotice('')
-                    navigate(
-                      'editor',
-                      'tasks',
-                      workspaceId,
-                      task.workflow_id,
-                      false,
-                      task.workflow_version,
-                    )
-                    setTaskViewer(task)
-                  }}
-                />
-              )}
-              {tab === 'notifications' && (
-                <NotificationsPage
-                  notifications={notifications.filter(
-                    (item) => item.workspace_id === workspace.id,
-                  )}
-                  workflows={workflows}
-                  workspaces={[workspace]}
-                  reload={loadNotifications}
-                  onReadAll={markAllRead}
-                />
-              )}
-              {tab === 'activity' && (
-                <WorkspaceActivityPage
-                  notifications={notifications.filter(
-                    (item) => item.workspace_id === workspace.id,
-                  )}
-                  activity={[
-                    ...workspaceAuditActivity,
-                    ...workspaceActivity.filter((item) =>
-                      [
-                        'workspace.folder_created',
-                        'workflow.folder_changed',
-                      ].includes(item.kind),
-                    ),
-                  ]}
-                  workflows={workflows}
-                  workspace={workspace}
-                  members={members}
-                  currentUser={user}
-                />
-              )}
-              {tab === 'members' && (
-                <WorkspaceMembersPage
-                  roles={workspaceRoles}
-                  permissions={workspaceMembership?.permissions || []}
-                  canManageRoles={Boolean(
-                    workspaceMembership?.can_manage_roles,
-                  )}
-                  rolesLoading={rolesLoading}
-                  onSaveRole={saveWorkspaceRole}
-                  canInvite={Boolean(
-                    workspaceMembership?.permissions?.includes(
-                      'members.invite',
-                    ),
-                  )}
-                  inviteEmail={inviteEmail}
-                  onInviteEmailChange={setInviteEmail}
-                  onInvite={inviteMember}
-                  visibleMembers={visibleMembers}
-                  memberRows={memberRows}
-                  currentUserId={user.id}
-                  openMemberMenuId={openMemberMenuId}
-                  setOpenMemberMenuId={setOpenMemberMenuId}
-                  onEditRole={setEditingMemberRole}
-                  onRemoveMember={setRemovingMember}
-                  page={membersPage}
-                  pageCount={membersPageCount}
-                  pageSize={membersPageSize}
-                  onPageChange={setMembersPage}
-                />
-              )}
-              {tab === 'credentials' && (
-                <WorkspaceCredentials
-                  workspaceId={workspaceId}
-                  canManage={hasWorkspacePermission('credentials.manage')}
-                />
-              )}
-              {tab === 'settings' && (
-                <section className="reference-section">
-                  <div className="workspace-settings-layout">
-                    {canUpdateWorkspace && (
-                      <form
-                        className="reference-card create-form settings-form"
-                        onSubmit={updateWorkspace}
-                      >
-                        <h3>Workspace details</h3>
-                        <label>
-                          Workspace Name
-                          <input
-                            required
-                            maxLength={100}
-                            value={workspaceForm.name}
-                            onChange={(e) =>
-                              setWorkspaceForm({
-                                ...workspaceForm,
-                                name: e.target.value,
-                              })
-                            }
-                          />
-                        </label>
-                        <label>
-                          Description
-                          <textarea
-                            rows={4}
-                            value={workspaceForm.description}
-                            onChange={(e) =>
-                              setWorkspaceForm({
-                                ...workspaceForm,
-                                description: e.target.value,
-                              })
-                            }
-                          />
-                        </label>
-                        <LogoColorPicker
-                          borderColor={workspaceSettingsBorderColor}
-                          backgroundColor={workspaceSettingsBackgroundColor}
-                          onBorderColorChange={setWorkspaceSettingsBorderColor}
-                          onBackgroundColorChange={
-                            setWorkspaceSettingsBackgroundColor
-                          }
-                          icon={workspacePrefs.icon || 'layers'}
-                        />
-                        <button
-                          className="button button-primary"
-                          disabled={busy}
-                        >
-                          {busy ? 'Saving' : 'Save changes'}
-                        </button>
-                      </form>
-                    )}
-                    {canManageJoinCode && (
-                      <WorkspaceInvitationCode workspaceId={workspaceId} />
-                    )}
-                    {workspaceMembership?.workspace_id === workspaceId &&
-                      !canUpdateWorkspace &&
-                      !canManageJoinCode && (
-                        <p className="muted">
-                          You don't have permission to manage workspace
-                          settings.
-                        </p>
-                      )}
-                  </div>
-                </section>
-              )}
-            </>
+          {page === 'workspace' && showWorkspaceLoading && (
+            <LoadingState label="Loading workspace…" />
           )}
+          {page === 'workspace' &&
+            workspace &&
+            !showWorkspaceLoading &&
+            !workspacePageLoading && (
+              <>
+                <div className="workspace-detail-head">
+                  <div
+                    className="workspace-card-icon"
+                    style={
+                      workspacePrefs.borderColor ||
+                      workspacePrefs.color ||
+                      workspacePrefs.backgroundColor
+                        ? {
+                            borderColor:
+                              workspacePrefs.borderColor ||
+                              workspacePrefs.color,
+                            color:
+                              workspacePrefs.borderColor ||
+                              workspacePrefs.color,
+                            backgroundColor: workspacePrefs.backgroundColor,
+                          }
+                        : undefined
+                    }
+                  >
+                    <Icon name={workspacePrefs.icon || 'layers'} size={28} />
+                  </div>
+                  <div className="workspace-detail-title">
+                    <h1>
+                      {workspace.name}{' '}
+                      <span className="status-dot">Active</span>
+                    </h1>
+                    <p>
+                      Created {formatDate(workspace.created_at)} <span></span>{' '}
+                      Updated {formatDate(workspace.updated_at)} <span></span>{' '}
+                      Shared with {members.length || 1} members
+                    </p>
+                  </div>
+                  {canCreateWorkflow && (
+                    <button
+                      className="button button-primary"
+                      onClick={() => setWorkflowModal(true)}
+                    >
+                      <Icon name="plus" /> New Workflow
+                    </button>
+                  )}
+                </div>
+                <nav className="workspace-tabs">
+                  {tabs.map((value) => (
+                    <button
+                      key={value}
+                      className={tab === value ? 'selected' : ''}
+                      onClick={() => {
+                        setTab(value)
+                        setError('')
+                        if (value === 'settings') {
+                          setWorkspaceForm({
+                            name: workspace.name,
+                            description: workspace.description || '',
+                          })
+                          const preferences = readLogoStyle(
+                            'workspace',
+                            workspace.id,
+                          )
+                          setWorkspaceSettingsBorderColor(
+                            preferences.borderColor ||
+                              preferences.color ||
+                              logoColorPresets[0].border,
+                          )
+                          setWorkspaceSettingsBackgroundColor(
+                            preferences.backgroundColor ||
+                              logoColorPresets[0].background,
+                          )
+                        }
+                      }}
+                    >
+                      {value[0].toUpperCase() + value.slice(1)}
+                    </button>
+                  ))}
+                </nav>
+                {tab === 'dashboard' && (
+                  <WorkspaceDashboardPage
+                    workspace={workspace}
+                    workflows={workflows}
+                    trend={trend}
+                    counts={counts}
+                    notifications={notifications.filter(
+                      (item) => item.workspace_id === workspace.id,
+                    )}
+                    members={members}
+                    onNavigate={setTab}
+                    onCreate={
+                      canCreateWorkflow
+                        ? () => setWorkflowModal(true)
+                        : undefined
+                    }
+                  />
+                )}
+                {tab === 'workflows' && (
+                  <WorkspaceWorkflowsPage
+                    workspaceId={workspaceId}
+                    onImported={() => loadWorkflows(workspaceId)}
+                    workflows={workflows}
+                    folders={workflowOrganization.folders}
+                    assignments={workflowOrganization.assignments}
+                    folderFilter={workflowFolderFilter}
+                    onFolderFilterChange={(value) => {
+                      setWorkflowFolderFilter(value)
+                      setWorkflowPage(1)
+                    }}
+                    search={search}
+                    onSearchChange={(value) => {
+                      setSearch(value)
+                      setWorkflowPage(1)
+                    }}
+                    canCreateWorkflow={canCreateWorkflow}
+                    onCreateWorkflow={() => setWorkflowModal(true)}
+                    onOpenAiBuilder={() => setWorkflowAiBuilderOpen(true)}
+                    matchedWorkflows={matchedWorkflows}
+                    visibleWorkflows={visibleWorkflows}
+                    workflowGridRef={workflowGridRef}
+                    triggerStatuses={workflowTriggerStatuses}
+                    onTriggerStatusChange={(id, enabled) =>
+                      setWorkflowTriggerStatuses((current) => ({
+                        ...current,
+                        [id]: enabled,
+                      }))
+                    }
+                    onOpenWorkflow={openWorkflow}
+                    onOpenWorkflowVersion={openWorkflowVersion}
+                    onRename={updateWorkflowDetails}
+                    onLogoChange={saveWorkflowLogo}
+                    onDelete={deleteWorkflowItem}
+                    onDuplicateWorkflow={duplicateWorkflow}
+                    canExecuteWorkflow={hasConfirmedWorkspacePermission(
+                      'workflows.execute',
+                    )}
+                    onToggle={toggleWorkflow}
+                    onMoveToFolder={moveWorkflowToFolder}
+                    onCreateFolder={createWorkflowFolder}
+                    notifications={notifications}
+                    page={workflowPage}
+                    pageCount={workflowPageCount}
+                    pageSize={workflowPageSize}
+                    onPageChange={setWorkflowPage}
+                    onAddFolder={() => {
+                      setNewFolderName('')
+                      setCreateFolderOpen(true)
+                    }}
+                  />
+                )}
+                {tab === 'tasks' && (
+                  <WorkspaceTasksPage
+                    workspaceId={workspaceId}
+                    workflows={workflows}
+                    members={members}
+                    userId={user.id || user.user_id}
+                    canManage={hasConfirmedWorkspacePermission('tasks.manage')}
+                    canWork={hasConfirmedWorkspacePermission('tasks.work')}
+                    canExecuteWorkflow={hasConfirmedWorkspacePermission(
+                      'workflows.execute',
+                    )}
+                    canReview={hasConfirmedWorkspacePermission('tasks.review')}
+                    onOpenWorkflow={(task) => {
+                      setError('')
+                      setNotice('')
+                      navigate(
+                        'editor',
+                        'tasks',
+                        workspaceId,
+                        task.workflow_id,
+                        false,
+                        task.workflow_version,
+                      )
+                      setTaskViewer(task)
+                    }}
+                  />
+                )}
+                {tab === 'notifications' && (
+                  <NotificationsPage
+                    notifications={notifications.filter(
+                      (item) => item.workspace_id === workspace.id,
+                    )}
+                    workflows={workflows}
+                    workspaces={[workspace]}
+                    reload={loadNotifications}
+                    onReadAll={markAllRead}
+                  />
+                )}
+                {tab === 'activity' && (
+                  <WorkspaceActivityPage
+                    loading={workspaceActivityLoading}
+                    notifications={notifications.filter(
+                      (item) => item.workspace_id === workspace.id,
+                    )}
+                    activity={[
+                      ...workspaceAuditActivity,
+                      ...workspaceActivity.filter((item) =>
+                        [
+                          'workspace.folder_created',
+                          'workflow.folder_changed',
+                        ].includes(item.kind),
+                      ),
+                    ]}
+                    workflows={workflows}
+                    workspace={workspace}
+                    members={members}
+                    currentUser={user}
+                  />
+                )}
+                {tab === 'members' && (
+                  <WorkspaceMembersPage
+                    roles={workspaceRoles}
+                    permissions={workspaceMembership?.permissions || []}
+                    canManageRoles={Boolean(
+                      workspaceMembership?.can_manage_roles,
+                    )}
+                    rolesLoading={rolesLoading}
+                    onSaveRole={saveWorkspaceRole}
+                    canInvite={Boolean(
+                      workspaceMembership?.permissions?.includes(
+                        'members.invite',
+                      ),
+                    )}
+                    inviteEmail={inviteEmail}
+                    onInviteEmailChange={setInviteEmail}
+                    onInvite={inviteMember}
+                    visibleMembers={visibleMembers}
+                    memberRows={memberRows}
+                    currentUserId={user.id}
+                    openMemberMenuId={openMemberMenuId}
+                    setOpenMemberMenuId={setOpenMemberMenuId}
+                    onEditRole={setEditingMemberRole}
+                    onRemoveMember={setRemovingMember}
+                    page={membersPage}
+                    pageCount={membersPageCount}
+                    pageSize={membersPageSize}
+                    onPageChange={setMembersPage}
+                  />
+                )}
+                {tab === 'credentials' && (
+                  <WorkspaceCredentials
+                    workspaceId={workspaceId}
+                    canManage={hasWorkspacePermission('credentials.manage')}
+                  />
+                )}
+                {tab === 'settings' && (
+                  <section className="reference-section">
+                    <div className="workspace-settings-layout">
+                      {canUpdateWorkspace && (
+                        <form
+                          className="reference-card create-form settings-form"
+                          onSubmit={updateWorkspace}
+                        >
+                          <h3>Workspace details</h3>
+                          <label className="form-field">
+                            Workspace Name
+                            <input
+                              className="form-control"
+                              required
+                              maxLength={100}
+                              value={workspaceForm.name}
+                              onChange={(e) =>
+                                setWorkspaceForm({
+                                  ...workspaceForm,
+                                  name: e.target.value,
+                                })
+                              }
+                            />
+                          </label>
+                          <label className="form-field">
+                            Description
+                            <textarea
+                              className="form-control"
+                              rows={4}
+                              value={workspaceForm.description}
+                              onChange={(e) =>
+                                setWorkspaceForm({
+                                  ...workspaceForm,
+                                  description: e.target.value,
+                                })
+                              }
+                            />
+                          </label>
+                          <LogoColorPicker
+                            borderColor={workspaceSettingsBorderColor}
+                            backgroundColor={workspaceSettingsBackgroundColor}
+                            onBorderColorChange={
+                              setWorkspaceSettingsBorderColor
+                            }
+                            onBackgroundColorChange={
+                              setWorkspaceSettingsBackgroundColor
+                            }
+                            icon={workspacePrefs.icon || 'layers'}
+                          />
+                          <button
+                            className="button button-primary"
+                            disabled={busy}
+                          >
+                            {busy ? 'Saving' : 'Save changes'}
+                          </button>
+                        </form>
+                      )}
+                      {canManageJoinCode && (
+                        <WorkspaceInvitationCode workspaceId={workspaceId} />
+                      )}
+                      {workspaceMembership?.workspace_id === workspaceId &&
+                        !canUpdateWorkspace &&
+                        !canManageJoinCode && (
+                          <p className="muted">
+                            You don't have permission to manage workspace
+                            settings.
+                          </p>
+                        )}
+                    </div>
+                  </section>
+                )}
+              </>
+            )}
 
           {page === 'editor' && (
             <section
@@ -2685,7 +2697,7 @@ export default function AppShell({ session }) {
                 {canEditWorkflow && !routeWorkflowVersion && (
                   <div className="editor-actions">
                     <button
-                      className="button button-outline"
+                      className="button button-outline button-compact"
                       type="button"
                       onClick={async () => {
                         const saved =
@@ -2697,7 +2709,7 @@ export default function AppShell({ session }) {
                       <Icon name="spark" size={14} /> AI Edit
                     </button>
                     <button
-                      className="button button-outline"
+                      className="button button-outline button-compact"
                       onClick={runWorkflowTest}
                       disabled={testingWorkflow || !canExecuteWorkflow}
                       title={
@@ -2709,14 +2721,14 @@ export default function AppShell({ session }) {
                       {testingWorkflow ? 'Running test' : 'Test Workflow'}
                     </button>
                     <button
-                      className="button button-outline"
+                      className="button button-outline button-compact"
                       onClick={() => workflowBuilderRef.current?.saveChanges()}
                       disabled={!workflowDirty || !canvas}
                     >
                       Save
                     </button>
                     <button
-                      className="button button-primary"
+                      className="button button-primary button-compact"
                       onClick={publishCurrentWorkflow}
                       disabled={publishing || !canPublishWorkflow}
                       title={
@@ -2765,7 +2777,7 @@ export default function AppShell({ session }) {
                 {canEditWorkflow && routeWorkflowVersion && !taskViewer && (
                   <div className="editor-actions">
                     <button
-                      className="button button-primary"
+                      className="button button-primary button-compact"
                       type="button"
                       onClick={() => setConfirmRestoreVersion(true)}
                       disabled={
@@ -2792,45 +2804,7 @@ export default function AppShell({ session }) {
                   testRun={testRun}
                 />
               )}
-              {testRun && (
-                <section className="workflow-test-result" aria-live="polite">
-                  <div className="workflow-test-result-heading">
-                    <strong>Draft test: {testRun.status}</strong>
-                    <small>Execution {testRun.id}</small>
-                  </div>
-                  {testRun.error_code && (
-                    <p className="workflow-test-error">{testRun.error_code}</p>
-                  )}
-                  {!!testRun.nodes?.length && (
-                    <div className="workflow-test-node-list">
-                      {orderNodesByFlow(
-                        testRun.nodes,
-                        workflowNodeOrder(
-                          canvas?.nodes || [],
-                          canvas?.edges || [],
-                        ),
-                      ).map((nodeRun) => {
-                        const node = canvas?.nodes?.find(
-                          (item) => item.id === nodeRun.node_id,
-                        )
-                        return (
-                          <div key={nodeRun.node_id}>
-                            <span>{node?.name || nodeRun.node_id}</span>
-                            <strong
-                              className={`test-node-status status-${nodeRun.status}`}
-                            >
-                              {nodeRun.status}
-                            </strong>
-                            {nodeRun.error_code && (
-                              <small>{nodeRun.error_code}</small>
-                            )}
-                          </div>
-                        )
-                      })}
-                    </div>
-                  )}
-                </section>
-              )}
+              <WorkflowTestResult execution={testRun} canvas={canvas} />
               <WorkflowBuilder
                 ref={workflowBuilderRef}
                 workflowId={routeWorkflowId || selectedWorkflow?.id}
@@ -2843,6 +2817,9 @@ export default function AppShell({ session }) {
                 }
                 onCanvasChange={setCanvas}
                 readOnly={!canEditWorkflow || Boolean(routeWorkflowVersion)}
+                canManageNodeTypes={hasConfirmedWorkspacePermission(
+                  'node_types.manage',
+                )}
                 onDirtyChange={(dirty) => {
                   workflowDirtyRef.current = dirty
                   setWorkflowDirty(dirty)
@@ -2893,6 +2870,12 @@ export default function AppShell({ session }) {
           {page === 'help' && <HelpCenterPage />}
         </div>
       </main>
+      {confirmSignOut && (
+        <SignOutDialog
+          onClose={() => setConfirmSignOut(false)}
+          onConfirm={signOut}
+        />
+      )}
       {workflowModal && (
         <CreateModal
           kind="workflow"
@@ -2933,66 +2916,51 @@ export default function AppShell({ session }) {
         />
       )}
       {createFolderOpen && (
-        <div
-          className="modal-backdrop workflow-dialog-backdrop"
-          onMouseDown={(event) =>
-            event.target === event.currentTarget && setCreateFolderOpen(false)
-          }
+        <DialogShell
+          title="Create workflow folder"
+          onClose={() => setCreateFolderOpen(false)}
+          backdropClassName="workflow-dialog-backdrop"
+          dialogClassName="workspace-action-dialog workflow-action-dialog"
         >
-          <section
-            className="modal workspace-action-dialog workflow-action-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="create-workflow-folder-title"
+          <form
+            className="modal-form workspace-action-form"
+            onSubmit={(event) => {
+              event.preventDefault()
+              try {
+                createWorkflowFolder(newFolderName)
+                setNewFolderName('')
+                setCreateFolderOpen(false)
+                setNotice('Folder created.')
+              } catch (err) {
+                setError(err.message)
+              }
+            }}
           >
-            <div className="modal-head">
-              <h2 id="create-workflow-folder-title">Create workflow folder</h2>
+            <label className="form-field">
+              Folder name
+              <input
+                className="form-control"
+                autoFocus
+                required
+                maxLength={80}
+                value={newFolderName}
+                onChange={(event) => setNewFolderName(event.target.value)}
+              />
+            </label>
+            <div className="modal-actions">
               <button
-                className="icon-button close-button"
+                className="button button-subtle button-compact"
                 type="button"
                 onClick={() => setCreateFolderOpen(false)}
-                aria-label="Close"
               >
-                <Icon name="close" size={16} />
+                Cancel
+              </button>
+              <button className="button button-primary button-compact">
+                Create folder
               </button>
             </div>
-            <form
-              className="modal-form workspace-action-form"
-              onSubmit={(event) => {
-                event.preventDefault()
-                try {
-                  createWorkflowFolder(newFolderName)
-                  setNewFolderName('')
-                  setCreateFolderOpen(false)
-                  setNotice('Folder created.')
-                } catch (err) {
-                  setError(err.message)
-                }
-              }}
-            >
-              <label>
-                Folder name
-                <input
-                  autoFocus
-                  required
-                  maxLength={80}
-                  value={newFolderName}
-                  onChange={(event) => setNewFolderName(event.target.value)}
-                />
-              </label>
-              <div className="modal-actions">
-                <button
-                  className="button button-subtle"
-                  type="button"
-                  onClick={() => setCreateFolderOpen(false)}
-                >
-                  Cancel
-                </button>
-                <button className="button button-primary">Create folder</button>
-              </div>
-            </form>
-          </section>
-        </div>
+          </form>
+        </DialogShell>
       )}
       {editingWorkspace && (
         <WorkspaceRenameDialog
@@ -3035,44 +3003,37 @@ export default function AppShell({ session }) {
         />
       )}
       {showUnsavedPrompt && (
-        <div className="modal-backdrop workspace-action-backdrop">
-          <section
-            className="modal workspace-action-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="unsaved-workflow-title"
-          >
-            <div className="modal-head">
-              <h2 id="unsaved-workflow-title">Unsaved workflow changes</h2>
+        <DialogShell
+          title="Unsaved workflow changes"
+          onClose={cancelPendingNavigation}
+        >
+          <div className="modal-form workspace-action-form">
+            <p>Save your changes before leaving this workflow?</p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="button button-subtle button-compact"
+                onClick={cancelPendingNavigation}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="button button-danger button-compact"
+                onClick={leaveWithoutSaving}
+              >
+                Leave without saving
+              </button>
+              <button
+                type="button"
+                className="button button-primary button-compact"
+                onClick={saveAndContinueNavigation}
+              >
+                Save and leave
+              </button>
             </div>
-            <div className="modal-form workspace-action-form">
-              <p>Save your changes before leaving this workflow?</p>
-              <div className="modal-actions">
-                <button
-                  type="button"
-                  className="button button-subtle"
-                  onClick={cancelPendingNavigation}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="button button-danger"
-                  onClick={leaveWithoutSaving}
-                >
-                  Leave without saving
-                </button>
-                <button
-                  type="button"
-                  className="button button-primary"
-                  onClick={saveAndContinueNavigation}
-                >
-                  Save and leave
-                </button>
-              </div>
-            </div>
-          </section>
-        </div>
+          </div>
+        </DialogShell>
       )}
       {workflowAnalyticsOpen && (
         <DialogShell
@@ -3086,56 +3047,21 @@ export default function AppShell({ session }) {
         </DialogShell>
       )}
       {confirmRestoreVersion && (
-        <div
-          className="modal-backdrop workspace-action-backdrop"
-          onMouseDown={(event) =>
-            event.target === event.currentTarget &&
-            !restoringVersion &&
-            setConfirmRestoreVersion(false)
-          }
+        <ConfirmationDialog
+          title={`Restore version ${routeWorkflowVersion}?`}
+          busy={restoringVersion}
+          error={error}
+          confirmLabel="Restore version"
+          busyLabel="Restoring..."
+          confirmClassName="button button-primary"
+          onClose={() => setConfirmRestoreVersion(false)}
+          onConfirm={restoreWorkflowVersion}
         >
-          <section
-            className="modal workspace-action-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="restore-version-title"
-          >
-            <div className="modal-head">
-              <h2 id="restore-version-title">
-                Restore version {routeWorkflowVersion}?
-              </h2>
-            </div>
-            <div className="modal-form workspace-action-form">
-              <p>
-                This copies version {routeWorkflowVersion} into the current
-                workflow draft. Your existing draft will be replaced.
-              </p>
-              {error && (
-                <div className="form-alert" role="alert">
-                  {error}
-                </div>
-              )}
-              <div className="modal-actions">
-                <button
-                  type="button"
-                  className="button button-subtle"
-                  onClick={() => setConfirmRestoreVersion(false)}
-                  disabled={restoringVersion}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="button button-primary"
-                  onClick={restoreWorkflowVersion}
-                  disabled={restoringVersion}
-                >
-                  {restoringVersion ? 'Restoring' : 'Restore version'}
-                </button>
-              </div>
-            </div>
-          </section>
-        </div>
+          <p>
+            This copies version {routeWorkflowVersion} into the current workflow
+            draft. Your existing draft will be replaced.
+          </p>
+        </ConfirmationDialog>
       )}
     </div>
   )

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { Pagination } from '../components/Pagination'
-import { PageHeader } from '../components/PageHeader'
+import { LoadingState } from '../components/LoadingState'
+import { useDelayedLoading } from '../hooks/useDelayedLoading'
 import { formatDate, formatTime, humanizeKind } from '../utils/format'
 
 export function WorkspaceActivityPage({
@@ -10,8 +11,10 @@ export function WorkspaceActivityPage({
   workspace,
   members = [],
   currentUser = {},
+  loading = false,
 }) {
   const [page, setPage] = useState(1)
+  const showLoading = useDelayedLoading(loading)
   const pageSize = 9
   const entries = [
     ...notifications.map((item) => ({
@@ -74,29 +77,36 @@ export function WorkspaceActivityPage({
           <span>Details</span>
           <span>Time / Date</span>
         </div>
-        {visibleEntries.map((item) => (
-          <div className="activity-table-row" key={item.id}>
-            <strong>{item.title}</strong>
-            <span className="activity-member-cell">
-              <span className="activity-member-avatar">
-                {getMemberName(item).slice(0, 1).toUpperCase()}
+        {showLoading ? (
+          <LoadingState
+            label="Loading activity…"
+            className="activity-loading-state"
+          />
+        ) : (
+          visibleEntries.map((item) => (
+            <div className="activity-table-row" key={item.id}>
+              <strong>{item.title}</strong>
+              <span className="activity-member-cell">
+                <span className="activity-member-avatar">
+                  {getMemberName(item).slice(0, 1).toUpperCase()}
+                </span>
+                {getMemberName(item)}
               </span>
-              {getMemberName(item)}
-            </span>
-            <span>{item.detail}</span>
-            <div className="activity-time-cell">
-              <strong>{formatTime(item.created_at)}</strong>
-              <small>{formatDate(item.created_at)}</small>
+              <span>{item.detail}</span>
+              <div className="activity-time-cell">
+                <strong>{formatTime(item.created_at)}</strong>
+                <small>{formatDate(item.created_at)}</small>
+              </div>
             </div>
-          </div>
-        ))}
-        {!entries.length && (
+          ))
+        )}
+        {!showLoading && !loading && !entries.length && (
           <div className="reference-empty">
             Workspace activity will appear here.
           </div>
         )}
       </div>
-      {entries.length > 0 && (
+      {!showLoading && !loading && entries.length > 0 && (
         <Pagination
           page={page}
           pageCount={pageCount}

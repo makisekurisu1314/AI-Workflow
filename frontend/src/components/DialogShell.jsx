@@ -9,6 +9,8 @@ export function DialogShell({
   title,
   children,
   onClose,
+  closeDisabled = false,
+  description,
   backdropClassName = 'workspace-action-backdrop',
   dialogClassName = 'workspace-action-dialog',
 }) {
@@ -16,7 +18,9 @@ export function DialogShell({
   const dialogRef = useRef(null)
   const token = useRef({})
   const closeRef = useRef(onClose)
-  closeRef.current = onClose
+  closeRef.current = () => {
+    if (!closeDisabled) onClose()
+  }
   const darkMode =
     typeof document !== 'undefined' &&
     Boolean(document.querySelector('.site-dark-mode'))
@@ -92,7 +96,7 @@ export function DialogShell({
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose()
+        if (event.target === event.currentTarget) closeRef.current()
       }}
     >
       <section
@@ -104,11 +108,15 @@ export function DialogShell({
         aria-labelledby={titleId}
       >
         <div className="modal-head">
-          <h2 id={titleId}>{title}</h2>
+          <div>
+            <h2 id={titleId}>{title}</h2>
+            {description && <p>{description}</p>}
+          </div>
           <button
             className="icon-button close-button"
             type="button"
-            onClick={onClose}
+            onClick={() => closeRef.current()}
+            disabled={closeDisabled}
             aria-label="Close"
           >
             <Icon name="close" size={16} />

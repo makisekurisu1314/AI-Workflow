@@ -1,4 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react'
+import { useDismissableLayer } from '../hooks/useDismissableLayer'
+import { readLogoStyle } from '../utils/logoStyle'
+import React, { useRef, useState } from 'react'
 import { Icon } from './Icon'
 import { formatDate } from '../utils/format'
 
@@ -12,23 +14,14 @@ export function WorkspaceCard({
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef(null)
-  const preferences =
-    JSON.parse(
-      localStorage.getItem(`ai-workflow-workspace-style:${workspace.id}`) ||
-        'null',
-    ) || {}
+  const preferences = readLogoStyle('workspace', workspace.id)
   const borderColor = preferences.borderColor || preferences.color
 
-  useEffect(() => {
-    if (!menuOpen) return undefined
-
-    function closeMenu(event) {
-      if (!menuRef.current?.contains(event.target)) setMenuOpen(false)
-    }
-
-    document.addEventListener('mousedown', closeMenu)
-    return () => document.removeEventListener('mousedown', closeMenu)
-  }, [menuOpen])
+  useDismissableLayer({
+    open: menuOpen,
+    refs: [menuRef],
+    onDismiss: () => setMenuOpen(false),
+  })
 
   return (
     <article
@@ -77,6 +70,7 @@ export function WorkspaceCard({
         {menuOpen && (
           <div className="workspace-overview-menu-list" role="menu">
             <button
+              className="menu-item"
               type="button"
               role="menuitem"
               onClick={() => {
@@ -87,7 +81,7 @@ export function WorkspaceCard({
               <Icon name="edit" size={15} /> Edit
             </button>
             <button
-              className="workspace-overview-delete"
+              className="workspace-overview-delete menu-item menu-item-danger"
               type="button"
               role="menuitem"
               onClick={() => {

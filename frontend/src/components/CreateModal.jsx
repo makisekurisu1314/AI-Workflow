@@ -1,43 +1,8 @@
-import React, { useEffect, useState } from 'react'
+import { FormFeedback } from './FormFeedback'
+import { DialogShell } from './DialogShell'
+import React, { useState } from 'react'
 import { Icon } from './Icon'
 import { LogoColorPicker, logoColorPresets } from './LogoColorPicker'
-
-function Modal({ title, children, onClose }) {
-  useEffect(() => {
-    function onKey(event) {
-      if (event.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-  return (
-    <div
-      className="modal-backdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose()
-      }}
-    >
-      <section
-        className="modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="modal-title"
-      >
-        <div className="modal-head">
-          <h2 id="modal-title">{title}</h2>
-          <button
-            className="icon-button close-button"
-            onClick={onClose}
-            aria-label="Close"
-          >
-            <Icon name="close" size={16} />
-          </button>
-        </div>
-        {children}
-      </section>
-    </div>
-  )
-}
 
 export function CreateModal({ kind, onClose, onCreate }) {
   const [name, setName] = useState('')
@@ -68,9 +33,12 @@ export function CreateModal({ kind, onClose, onCreate }) {
     }
   }
   return (
-    <Modal
+    <DialogShell
+      backdropClassName=""
+      dialogClassName=""
+      closeDisabled={busy}
       title={isWorkspace ? 'Create a workspace' : 'Create a workflow'}
-      onClose={onClose}
+      onClose={() => !busy && onClose()}
     >
       <form className="modal-form" onSubmit={submit}>
         <p className="muted">
@@ -78,9 +46,10 @@ export function CreateModal({ kind, onClose, onCreate }) {
             ? 'A shared home for your team and automations.'
             : 'Give this workflow a clear name. You can add steps next.'}
         </p>
-        <label>
+        <label className="form-field">
           {isWorkspace ? 'Workspace name' : 'Workflow name'}
           <input
+            className="form-control"
             autoFocus
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -91,9 +60,10 @@ export function CreateModal({ kind, onClose, onCreate }) {
             }
           />
         </label>
-        <label>
+        <label className="form-field">
           Description <span className="optional">Optional</span>
           <textarea
+            className="form-control"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             rows={3}
@@ -109,20 +79,19 @@ export function CreateModal({ kind, onClose, onCreate }) {
           icon={isWorkspace ? 'layers' : logoIcon}
           onIconChange={isWorkspace ? undefined : setLogoIcon}
         />
-        {error && (
-          <div className="form-alert" role="alert">
-            {error}
-          </div>
-        )}
+        <FormFeedback error={error} />
         <div className="modal-actions">
           <button
             type="button"
-            className="button button-subtle"
+            className="button button-subtle button-compact"
             onClick={onClose}
           >
             Cancel
           </button>
-          <button className="button button-primary" disabled={busy}>
+          <button
+            className="button button-primary button-compact"
+            disabled={busy}
+          >
             {busy
               ? 'Creating…'
               : isWorkspace
@@ -132,6 +101,6 @@ export function CreateModal({ kind, onClose, onCreate }) {
           </button>
         </div>
       </form>
-    </Modal>
+    </DialogShell>
   )
 }

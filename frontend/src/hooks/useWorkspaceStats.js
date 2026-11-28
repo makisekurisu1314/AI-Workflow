@@ -20,14 +20,20 @@ export function useWorkspaceStats(workspaces) {
           }
 
           const permissions = membership?.permissions || []
-          const canReadMembers = membership?.is_owner || permissions.includes('members.read')
-          const canReadWorkflows = membership?.is_owner || permissions.includes('workflows.read')
+          const canReadMembers =
+            membership?.is_owner || permissions.includes('members.read')
+          const canReadWorkflows =
+            membership?.is_owner || permissions.includes('workflows.read')
           const requests = await Promise.all([
             canReadMembers
-              ? api(`/api/workspaces/${encodeURIComponent(workspace.id)}/members?limit=100`).catch(() => [])
+              ? api(
+                  `/api/workspaces/${encodeURIComponent(workspace.id)}/members?limit=100`,
+                ).catch(() => [])
               : Promise.resolve([]),
             canReadWorkflows
-              ? api(`/api/workspaces/${encodeURIComponent(workspace.id)}/workflows?limit=100`).catch(() => [])
+              ? api(
+                  `/api/workspaces/${encodeURIComponent(workspace.id)}/workflows?limit=100`,
+                ).catch(() => [])
               : Promise.resolve([]),
           ])
 

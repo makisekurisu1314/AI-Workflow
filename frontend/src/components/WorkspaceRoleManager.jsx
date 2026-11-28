@@ -1,3 +1,5 @@
+import { ToggleSwitch } from './ToggleSwitch'
+import { DialogShell } from './DialogShell'
 import React, { useState } from 'react'
 import { Icon } from './Icon'
 import '../styles/workspace-roles.css'
@@ -76,21 +78,6 @@ function withTaskReadPermission(permissions) {
     selected.add('workflows.read')
   }
   return [...selected]
-}
-
-function Switch({ checked, onChange, label, disabled = false }) {
-  return (
-    <label className={`permission-switch ${disabled ? 'disabled' : ''}`}>
-      <span>{label}</span>
-      <input
-        type="checkbox"
-        checked={checked}
-        disabled={disabled}
-        onChange={(event) => onChange(event.target.checked)}
-      />
-      <span className="permission-switch-track" aria-hidden="true" />
-    </label>
-  )
 }
 
 export default function WorkspaceRoleManager({
@@ -189,7 +176,7 @@ export default function WorkspaceRoleManager({
           <h2>Roles &amp; Permissions</h2>
           {canManage && (
             <button
-              className="button button-outline"
+              className="button button-outline button-small"
               type="button"
               onClick={() => openEditor()}
             >
@@ -262,111 +249,90 @@ export default function WorkspaceRoleManager({
       </div>
 
       {editorOpen && (
-        <div
-          className="modal-backdrop workspace-role-backdrop"
-          onMouseDown={(event) =>
-            event.target === event.currentTarget &&
-            !saving &&
-            setEditorOpen(false)
-          }
+        <DialogShell
+          title={editingRole?.id ? 'Edit role' : 'Create role'}
+          backdropClassName="workspace-role-backdrop"
+          description="Choose which workspace actions this role can access."
+          dialogClassName="workspace-role-dialog"
+          closeDisabled={saving}
+          onClose={() => !saving && setEditorOpen(false)}
         >
-          <section
-            className="modal workspace-role-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="workspace-role-dialog-title"
-          >
-            <div className="modal-head">
-              <div>
-                <h2 id="workspace-role-dialog-title">
-                  {editingRole?.id ? 'Edit role' : 'Create role'}
-                </h2>
-                <p>Choose which workspace actions this role can access.</p>
-              </div>
+          <form className="workspace-role-form" onSubmit={submitRole}>
+            <label className="role-name-field form-field">
+              Role name
+              <input
+                className="form-control"
+                autoFocus
+                maxLength={100}
+                required
+                value={roleName}
+                onChange={(event) => setRoleName(event.target.value)}
+                placeholder="e.g. Workflow editor"
+              />
+            </label>
+            <div className="role-permission-groups">
+              {availableSections.map((section) => {
+                const sectionEnabled = section.permissions.every(
+                  ([permission]) => selectedPermissions.includes(permission),
+                )
+                return (
+                  <section
+                    className="role-permission-section"
+                    key={section.title}
+                  >
+                    <header>
+                      <div>
+                        <h3>{section.title}</h3>
+                        <p>{section.description}</p>
+                      </div>
+                      <ToggleSwitch
+                        variant="permission"
+                        label="All"
+                        checked={sectionEnabled}
+                        onChange={(checked) => setSection(section, checked)}
+                      />
+                    </header>
+                    <div className="role-permission-options">
+                      {section.permissions.map(([permission, label]) => (
+                        <ToggleSwitch
+                          variant="permission"
+                          key={permission}
+                          label={label}
+                          checked={selectedPermissions.includes(permission)}
+                          onChange={(checked) =>
+                            togglePermission(permission, checked)
+                          }
+                        />
+                      ))}
+                    </div>
+                  </section>
+                )
+              })}
+            </div>
+            {dialogError && (
+              <p className="form-error" role="alert">
+                {dialogError}
+              </p>
+            )}
+            <div className="workspace-role-actions">
               <button
-                className="icon-button close-button"
+                className="button button-outline"
                 type="button"
                 onClick={() => setEditorOpen(false)}
-                aria-label="Close"
                 disabled={saving}
               >
-                <Icon name="close" size={16} />
+                Cancel
+              </button>
+              <button
+                className="button button-primary"
+                type="submit"
+                disabled={saving || !roleName.trim()}
+              >
+                {saving ? 'Saving…' : 'Save Role'}
               </button>
             </div>
-            <form className="workspace-role-form" onSubmit={submitRole}>
-              <label className="role-name-field">
-                Role name
-                <input
-                  autoFocus
-                  maxLength={100}
-                  required
-                  value={roleName}
-                  onChange={(event) => setRoleName(event.target.value)}
-                  placeholder="e.g. Workflow editor"
-                />
-              </label>
-              <div className="role-permission-groups">
-                {availableSections.map((section) => {
-                  const sectionEnabled = section.permissions.every(
-                    ([permission]) => selectedPermissions.includes(permission),
-                  )
-                  return (
-                    <section
-                      className="role-permission-section"
-                      key={section.title}
-                    >
-                      <header>
-                        <div>
-                          <h3>{section.title}</h3>
-                          <p>{section.description}</p>
-                        </div>
-                        <Switch
-                          label="All"
-                          checked={sectionEnabled}
-                          onChange={(checked) => setSection(section, checked)}
-                        />
-                      </header>
-                      <div className="role-permission-options">
-                        {section.permissions.map(([permission, label]) => (
-                          <Switch
-                            key={permission}
-                            label={label}
-                            checked={selectedPermissions.includes(permission)}
-                            onChange={(checked) =>
-                              togglePermission(permission, checked)
-                            }
-                          />
-                        ))}
-                      </div>
-                    </section>
-                  )
-                })}
-              </div>
-              {dialogError && (
-                <p className="form-error" role="alert">
-                  {dialogError}
-                </p>
-              )}
-              <div className="workspace-role-actions">
-                <button
-                  className="button button-outline"
-                  type="button"
-                  onClick={() => setEditorOpen(false)}
-                  disabled={saving}
-                >
-                  Cancel
-                </button>
-                <button
-                  className="button button-primary"
-                  type="submit"
-                  disabled={saving || !roleName.trim()}
-                >
-                  {saving ? 'Saving…' : 'Save Role'}
-                </button>
-              </div>
-            </form>
-          </section>
-        </div>
+          </form>
+        </DialogShell>
       )}
     </div>
   )

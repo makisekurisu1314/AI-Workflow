@@ -1,3 +1,5 @@
+import { defaultAppearance } from '../utils/appearance'
+import { ToggleSwitch } from '../components/ToggleSwitch'
 import React, { useEffect, useState } from 'react'
 import { api } from '../api'
 import { Icon } from '../components/Icon'
@@ -43,11 +45,6 @@ const preferenceGroups = [
 ]
 
 const defaultPreferences = { in_app: true, email: false, disabled_kinds: [] }
-
-const defaultAppearance = {
-  accentColor: '#6956d8',
-  darkMode: false,
-}
 
 export default function SettingsPage({
   onOpenProfile,
@@ -124,22 +121,17 @@ export default function SettingsPage({
               <p>Personalize how the app looks on this device.</p>
             </div>
           </div>
-          <label className="settings-switch-row">
-            <span>
-              <strong>Dark mode</strong>
-              <small>Use a darker color theme across the app.</small>
-            </span>
-            <input
-              type="checkbox"
-              checked={appearance.darkMode}
-              onChange={(event) =>
-                onAppearanceChange((current) => ({
-                  ...current,
-                  darkMode: event.target.checked,
-                }))
-              }
-            />
-          </label>
+          <ToggleSwitch
+            label="Dark mode"
+            description="Use a darker color theme across the app."
+            checked={appearance.darkMode}
+            onChange={(checked) =>
+              onAppearanceChange((current) => ({
+                ...current,
+                darkMode: checked,
+              }))
+            }
+          />
           <label className="settings-color-row">
             <span>
               <strong>Accent color</strong>
@@ -180,38 +172,22 @@ export default function SettingsPage({
             <p className="muted">Loading preferences...</p>
           ) : (
             <div className="settings-switch-list">
-              <label className="settings-switch-row">
-                <span>
-                  <strong>In-app notifications</strong>
-                  <small>Show updates in the Notifications tab.</small>
-                </span>
-                <input
-                  type="checkbox"
-                  checked={preferences.in_app}
-                  onChange={(event) =>
-                    setPreferences((current) => ({
-                      ...current,
-                      in_app: event.target.checked,
-                    }))
-                  }
-                />
-              </label>
-              <label className="settings-switch-row">
-                <span>
-                  <strong>Email notifications</strong>
-                  <small>Send eligible updates to your account email.</small>
-                </span>
-                <input
-                  type="checkbox"
-                  checked={preferences.email}
-                  onChange={(event) =>
-                    setPreferences((current) => ({
-                      ...current,
-                      email: event.target.checked,
-                    }))
-                  }
-                />
-              </label>
+              <ToggleSwitch
+                label="In-app notifications"
+                description="Show updates in the Notifications tab."
+                checked={preferences.in_app}
+                onChange={(checked) =>
+                  setPreferences((current) => ({ ...current, in_app: checked }))
+                }
+              />
+              <ToggleSwitch
+                label="Email notifications"
+                description="Send eligible updates to your account email."
+                checked={preferences.email}
+                onChange={(checked) =>
+                  setPreferences((current) => ({ ...current, email: checked }))
+                }
+              />
             </div>
           )}
         </article>
@@ -235,31 +211,27 @@ export default function SettingsPage({
                   (kind) => !preferences.disabled_kinds.includes(kind),
                 )
                 return (
-                  <label className="settings-switch-row" key={group.label}>
-                    <span>
-                      <strong>{group.label}</strong>
-                      <small>{group.description}</small>
-                    </span>
-                    <input
-                      type="checkbox"
-                      checked={enabled}
-                      onChange={() =>
-                        setPreferences((current) => ({
-                          ...current,
-                          disabled_kinds: enabled
-                            ? [
-                                ...new Set([
-                                  ...current.disabled_kinds,
-                                  ...group.kinds,
-                                ]),
-                              ]
-                            : current.disabled_kinds.filter(
-                                (kind) => !group.kinds.includes(kind),
-                              ),
-                        }))
-                      }
-                    />
-                  </label>
+                  <ToggleSwitch
+                    key={group.label}
+                    label={group.label}
+                    description={group.description}
+                    checked={enabled}
+                    onChange={(checked) =>
+                      setPreferences((current) => ({
+                        ...current,
+                        disabled_kinds: checked
+                          ? current.disabled_kinds.filter(
+                              (kind) => !group.kinds.includes(kind),
+                            )
+                          : [
+                              ...new Set([
+                                ...current.disabled_kinds,
+                                ...group.kinds,
+                              ]),
+                            ],
+                      }))
+                    }
+                  />
                 )
               })}
             </div>

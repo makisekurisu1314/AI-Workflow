@@ -1,3 +1,4 @@
+import { FormFeedback } from '../components/FormFeedback'
 import React, { useState } from 'react'
 import { useAuth } from '../auth/AuthContext'
 import { api } from '../api'
@@ -144,9 +145,10 @@ export default function AuthScreen() {
           </p>
           <form className="auth-form" onSubmit={submit}>
             {mode === 'register' && (
-              <label>
+              <label className="form-field">
                 Your name
                 <input
+                  className="form-control"
                   autoComplete="name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -155,9 +157,10 @@ export default function AuthScreen() {
                 />
               </label>
             )}
-            <label>
+            <label className="form-field">
               Email address
               <input
+                className="form-control"
                 type="email"
                 autoComplete="email"
                 value={email}
@@ -167,9 +170,10 @@ export default function AuthScreen() {
               />
             </label>
             {mode !== 'forgot' && (
-              <label>
+              <label className="form-field">
                 Password
                 <input
+                  className="form-control"
                   type="password"
                   autoComplete={
                     mode === 'login' ? 'current-password' : 'new-password'
@@ -182,16 +186,8 @@ export default function AuthScreen() {
                 />
               </label>
             )}
-            {error && (
-              <div className="form-alert" role="alert">
-                {error}
-              </div>
-            )}
-            {notice && (
-              <div className="form-notice" role="status">
-                {notice}
-              </div>
-            )}
+            <FormFeedback error={error} />
+            <FormFeedback notice={notice} />
             <button
               className="button button-primary auth-submit"
               disabled={busy}

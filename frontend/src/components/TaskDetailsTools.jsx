@@ -1,14 +1,16 @@
+import { ExecutionRetryDialog } from './ExecutionRetryDialog'
+import { FormFeedback } from './FormFeedback'
+import { ExecutionDetails } from './ExecutionDetails'
+import { downloadBlob } from '../utils/download'
+import { formatDateTime, toLocalDateTime } from '../utils/format'
+import {
+  fetchExecutionMetrics,
+  cancelExecution as requestCancelExecution,
+  retryExecution as requestRetryExecution,
+} from '../services/executions'
 import React, { useEffect, useState } from 'react'
 import { api } from '../api'
 import { DialogShell } from './DialogShell'
-
-function localDate(value) {
-  if (!value) return ''
-  const date = new Date(value)
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 16)
-}
 
 export function TaskDetailsTools({
   task,
@@ -25,6 +27,7 @@ export function TaskDetailsTools({
   onSelectAttachments,
   activeTab = 'all',
 }) {
+  const [retryConfirmationOpen, setRetryConfirmationOpen] = useState(false)
   const [dialog, setDialog] = useState('')
   const [form, setForm] = useState({})
   const [error, setError] = useState('')
@@ -75,7 +78,7 @@ export function TaskDetailsTools({
       title: task.title,
       description: task.description,
       priority: task.priority,
-      due_at: localDate(task.due_at),
+      due_at: toLocalDateTime(task.due_at),
       assigned_to: task.assigned_to,
       reviewer_id: task.reviewer_id,
     })
@@ -154,14 +157,7 @@ export function TaskDetailsTools({
         `/api/tasks/${encodeURIComponent(task.id)}/attachments/${encodeURIComponent(file.id)}`,
         { responseType: 'blob' },
       )
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = file.filename
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      downloadBlob(blob, file.filename)
     } catch (err) {
       setError(err.message)
     }
@@ -208,18 +204,10 @@ export function TaskDetailsTools({
     if (!id) return
     setExecutionBusy(true)
     setError('')
-    const path = `/api/executions/${encodeURIComponent(id)}`
-    const [progress, analysis] = await Promise.allSettled([
-      api(`${path}/progress`),
-      api(`${path}/analysis`),
-    ])
-    if (progress.status === 'fulfilled') setExecutionProgress(progress.value)
-    if (analysis.status === 'fulfilled') setExecutionAnalysis(analysis.value)
-    const failed = [progress, analysis].find(
-      (item) => item.status === 'rejected',
-    )
-    if (failed)
-      setError(failed.reason?.message || 'Could not load execution metrics.')
+    const metrics = await fetchExecutionMetrics(id)
+    setExecutionProgress(metrics.progress)
+    setExecutionAnalysis(metrics.analysis)
+    if (metrics.error) setError(metrics.error)
     setExecutionBusy(false)
   }
 
@@ -228,14 +216,9 @@ export function TaskDetailsTools({
     setExecutionBusy(true)
     setError('')
     try {
-      const updated = await api(
-        `/api/executions/${encodeURIComponent(execution.id)}/cancel`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ revision: execution.revision }),
-        },
-      )
+      const updated = await requestCancelExecution(execution)
       setExecution(updated)
+      await loadExecutionMetrics(updated.id)
       if (task.id)
         onChange(await api(`/api/tasks/${encodeURIComponent(task.id)}`))
       await loadHistory()
@@ -248,32 +231,16 @@ export function TaskDetailsTools({
 
   async function retryExecution() {
     if (!execution || executionBusy) return
-    if (
-      !window.confirm(
-        'Retry this execution from the beginning? Completed steps will run again and external effects may repeat.',
-      )
-    )
-      return
     setExecutionBusy(true)
     setError('')
     try {
-      const retry = await api(
-        `/api/executions/${encodeURIComponent(execution.id)}/retry`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            revision: execution.revision,
-            task_revision: execution.task_id ? task.revision : undefined,
-            request_key:
-              globalThis.crypto?.randomUUID?.().replaceAll('-', '') ||
-              `${Date.now()}retry`,
-          }),
-        },
-      )
+      const retry = await requestRetryExecution(execution, task.revision)
       setExecution(retry)
+      await loadExecutionMetrics(retry.id)
       if (task.id)
         onChange(await api(`/api/tasks/${encodeURIComponent(task.id)}`))
       await loadHistory()
+      setRetryConfirmationOpen(false)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -404,7 +371,7 @@ export function TaskDetailsTools({
         )}
         {history.map((run) => (
           <div className="task-execution-row" key={run.id}>
-            <span>{new Date(run.created_at).toLocaleString()}</span>
+            <span>{formatDateTime(run.created_at)}</span>
             <strong>{run.status.replaceAll('_', ' ')}</strong>
             {run.error_code && <small>{run.error_code}</small>}
             <button
@@ -446,9 +413,10 @@ export function TaskDetailsTools({
             <form className="modal-form workspace-action-form" onSubmit={save}>
               {dialog === 'details' ? (
                 <>
-                  <label>
+                  <label className="form-field">
                     Title
                     <input
+                      className="form-control"
                       required
                       maxLength={200}
                       value={form.title}
@@ -457,9 +425,10 @@ export function TaskDetailsTools({
                       }
                     />
                   </label>
-                  <label>
+                  <label className="form-field">
                     Description
                     <textarea
+                      className="form-control"
                       maxLength={5000}
                       rows={3}
                       value={form.description}
@@ -468,9 +437,10 @@ export function TaskDetailsTools({
                       }
                     />
                   </label>
-                  <label>
+                  <label className="form-field">
                     Priority
                     <select
+                      className="form-control"
                       value={form.priority}
                       onChange={(event) =>
                         setForm({ ...form, priority: event.target.value })
@@ -481,9 +451,10 @@ export function TaskDetailsTools({
                       ))}
                     </select>
                   </label>
-                  <label>
+                  <label className="form-field">
                     Due date
                     <input
+                      className="form-control"
                       type="datetime-local"
                       value={form.due_at}
                       onChange={(event) =>
@@ -494,9 +465,10 @@ export function TaskDetailsTools({
                 </>
               ) : (
                 <>
-                  <label>
+                  <label className="form-field">
                     Assignee
                     <select
+                      className="form-control"
                       required
                       value={form.assigned_to}
                       onChange={(event) =>
@@ -518,9 +490,10 @@ export function TaskDetailsTools({
                       ))}
                     </select>
                   </label>
-                  <label>
+                  <label className="form-field">
                     Reviewer
                     <select
+                      className="form-control"
                       required
                       value={form.reviewer_id}
                       onChange={(event) =>
@@ -543,21 +516,20 @@ export function TaskDetailsTools({
                   </p>
                 </>
               )}
-              {error && (
-                <div className="form-alert" role="alert">
-                  {error}
-                </div>
-              )}
+              <FormFeedback error={error} />
               <div className="modal-actions">
                 <button
-                  className="button button-subtle"
+                  className="button button-subtle button-compact"
                   type="button"
                   disabled={busy}
                   onClick={() => setDialog('')}
                 >
                   Cancel
                 </button>
-                <button className="button button-primary" disabled={busy}>
+                <button
+                  className="button button-primary button-compact"
+                  disabled={busy}
+                >
                   {busy ? 'Saving...' : 'Save changes'}
                 </button>
               </div>
@@ -567,21 +539,17 @@ export function TaskDetailsTools({
               <p>
                 Delete <strong>{form.filename}</strong>?
               </p>
-              {error && (
-                <div className="form-alert" role="alert">
-                  {error}
-                </div>
-              )}
+              <FormFeedback error={error} />
               <div className="modal-actions">
                 <button
-                  className="button button-subtle"
+                  className="button button-subtle button-compact"
                   disabled={busy}
                   onClick={() => setDialog('')}
                 >
                   Keep attachment
                 </button>
                 <button
-                  className="button button-danger"
+                  className="button button-danger button-compact"
                   disabled={busy}
                   onClick={remove}
                 >
@@ -596,7 +564,7 @@ export function TaskDetailsTools({
               </p>
               <div className="modal-actions">
                 <button
-                  className="button button-outline"
+                  className="button button-outline button-compact"
                   type="button"
                   disabled={executionBusy}
                   onClick={() => loadExecutionMetrics()}
@@ -606,7 +574,7 @@ export function TaskDetailsTools({
                 {canExecuteWorkflow &&
                   ['queued', 'running'].includes(execution?.status) && (
                     <button
-                      className="button button-danger"
+                      className="button button-danger button-compact"
                       type="button"
                       disabled={executionBusy}
                       onClick={cancelExecution}
@@ -619,82 +587,32 @@ export function TaskDetailsTools({
                   task.assigned_to === userId &&
                   ['failed', 'cancelled'].includes(execution?.status) && (
                     <button
-                      className="button button-primary"
+                      className="button button-primary button-compact"
                       type="button"
                       disabled={executionBusy}
-                      onClick={retryExecution}
+                      onClick={() => setRetryConfirmationOpen(true)}
                     >
                       Retry execution
                     </button>
                   )}
               </div>
-              {error && (
-                <div className="form-alert" role="alert">
-                  {error}
-                </div>
-              )}
-              {execution?.error_code && (
-                <div className="form-alert">{execution.error_code}</div>
-              )}
-              {executionProgress && (
-                <section className="execution-metrics">
-                  <strong>Progress</strong>
-                  <p>
-                    {executionProgress.completed_nodes ?? 0} /{' '}
-                    {executionProgress.total_nodes ?? 0} completed ·{' '}
-                    {executionProgress.running_nodes ?? 0} running ·{' '}
-                    {executionProgress.pending_nodes ?? 0} pending ·{' '}
-                    {executionProgress.failed_nodes ?? 0} failed
-                  </p>
-                  {executionProgress.remaining_expected_ms != null && (
-                    <small>
-                      Estimated remaining:{' '}
-                      {(executionProgress.remaining_expected_ms / 1000).toFixed(
-                        1,
-                      )}
-                      s
-                    </small>
-                  )}
-                  {executionProgress.warnings?.map((warning, index) => (
-                    <small key={index}>{warning}</small>
-                  ))}
-                </section>
-              )}
-              {executionAnalysis && (
-                <section className="execution-metrics">
-                  <strong>Duration analysis</strong>
-                  <p>
-                    Measured turnaround:{' '}
-                    {executionAnalysis.actual_turnaround_ms == null
-                      ? 'Pending'
-                      : `${(executionAnalysis.actual_turnaround_ms / 1000).toFixed(2)}s`}
-                  </p>
-                  {executionAnalysis.estimate?.turnaround?.expected_ms !=
-                    null && (
-                    <small>
-                      Estimate:{' '}
-                      {(
-                        executionAnalysis.estimate.turnaround.expected_ms / 1000
-                      ).toFixed(2)}
-                      s
-                    </small>
-                  )}
-                </section>
-              )}
-              {execution?.nodes?.map((node) => (
-                <details key={node.node_id}>
-                  <summary>
-                    {node.node_id} · {node.status}
-                  </summary>
-                  {node.error_code && <p>{node.error_code}</p>}
-                  <pre className="task-json-output">
-                    {JSON.stringify(node.outputs, null, 2)}
-                  </pre>
-                </details>
-              ))}
+              <FormFeedback error={error} />
+              <ExecutionDetails
+                execution={execution}
+                progress={executionProgress}
+                analysis={executionAnalysis}
+              />
             </div>
           )}
         </DialogShell>
+      )}
+      {retryConfirmationOpen && (
+        <ExecutionRetryDialog
+          busy={executionBusy}
+          error={error}
+          onClose={() => setRetryConfirmationOpen(false)}
+          onConfirm={retryExecution}
+        />
       )}
     </div>
   )

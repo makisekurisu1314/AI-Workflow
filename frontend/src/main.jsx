@@ -9,6 +9,7 @@ import './styles/app.css'
 import './styles/workspaces.css'
 import './styles/workspace-card.css'
 import './styles/workflow-builder.css'
+import './styles/controls.css'
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>

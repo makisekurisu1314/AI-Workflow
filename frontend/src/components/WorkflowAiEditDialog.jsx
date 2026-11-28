@@ -1,14 +1,9 @@
+import { FormFeedback } from './FormFeedback'
+import { createRequestKey } from '../utils/requestKey'
 import React, { useEffect, useState } from 'react'
 import { api } from '../api'
 import { DialogShell } from './DialogShell'
-import { WorkflowProposalPreview } from './WorkflowAiBuilderDialog'
-
-function newRequestKey() {
-  return (
-    globalThis.crypto?.randomUUID?.() ||
-    `${Date.now()}-${Math.random().toString(36).slice(2)}`
-  )
-}
+import { WorkflowGraphPreview } from './WorkflowGraphPreview'
 
 export default function WorkflowAiEditDialog({
   workflow,
@@ -36,9 +31,7 @@ export default function WorkflowAiEditDialog({
     }
   }, [workflow.id])
 
-  const canApplyPreview = preview
-    ? (preview.can_apply ?? true)
-    : false
+  const canApplyPreview = preview ? (preview.can_apply ?? true) : false
   const hasMissingSettings = preview?.issues?.some(
     (issue) => issue.code === 'REQUIRED_SETTING',
   )
@@ -55,7 +48,7 @@ export default function WorkflowAiEditDialog({
           method: 'POST',
           body: JSON.stringify({
             revision: workflow.revision,
-            request_key: newRequestKey(),
+            request_key: createRequestKey(),
             prompt: prompt.trim(),
             connection_id: null,
             node_types: [],
@@ -104,9 +97,10 @@ export default function WorkflowAiEditDialog({
     >
       <form className="modal-form workspace-action-form" onSubmit={generate}>
         {!preview ? (
-          <label>
+          <label className="form-field">
             Describe the changes
             <textarea
+              className="form-control"
               autoFocus
               rows={5}
               maxLength={4000}
@@ -147,61 +141,103 @@ export default function WorkflowAiEditDialog({
               </span>
             </div>
             <div className="ai-edit-change-summary">
-              <span><strong>{preview.changes?.added_node_ids?.length || 0}</strong> added</span>
-              <span><strong>{preview.changes?.updated_node_ids?.length || 0}</strong> changed</span>
-              <span><strong>{preview.changes?.removed_node_ids?.length || 0}</strong> removed</span>
-              <span><strong>{preview.changes?.edges_changed ? 'Yes' : 'No'}</strong> connections changed</span>
+              <span>
+                <strong>{preview.changes?.added_node_ids?.length || 0}</strong>{' '}
+                added
+              </span>
+              <span>
+                <strong>
+                  {preview.changes?.updated_node_ids?.length || 0}
+                </strong>{' '}
+                changed
+              </span>
+              <span>
+                <strong>
+                  {preview.changes?.removed_node_ids?.length || 0}
+                </strong>{' '}
+                removed
+              </span>
+              <span>
+                <strong>{preview.changes?.edges_changed ? 'Yes' : 'No'}</strong>{' '}
+                connections changed
+              </span>
             </div>
-            <div className="ai-edit-change-legend" aria-label="Node change legend">
+            <div
+              className="ai-edit-change-legend"
+              aria-label="Node change legend"
+            >
               <span className="is-added">Added</span>
               <span className="is-updated">Changed</span>
               <span className="is-removed">Removed</span>
             </div>
-            {(preview.changes?.name_changed || preview.changes?.description_changed) && (
+            {(preview.changes?.name_changed ||
+              preview.changes?.description_changed) && (
               <div className="ai-edit-metadata-change">
-                Workflow details will also change to <strong>{preview.proposal.name}</strong>
-                {preview.proposal.description ? ` — ${preview.proposal.description}` : ''}
+                Workflow details will also change to{' '}
+                <strong>{preview.proposal.name}</strong>
+                {preview.proposal.description
+                  ? ` — ${preview.proposal.description}`
+                  : ''}
               </div>
             )}
             <div className="ai-edit-graph-comparison">
               <section className="ai-edit-graph-panel">
                 <div className="ai-edit-graph-heading">
                   <strong>Before</strong>
-                  <small>{canvas?.nodes?.length || 0} nodes · {canvas?.edges?.length || 0} connections</small>
+                  <small>
+                    {canvas?.nodes?.length || 0} nodes ·{' '}
+                    {canvas?.edges?.length || 0} connections
+                  </small>
                 </div>
                 {canvas?.nodes?.length ? (
-                  <WorkflowProposalPreview
-                    proposal={{ nodes: canvas.nodes, edges: canvas.edges || [] }}
+                  <WorkflowGraphPreview
+                    workflow={{
+                      nodes: canvas.nodes,
+                      edges: canvas.edges || [],
+                    }}
                     nodeTypes={nodeTypes}
                     changes={preview.changes}
                     changeSide="before"
                     otherEdges={preview.proposal.edges}
                   />
                 ) : (
-                  <p className="ai-edit-empty-graph">The current workflow has no nodes.</p>
+                  <p className="ai-edit-empty-graph">
+                    The current workflow has no nodes.
+                  </p>
                 )}
               </section>
               <section className="ai-edit-graph-panel">
                 <div className="ai-edit-graph-heading">
                   <strong>Proposed</strong>
-                  <small>{preview.proposal.nodes.length} nodes · {preview.proposal.edges.length} connections</small>
+                  <small>
+                    {preview.proposal.nodes.length} nodes ·{' '}
+                    {preview.proposal.edges.length} connections
+                  </small>
                 </div>
                 {preview.proposal.nodes.length ? (
-                  <WorkflowProposalPreview
-                    proposal={preview.proposal}
+                  <WorkflowGraphPreview
+                    workflow={preview.proposal}
                     nodeTypes={nodeTypes}
                     changes={preview.changes}
                     changeSide="after"
                     otherEdges={canvas?.edges || []}
                   />
                 ) : (
-                  <p className="ai-edit-empty-graph">The proposal removes all workflow nodes.</p>
+                  <p className="ai-edit-empty-graph">
+                    The proposal removes all workflow nodes.
+                  </p>
                 )}
               </section>
             </div>
             {preview.semantic_review && (
-              <div className={`ai-edit-review-result${preview.semantic_review.passed ? ' is-valid' : ' is-invalid'}`}>
-                <strong>{preview.semantic_review.passed ? 'Request review passed' : 'Request review found gaps'}</strong>
+              <div
+                className={`ai-edit-review-result${preview.semantic_review.passed ? ' is-valid' : ' is-invalid'}`}
+              >
+                <strong>
+                  {preview.semantic_review.passed
+                    ? 'Request review passed'
+                    : 'Request review found gaps'}
+                </strong>
                 {!!preview.semantic_review.issues?.length && (
                   <ul>
                     {preview.semantic_review.issues.map((item, index) => (
@@ -226,23 +262,22 @@ export default function WorkflowAiEditDialog({
               </div>
             )}
             {!!preview.limitations?.length && (
-              <small className="ai-edit-limitations">{preview.limitations.join(' ')}</small>
+              <small className="ai-edit-limitations">
+                {preview.limitations.join(' ')}
+              </small>
             )}
             {preview.usage && (
               <small className="ai-edit-usage">
-                {preview.model} · {preview.usage.input_tokens ?? 0} input / {preview.usage.output_tokens ?? 0} output tokens
+                {preview.model} · {preview.usage.input_tokens ?? 0} input /{' '}
+                {preview.usage.output_tokens ?? 0} output tokens
               </small>
             )}
           </section>
         )}
-        {error && (
-          <div className="form-alert" role="alert">
-            {error}
-          </div>
-        )}
+        <FormFeedback error={error} />
         <div className="modal-actions">
           <button
-            className="button button-outline"
+            className="button button-outline button-compact"
             type="button"
             disabled={busy}
             onClick={onClose}
@@ -252,7 +287,7 @@ export default function WorkflowAiEditDialog({
           {preview ? (
             <>
               <button
-                className="button button-outline"
+                className="button button-outline button-compact"
                 type="button"
                 disabled={busy}
                 onClick={() => {
@@ -263,7 +298,7 @@ export default function WorkflowAiEditDialog({
                 Edit prompt
               </button>
               <button
-                className="button button-primary"
+                className="button button-primary button-compact"
                 type="button"
                 disabled={busy || !canApplyPreview}
                 onClick={confirm}
@@ -273,7 +308,7 @@ export default function WorkflowAiEditDialog({
             </>
           ) : (
             <button
-              className="button button-primary"
+              className="button button-primary button-compact"
               disabled={busy || !prompt.trim()}
             >
               {busy ? 'Generating…' : 'Preview changes'}

@@ -49,9 +49,12 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     if (!session) return undefined
 
-    const refreshTimer = window.setInterval(() => {
-      refreshAccessToken().catch(() => {})
-    }, 12 * 60 * 1000)
+    const refreshTimer = window.setInterval(
+      () => {
+        refreshAccessToken().catch(() => {})
+      },
+      12 * 60 * 1000,
+    )
 
     return () => window.clearInterval(refreshTimer)
   }, [session?.user?.id])

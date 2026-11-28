@@ -55,44 +55,12 @@
 }
 
 .create-form label {
-  display: grid;
-  gap: 7px;
   margin-top: 5px;
-  color: #354156;
-  font-size: 12px;
-  font-weight: 600;
 }
 
 .create-form label b {
   display: inline;
   color: #ee6870;
-}
-
-.create-form input,
-.create-form textarea,
-.create-form select,
-.invite-form input {
-  width: 100%;
-  padding: 11px 12px;
-  border: 1px solid #3694d3;
-  border-radius: 7px;
-  outline: 0;
-  color: #29354a;
-  background: #fff;
-  font: inherit;
-  font-size: 12px;
-}
-
-.create-form input:focus,
-.create-form textarea:focus,
-.create-form select:focus,
-.invite-form input:focus {
-  box-shadow: 0 0 0 3px #3293d118;
-}
-
-.create-form input::placeholder,
-.create-form textarea::placeholder {
-  color: #adc9dc;
 }
 
 .create-form > small {
@@ -748,30 +716,7 @@
 }
 
 .workspace-analytics-filters label {
-  display: grid;
-  gap: 7px;
   min-width: 0;
-  color: #667085;
-  font-size: 11px;
-  font-weight: 650;
-}
-
-.workspace-analytics-filters select {
-  width: 100%;
-  min-width: 0;
-  height: 38px;
-  padding: 0 30px 0 10px;
-  border: 1px solid #dce3ed;
-  border-radius: 9px;
-  background-color: #fff;
-  color: #344054;
-  font-size: 12px;
-  box-shadow: 0 1px 2px rgb(16 24 40 / 4%);
-}
-
-.workspace-analytics-filters select:focus {
-  border-color: #8ab1ff;
-  outline: 3px solid rgb(79 127 255 / 13%);
 }
 
 .workspace-analytics-content {

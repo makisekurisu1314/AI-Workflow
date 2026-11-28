@@ -1,3 +1,9 @@
+import { useDismissableLayer } from '../hooks/useDismissableLayer'
+import { readLogoStyle } from '../utils/logoStyle'
+import { FormFeedback } from './FormFeedback'
+import { WorkflowActivityList } from './WorkflowActivityList'
+import { ConfirmationDialog } from './ConfirmationDialog'
+import { downloadBlob } from '../utils/download'
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../api'
@@ -5,16 +11,6 @@ import { Icon } from './Icon'
 import { DialogShell } from './DialogShell'
 import WorkflowExecutionsDialog from './WorkflowExecutionsDialog'
 import { WorkflowLogoDialog } from './WorkflowLogoDialog'
-
-function readWorkflowLogoStyle(workflowId) {
-  try {
-    return JSON.parse(
-      localStorage.getItem(`ai-workflow-workflow-style:${workflowId}`) || '{}',
-    )
-  } catch {
-    return {}
-  }
-}
 
 export function WorkflowActions({
   workflow,
@@ -54,17 +50,11 @@ export function WorkflowActions({
     setSelectedFolder(folderId)
   }, [workflow?.id, folderId])
 
-  useEffect(() => {
-    function closeOnOutsideClick(event) {
-      if (
-        !menuRef.current?.contains(event.target) &&
-        !popoverRef.current?.contains(event.target)
-      )
-        setMenuOpen(false)
-    }
-    document.addEventListener('mousedown', closeOnOutsideClick)
-    return () => document.removeEventListener('mousedown', closeOnOutsideClick)
-  }, [])
+  useDismissableLayer({
+    open: menuOpen,
+    refs: [menuRef, popoverRef],
+    onDismiss: () => setMenuOpen(false),
+  })
 
   useLayoutEffect(() => {
     if (!menuOpen) {
@@ -128,14 +118,7 @@ export function WorkflowActions({
         `/api/workflows/${encodeURIComponent(workflow.id)}/export`,
         { responseType: 'blob' },
       )
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `workflow-${workflow.id}.json`
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
-      URL.revokeObjectURL(url)
+      downloadBlob(blob, `workflow-${workflow.id}.json`)
     } catch (err) {
       setError(err.message)
       setMenuOpen(true)
@@ -267,11 +250,21 @@ export function WorkflowActions({
               visibility: menuPosition ? 'visible' : 'hidden',
             }}
           >
-            <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setError(''); setExecutionDialog('controls') }}>
+            <button
+              className="menu-item"
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenuOpen(false)
+                setError('')
+                setExecutionDialog('controls')
+              }}
+            >
               <Icon name="settings" size={15} /> Workflow controls
             </button>
             {onLogoChange && onRename && (
               <button
+                className="menu-item"
                 type="button"
                 role="menuitem"
                 onClick={() => {
@@ -284,6 +277,7 @@ export function WorkflowActions({
             )}
             {onAnalytics && (
               <button
+                className="menu-item"
                 type="button"
                 role="menuitem"
                 onClick={() => {
@@ -296,6 +290,7 @@ export function WorkflowActions({
             )}
             {onDuplicate && (
               <button
+                className="menu-item"
                 type="button"
                 role="menuitem"
                 onClick={duplicateWorkflow}
@@ -304,6 +299,7 @@ export function WorkflowActions({
               </button>
             )}
             <button
+              className="menu-item"
               type="button"
               role="menuitem"
               onClick={exportWorkflow}
@@ -323,6 +319,7 @@ export function WorkflowActions({
             )}
             {onFolder && (
               <button
+                className="menu-item"
                 type="button"
                 role="menuitem"
                 onClick={() => {
@@ -337,7 +334,7 @@ export function WorkflowActions({
             )}
             {onDelete && (
               <button
-                className="is-danger"
+                className="is-danger menu-item menu-item-danger"
                 type="button"
                 role="menuitem"
                 onClick={() => {
@@ -364,11 +361,11 @@ export function WorkflowActions({
             className="modal-form workspace-action-form"
             onSubmit={saveFolder}
           >
-            <label>
+            <label className="form-field">
               Choose folder
-              <span className="workflow-folder-select-wrap">
+              <span className="workflow-folder-select-wrap select-with-icon">
                 <select
-                  className="workflow-folder-select"
+                  className="workflow-folder-select form-control"
                   value={selectedFolder}
                   onChange={(event) => setSelectedFolder(event.target.value)}
                 >
@@ -384,9 +381,10 @@ export function WorkflowActions({
               </span>
             </label>
             {selectedFolder === '__new__' && (
-              <label>
+              <label className="form-field">
                 New folder name
                 <input
+                  className="form-control"
                   autoFocus
                   required
                   maxLength={80}
@@ -395,21 +393,20 @@ export function WorkflowActions({
                 />
               </label>
             )}
-            {error && (
-              <div className="form-alert" role="alert">
-                {error}
-              </div>
-            )}
+            <FormFeedback error={error} />
             <div className="modal-actions">
               <button
-                className="button button-subtle"
+                className="button button-subtle button-compact"
                 type="button"
                 onClick={() => setDialog('')}
                 disabled={busy}
               >
                 Cancel
               </button>
-              <button className="button button-primary" disabled={busy}>
+              <button
+                className="button button-primary button-compact"
+                disabled={busy}
+              >
                 {busy ? 'Saving…' : 'Add to folder'}
               </button>
             </div>
@@ -418,42 +415,22 @@ export function WorkflowActions({
       )}
 
       {dialog === 'delete' && (
-        <DialogShell
+        <ConfirmationDialog
+          title="Delete workflow?"
+          busy={busy}
+          error={error}
           backdropClassName="workflow-dialog-backdrop"
           dialogClassName="workspace-action-dialog workflow-action-dialog"
-          title="Delete workflow?"
-          onClose={() => !busy && setDialog('')}
+          confirmLabel="Delete workflow"
+          busyLabel="Deleting..."
+          onClose={() => setDialog('')}
+          onConfirm={confirmDelete}
         >
-          <div className="modal-form workspace-action-form">
-            <p>
-              Delete <strong>{workflow.name}</strong>? This action cannot be
-              undone.
-            </p>
-            {error && (
-              <div className="form-alert" role="alert">
-                {error}
-              </div>
-            )}
-            <div className="modal-actions">
-              <button
-                className="button button-subtle"
-                type="button"
-                onClick={() => setDialog('')}
-                disabled={busy}
-              >
-                Cancel
-              </button>
-              <button
-                className="button button-danger"
-                type="button"
-                onClick={confirmDelete}
-                disabled={busy}
-              >
-                {busy ? 'Deleting…' : 'Delete workflow'}
-              </button>
-            </div>
-          </div>
-        </DialogShell>
+          <p>
+            Delete <strong>{workflow.name}</strong>? This action cannot be
+            undone.
+          </p>
+        </ConfirmationDialog>
       )}
 
       {dialog === 'history' && (
@@ -463,84 +440,23 @@ export function WorkflowActions({
           title="Activity log"
           onClose={() => setDialog('')}
         >
-          <div className="workflow-history-content">
-            {historyLoading && <p className="muted">Loading activity…</p>}
-            {error && (
-              <div className="form-alert" role="alert">
-                {error}
-              </div>
-            )}
-            {!historyLoading &&
-              !error &&
-              !versions.length &&
-              !activity.length && (
-                <p className="muted">
-                  No activity recorded for this workflow yet.
-                </p>
-              )}
-            {!!activity.length && (
-              <div className="workflow-history-list">
-                {activity.map((item) => (
-                  <article className="workflow-history-item" key={item.id}>
-                    <div>
-                      <strong>{item.title}</strong>
-                      <small>
-                        {item.detail} ·{' '}
-                        {new Date(item.created_at).toLocaleString()}
-                      </small>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )}
-            {!!versions.length && (
-              <div className="workflow-history-list">
-                {versions.map((item) => (
-                  <article
-                    className="workflow-history-item workflow-history-item-clickable"
-                    key={item.version}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => {
-                      setDialog('')
-                      onOpenWorkflowVersion?.({
-                        workflow_id: workflow.id,
-                        workflow_version: item.version,
-                      })
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault()
-                        setDialog('')
-                        onOpenWorkflowVersion?.({
-                          workflow_id: workflow.id,
-                          workflow_version: item.version,
-                        })
-                      }
-                    }}
-                  >
-                    <div>
-                      <strong>
-                        Version {item.version} · {item.name} published
-                      </strong>
-                      <small>
-                        Draft revision {item.source_revision} ·{' '}
-                        {new Date(item.published_at).toLocaleString()}
-                      </small>
-                      {item.version_note && <p>{item.version_note}</p>}
-                    </div>
-                    <span className="status-badge status-live">Published</span>
-                  </article>
-                ))}
-              </div>
-            )}
-          </div>
+          <WorkflowActivityList
+            workflowId={workflow.id}
+            activity={activity}
+            versions={versions}
+            loading={historyLoading}
+            error={error}
+            onOpenVersion={(version) => {
+              setDialog('')
+              onOpenWorkflowVersion?.(version)
+            }}
+          />
         </DialogShell>
       )}
       {dialog === 'logo' && onLogoChange && onRename && (
         <WorkflowLogoDialog
           workflow={workflow}
-          initialStyle={readWorkflowLogoStyle(workflow.id)}
+          initialStyle={readLogoStyle('workflow', workflow.id)}
           onClose={() => setDialog('')}
           onSave={async ({ name, description, style }) => {
             if (

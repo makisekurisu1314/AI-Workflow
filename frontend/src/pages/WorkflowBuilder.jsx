@@ -1,3 +1,23 @@
+import { edgeIdentity, roundCoordinateUp } from '../utils/workflowGraph'
+import {
+  EDGE_SOURCE_DRAG,
+  EXISTING_NODE_DRAG,
+  MAX_CANVAS_COORDINATE,
+  NODE_TYPE_DRAG,
+  arrowHeadPath,
+  canvasStageBounds,
+  clamp,
+  copyCanvas,
+  createsCycle,
+  edgePathBetween,
+  normalizeCanvasPositions,
+  nodeCanvasPosition,
+  nodeInputSide,
+  nodeOutputSide,
+  positionFromPointer,
+  sameCanvasContent,
+  sameNodeContent,
+} from '../utils/workflowCanvasGeometry'
 import React, {
   forwardRef,
   useCallback,
@@ -9,6 +29,7 @@ import React, {
   useState,
 } from 'react'
 import { api } from '../api'
+import { DialogShell } from '../components/DialogShell'
 import { workflowErrorMessage } from '../components/WorkflowConfigurationError'
 import { Icon } from '../components/Icon'
 import { NodeIcon } from '../components/NodeIcon'
@@ -19,357 +40,7 @@ import {
   WorkflowNodeDeleteDialog,
 } from '../components/WorkspaceActionDialogs'
 import { requiredSettingIssues } from '../utils/workflowNodeValidation'
-
-const NODE_TYPE_DRAG = 'application/x-flowpilot-node-type'
-const EXISTING_NODE_DRAG = 'application/x-flowpilot-existing-node'
-const EDGE_SOURCE_DRAG = 'application/x-flowpilot-edge-source'
-const LEGACY_CANVAS_COORDINATE_OFFSET = 500000
-const LEGACY_CANVAS_COORDINATE_SCALE = 1000
-const LEGACY_CANVAS_COORDINATE_RANGE = 1000
-const MAX_CANVAS_COORDINATE = 1000000
-
-function clamp(value, minimum, maximum) {
-  return Math.min(maximum, Math.max(minimum, value))
-}
-
-function roundCoordinateUp(value) {
-  return Math.ceil(value * 100 - 1e-10) / 100
-}
-
-function nodeCanvasPosition(node) {
-  const x = Number(node.position?.x) || 0
-  const y = Number(node.position?.y) || 0
-  if (
-    Math.abs(x - LEGACY_CANVAS_COORDINATE_OFFSET) <=
-      LEGACY_CANVAS_COORDINATE_RANGE &&
-    Math.abs(y - LEGACY_CANVAS_COORDINATE_OFFSET) <=
-      LEGACY_CANVAS_COORDINATE_RANGE
-  ) {
-    return {
-      x: (x - LEGACY_CANVAS_COORDINATE_OFFSET) * LEGACY_CANVAS_COORDINATE_SCALE,
-      y: (y - LEGACY_CANVAS_COORDINATE_OFFSET) * LEGACY_CANVAS_COORDINATE_SCALE,
-    }
-  }
-  return { x, y }
-}
-
-function normalizeCanvasPositions(canvas) {
-  if (!canvas || !Array.isArray(canvas.nodes)) return canvas
-  return {
-    ...canvas,
-    nodes: canvas.nodes.map((node) => ({
-      ...node,
-      position: nodeCanvasPosition(node),
-    })),
-  }
-}
-
-function canvasStageBounds(stage) {
-  if (!stage) return null
-  const rect = stage.getBoundingClientRect()
-  return {
-    left: rect.left + stage.clientLeft,
-    top: rect.top + stage.clientTop,
-    width: stage.clientWidth,
-    height: stage.clientHeight,
-  }
-}
-
-function positionFromPointer(event, canvasElement, zoom, offset) {
-  const bounds = canvasElement.getBoundingClientRect()
-  const x = (event.clientX - bounds.left - offset.x) / zoom
-  const y = (event.clientY - bounds.top - offset.y) / zoom
-  return {
-    x: roundCoordinateUp(
-      clamp(x, -MAX_CANVAS_COORDINATE, MAX_CANVAS_COORDINATE),
-    ),
-    y: roundCoordinateUp(
-      clamp(y, -MAX_CANVAS_COORDINATE, MAX_CANVAS_COORDINATE),
-    ),
-  }
-}
-
-function edgeIdentity(edge) {
-  return [
-    edge.source_node_id,
-    edge.target_node_id,
-    edge.source_port,
-    edge.target_port,
-  ].join('|')
-}
-
-function createsCycle(sourceNodeId, targetNodeId, edges) {
-  const pending = [targetNodeId]
-  const visited = new Set()
-
-  while (pending.length) {
-    const current = pending.pop()
-    if (current === sourceNodeId) return true
-    if (visited.has(current)) continue
-    visited.add(current)
-    for (const edge of edges) {
-      if (edge.source_node_id === current) pending.push(edge.target_node_id)
-    }
-  }
-
-  return false
-}
-
-function edgePathBetween(
-  sourcePoint,
-  targetPoint,
-  obstacles,
-  sourceSide,
-  targetSide,
-  routedPaths = [],
-  canvasWidth,
-  canvasHeight,
-) {
-  const offsets = [0, -6, 6, -12, 12]
-  const toPixels = (point) => ({
-    x: (point.x * canvasWidth) / 100,
-    y: (point.y * canvasHeight) / 100,
-  })
-  const toCanvas = (point) => ({
-    x: (point.x * 100) / canvasWidth,
-    y: (point.y * 100) / canvasHeight,
-  })
-  const start = toPixels(sourcePoint)
-  const end = toPixels(targetPoint)
-  const pixelObstacles = obstacles.map((box) => ({
-    left: (box.left * canvasWidth) / 100,
-    right: (box.right * canvasWidth) / 100,
-    top: (box.top * canvasHeight) / 100,
-    bottom: (box.bottom * canvasHeight) / 100,
-  }))
-  const distance = Math.hypot(end.x - start.x, end.y - start.y)
-  const handle = Math.max(4, Math.min(24, distance * 0.35))
-  const directions = {
-    top: { x: 0, y: -1 },
-    right: { x: 1, y: 0 },
-    bottom: { x: 0, y: 1 },
-    left: { x: -1, y: 0 },
-  }
-  const sourceDirection = directions[sourceSide]
-  const targetDirection = directions[targetSide]
-  const sourcePerpendicular = { x: -sourceDirection.y, y: sourceDirection.x }
-  const pointsFor = (control1, control2) =>
-    Array.from({ length: 25 }, (_, step) => {
-      const t = step / 24
-      const inverse = 1 - t
-      return {
-        x:
-          inverse ** 3 * start.x +
-          3 * inverse ** 2 * t * control1.x +
-          3 * inverse * t ** 2 * control2.x +
-          t ** 3 * end.x,
-        y:
-          inverse ** 3 * start.y +
-          3 * inverse ** 2 * t * control1.y +
-          3 * inverse * t ** 2 * control2.y +
-          t ** 3 * end.y,
-      }
-    })
-  const linePoints = Array.from({ length: 25 }, (_, index) => {
-    const t = index / 24
-    return {
-      x: start.x + (end.x - start.x) * t,
-      y: start.y + (end.y - start.y) * t,
-    }
-  })
-  const scorePoints = (points) => {
-    let score = 0
-    for (let step = 2; step < points.length - 2; step += 1) {
-      const point = points[step]
-      if (
-        pixelObstacles.some(
-          (box) =>
-            point.x > box.left &&
-            point.x < box.right &&
-            point.y > box.top &&
-            point.y < box.bottom,
-        )
-      ) {
-        score += 1000
-      }
-      for (const routed of routedPaths) {
-        for (let index = 2; index < routed.length - 2; index += 1) {
-          const dx = point.x - routed[index].x
-          const dy = point.y - routed[index].y
-          const distanceSquared = dx * dx + dy * dy
-          if (distanceSquared < 64) score += 100 * (1 - distanceSquared / 64)
-        }
-      }
-    }
-    return score
-  }
-
-  if (distance <= 88) {
-    const lineAlignment =
-      distance > 0
-        ? ((start.x - end.x) * targetDirection.x +
-            (start.y - end.y) * targetDirection.y) /
-          distance
-        : 0
-    if (
-      distance < 20 &&
-      lineAlignment > 0.98 &&
-      scorePoints(linePoints) === 0
-    ) {
-      routedPaths.push(linePoints)
-      return {
-        d: `M ${sourcePoint.x} ${sourcePoint.y} L ${targetPoint.x} ${targetPoint.y}`,
-        direction: { x: end.x - start.x, y: end.y - start.y },
-      }
-    }
-
-    const normal = {
-      x: -(end.y - start.y) / distance,
-      y: (end.x - start.x) / distance,
-    }
-    const baseBend = Math.min((distance * distance) / 900, 10)
-    const largerBend = Math.min(baseBend * 1.5, 10)
-    const closeBends = [baseBend, -baseBend, largerBend, -largerBend]
-    const closeHandle = Math.min(distance * 0.35, 14)
-    let bestClose = null
-
-    for (const bend of closeBends) {
-      const control1 = {
-        x: start.x + sourceDirection.x * closeHandle + normal.x * bend,
-        y: start.y + sourceDirection.y * closeHandle + normal.y * bend,
-      }
-      const control2 = {
-        x: end.x + targetDirection.x * closeHandle,
-        y: end.y + targetDirection.y * closeHandle,
-      }
-      const points = pointsFor(control1, control2)
-      const score = scorePoints(points) + Math.abs(bend - baseBend) * 0.1
-      if (!bestClose || score < bestClose.score) {
-        bestClose = { control1, control2, points, score }
-      }
-    }
-
-    routedPaths.push(bestClose.points)
-    const control1 = toCanvas(bestClose.control1)
-    const control2 = toCanvas(bestClose.control2)
-    return {
-      d: `M ${sourcePoint.x} ${sourcePoint.y} C ${control1.x} ${control1.y}, ${control2.x} ${control2.y}, ${targetPoint.x} ${targetPoint.y}`,
-      direction: {
-        x: end.x - bestClose.control2.x,
-        y: end.y - bestClose.control2.y,
-      },
-    }
-  }
-
-  let best = null
-
-  for (const sourceOffset of offsets) {
-    const control1 = {
-      x:
-        start.x +
-        sourceDirection.x * handle +
-        sourcePerpendicular.x * sourceOffset,
-      y:
-        start.y +
-        sourceDirection.y * handle +
-        sourcePerpendicular.y * sourceOffset,
-    }
-    const control2 = {
-      x: end.x + targetDirection.x * handle,
-      y: end.y + targetDirection.y * handle,
-    }
-    const points = pointsFor(control1, control2)
-    const score = scorePoints(points) + Math.abs(sourceOffset) * 0.8
-
-    if (!best || score < best.score)
-      best = { control1, control2, points, score }
-  }
-
-  routedPaths.push(best.points)
-  const control1 = toCanvas(best.control1)
-  const control2 = toCanvas(best.control2)
-  return {
-    d: `M ${sourcePoint.x} ${sourcePoint.y} C ${control1.x} ${control1.y}, ${control2.x} ${control2.y}, ${targetPoint.x} ${targetPoint.y}`,
-    direction: {
-      x: end.x - best.control2.x,
-      y: end.y - best.control2.y,
-    },
-  }
-}
-
-function arrowHeadPath(end, direction, canvasWidth, canvasHeight) {
-  const directionLength = Math.hypot(direction.x, direction.y) || 1
-  const unit = {
-    x: direction.x / directionLength,
-    y: direction.y / directionLength,
-  }
-  const perpendicular = { x: -unit.y, y: unit.x }
-  const base = {
-    x: (end.x * canvasWidth) / 100,
-    y: (end.y * canvasHeight) / 100,
-  }
-  const tip = { x: base.x + unit.x * 8, y: base.y + unit.y * 8 }
-  const left = {
-    x: base.x + perpendicular.x * 3.5,
-    y: base.y + perpendicular.y * 3.5,
-  }
-  const right = {
-    x: base.x - perpendicular.x * 3.5,
-    y: base.y - perpendicular.y * 3.5,
-  }
-  const toViewX = (value) => (value * 100) / canvasWidth
-  const toViewY = (value) => (value * 100) / canvasHeight
-  return `M ${toViewX(tip.x)} ${toViewY(tip.y)} L ${toViewX(left.x)} ${toViewY(left.y)} L ${toViewX(right.x)} ${toViewY(right.y)} Z`
-}
-
-function edgeDirectionSide(source, target) {
-  const sourcePosition = nodeCanvasPosition(source)
-  const targetPosition = nodeCanvasPosition(target)
-  const dx = targetPosition.x - sourcePosition.x
-  const dy = targetPosition.y - sourcePosition.y
-  if (Math.abs(dx) > Math.abs(dy)) return dx >= 0 ? 'right' : 'left'
-  return dy >= 0 ? 'bottom' : 'top'
-}
-
-function nodeOutputSide(node, nodes, edges) {
-  const counts = { top: 0, right: 0, bottom: 0, left: 0 }
-  edges
-    .filter((edge) => edge.source_node_id === node.id)
-    .forEach((edge) => {
-      const target = nodes.find((item) => item.id === edge.target_node_id)
-      if (target) counts[edgeDirectionSide(node, target)] += 1
-    })
-  const [side, count] = Object.entries(counts).sort(
-    (left, right) => right[1] - left[1],
-  )[0]
-  return count ? side : 'bottom'
-}
-
-function nodeInputSide(node, nodes, edges) {
-  const counts = { top: 0, right: 0, bottom: 0, left: 0 }
-  edges
-    .filter((edge) => edge.target_node_id === node.id)
-    .forEach((edge) => {
-      const source = nodes.find((item) => item.id === edge.source_node_id)
-      if (source) counts[edgeDirectionSide(node, source)] += 1
-    })
-  const [side, count] = Object.entries(counts).sort(
-    (left, right) => right[1] - left[1],
-  )[0]
-  return count ? side : 'left'
-}
-
-function sameNodeContent(left, right) {
-  return (
-    left.name === right.name &&
-    left.node_type === right.node_type &&
-    left.node_type_version === right.node_type_version &&
-    JSON.stringify(left.position) === JSON.stringify(right.position) &&
-    JSON.stringify(left.setting || {}) ===
-      JSON.stringify(right.setting || {}) &&
-    JSON.stringify(left.bindings || {}) === JSON.stringify(right.bindings || {})
-  )
-}
+import { useWorkflowCanvasHistory } from '../hooks/useWorkflowCanvasHistory'
 
 const WorkflowBuilder = forwardRef(function WorkflowBuilder(
   {
@@ -382,20 +53,25 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
     onCanvasChange,
     onDirtyChange,
     onSaved,
+    canManageNodeTypes = false,
     readOnly = false,
   },
   ref,
 ) {
   const canvasRef = useRef(null)
   const panStartRef = useRef(null)
+  const selectionBoxRef = useRef(null)
   const movedCanvasRef = useRef(false)
   const centeredCanvasRef = useRef('')
-  const baselineCanvasRef = useRef(canvas)
-  const [currentCanvas, setCurrentCanvas] = useState(canvas)
+  const nodeClipboardRef = useRef(null)
+  const pasteCountRef = useRef(0)
   const [definitions, setDefinitions] = useState([])
   const [inputAnchors, setInputAnchors] = useState({})
   const [outputAnchors, setOutputAnchors] = useState({})
   const [selectedNodeId, setSelectedNodeId] = useState('')
+  const [selectedNodeIds, setSelectedNodeIds] = useState([])
+  const [selectionBox, setSelectionBox] = useState(null)
+  const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false)
   const [selectedEdgeId, setSelectedEdgeId] = useState('')
   const [nodeToDelete, setNodeToDelete] = useState(null)
   const [nodeDeleteError, setNodeDeleteError] = useState('')
@@ -411,6 +87,31 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
   const [error, setError] = useState('')
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
+
+  const canvasHistory = useWorkflowCanvasHistory({
+    canvas,
+    readOnly,
+    saving,
+    setHasUnsavedChanges,
+    setSelectedNodeId,
+    setSelectedNodeIds,
+    setSelectedEdgeId,
+    setPendingConnection,
+    setNodeToDelete,
+    setEdgeToDelete,
+    setError,
+  })
+  const {
+    baselineCanvasRef,
+    currentCanvasRef,
+    currentCanvas,
+    setCurrentCanvas,
+    canUndo,
+    canRedo,
+    clearCanvasHistory,
+    applyCanvasChange,
+    restoreCanvasHistory,
+  } = canvasHistory
 
   const centerCanvasOrigin = useCallback(() => {
     const bounds = canvasRef.current?.getBoundingClientRect()
@@ -475,16 +176,25 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
   useEffect(() => {
     const normalizedCanvas = normalizeCanvasPositions(canvas)
     baselineCanvasRef.current = normalizedCanvas
+    currentCanvasRef.current = normalizedCanvas
     setCurrentCanvas(normalizedCanvas)
     setHasUnsavedChanges(false)
+    clearCanvasHistory()
   }, [canvas])
+
+  useEffect(() => {
+    nodeClipboardRef.current = null
+    pasteCountRef.current = 0
+  }, [workflowId])
 
   useEffect(() => {
     if (!readOnly) return
     const normalizedCanvas = normalizeCanvasPositions(canvas)
     baselineCanvasRef.current = normalizedCanvas
+    currentCanvasRef.current = normalizedCanvas
     setCurrentCanvas(normalizedCanvas)
     setHasUnsavedChanges(false)
+    clearCanvasHistory()
     setNodeToDelete(null)
     setContextMenu(null)
     setPendingConnection(null)
@@ -515,15 +225,18 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
 
   useEffect(() => {
     let active = true
-    if (canvas?.node_definitions) {
+    if (canvas?.node_definitions && !canManageNodeTypes) {
       setDefinitions(canvas.node_definitions)
       return () => {
         active = false
       }
     }
     setDefinitions([])
-    if (!workflowId) return undefined
-    api(`/api/workflows/${encodeURIComponent(workflowId)}/node-types`)
+    if (!workflowId || !workspaceId) return undefined
+    const definitionsPath = canManageNodeTypes
+      ? `/api/workspaces/${encodeURIComponent(workspaceId)}/node-types?include_unpublished=true`
+      : `/api/workflows/${encodeURIComponent(workflowId)}/node-types`
+    api(definitionsPath)
       .then((items) => {
         if (active) setDefinitions(items || [])
       })
@@ -533,7 +246,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
     return () => {
       active = false
     }
-  }, [workflowId, canvas?.node_definitions])
+  }, [workflowId, workspaceId, canManageNodeTypes, canvas?.node_definitions])
 
   const nodes = currentCanvas?.nodes || []
   const edges = currentCanvas?.edges || []
@@ -602,7 +315,103 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
 
     window.addEventListener('keydown', handleDeleteKey)
     return () => window.removeEventListener('keydown', handleDeleteKey)
-  }, [readOnly, saving, nodeToDelete, edgeToDelete, selectedNode, selectedEdgeId, edges])
+  }, [
+    readOnly,
+    saving,
+    nodeToDelete,
+    edgeToDelete,
+    selectedNode,
+    selectedEdgeId,
+    edges,
+  ])
+
+  useEffect(() => {
+    function handleHistoryKey(event) {
+      const target = event.target
+      const key = event.key.toLowerCase()
+      const hasShortcutModifier = event.ctrlKey || event.metaKey
+      if (hasShortcutModifier && key === 's') {
+        event.preventDefault()
+        if (!readOnly && !saving) void saveChanges()
+        return
+      }
+      const isTyping = target.closest?.(
+        'input, textarea, select, [contenteditable="true"], [role="textbox"], [role="dialog"]',
+      )
+      if (isTyping || event.altKey) return
+      if (key === 'escape') {
+        if (
+          !selectedNodeIds.length &&
+          !selectedEdgeId &&
+          !pendingConnection &&
+          !contextMenu
+        )
+          return
+        event.preventDefault()
+        setSelectedNodeIds([])
+        setSelectedNodeId('')
+        setLayerPanelCollapsed(true)
+        setSelectedEdgeId('')
+        setPendingConnection(null)
+        setContextMenu(null)
+        return
+      }
+      if ((event.ctrlKey || event.metaKey) && key === 'a') {
+        event.preventDefault()
+        const allNodeIds = nodes.map((node) => node.id)
+        setSelectedNodeIds(allNodeIds)
+        setSelectedNodeId('')
+        setLayerPanelCollapsed(allNodeIds.length <= 1)
+        setSelectedEdgeId('')
+        setPendingConnection(null)
+        setContextMenu(null)
+        setInspectorCollapsed(true)
+        return
+      }
+      if (!hasShortcutModifier) return
+      if (key === 'c' && selectedNodeIds.length && copySelectedNodes()) {
+        event.preventDefault()
+        return
+      }
+      if (key === 'x' && selectedNodeIds.length) {
+        event.preventDefault()
+        cutSelectedNodes()
+        return
+      }
+      if (key === 'v' && nodeClipboardRef.current?.nodes?.length) {
+        event.preventDefault()
+        pasteNodes()
+        return
+      }
+      if (key === 'd' && selectedNodeIds.length) {
+        event.preventDefault()
+        duplicateSelectedNodes()
+        return
+      }
+      if (readOnly || saving) return
+      const undo = key === 'z' && !event.shiftKey
+      const redo = key === 'y' || (key === 'z' && event.shiftKey)
+      if ((!undo || !canUndo) && (!redo || !canRedo)) return
+      event.preventDefault()
+      restoreCanvasHistory(undo ? 'undo' : 'redo')
+    }
+
+    window.addEventListener('keydown', handleHistoryKey)
+    return () => window.removeEventListener('keydown', handleHistoryKey)
+  }, [
+    readOnly,
+    saving,
+    canUndo,
+    canRedo,
+    selectedNodeIds,
+    selectedEdgeId,
+    pendingConnection,
+    contextMenu,
+    nodes,
+    edges,
+    currentCanvas,
+    saveChanges,
+  ])
 
   useLayoutEffect(() => {
     const stage = canvasRef.current
@@ -701,6 +510,26 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
     (port) => port.id === selectedEdge?.target_port,
   )
 
+  function selectSingleNode(nodeId) {
+    setSelectedNodeIds(nodeId ? [nodeId] : [])
+    setSelectedNodeId(nodeId || '')
+    setSelectedEdgeId('')
+    setPendingConnection(null)
+    if (nodeId) setInspectorCollapsed(false)
+  }
+
+  function toggleNodeSelection(nodeId) {
+    const next = selectedNodeIds.includes(nodeId)
+      ? selectedNodeIds.filter((id) => id !== nodeId)
+      : [...selectedNodeIds, nodeId]
+    setSelectedNodeIds(next)
+    setSelectedNodeId(next.includes(nodeId) ? nodeId : next.at(-1) || '')
+    setLayerPanelCollapsed(next.length <= 1)
+    setSelectedEdgeId('')
+    setPendingConnection(null)
+    setInspectorCollapsed(false)
+  }
+
   function addNode(definition, position) {
     if (readOnly || !definition || saving) return
     const x = roundCoordinateUp(position.x)
@@ -717,12 +546,13 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
       setting: definition.default_setting || {},
       bindings: {},
     }
-    setCurrentCanvas((current) => ({
-      ...current,
-      nodes: [...(current?.nodes || []), node],
-    }))
-    setHasUnsavedChanges(true)
+    applyCanvasChange({
+      ...currentCanvas,
+      nodes: [...(currentCanvas?.nodes || []), node],
+    })
+    setSelectedNodeIds([node.id])
     setSelectedNodeId(node.id)
+    setLayerPanelCollapsed(true)
     setSelectedEdgeId('')
     setInspectorCollapsed(false)
   }
@@ -735,9 +565,9 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
           y: roundCoordinateUp(changes.position.y),
         }
       : node.position
-    setCurrentCanvas((current) => ({
-      ...current,
-      nodes: current.nodes.map((item) =>
+    applyCanvasChange({
+      ...currentCanvas,
+      nodes: currentCanvas.nodes.map((item) =>
         item.id === node.id
           ? {
               ...item,
@@ -748,20 +578,144 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
             }
           : item,
       ),
-    }))
-    setHasUnsavedChanges(true)
+    })
+    setSelectedNodeIds((current) =>
+      current.includes(node.id) ? current : [...current, node.id],
+    )
     setSelectedNodeId(node.id)
   }
 
-  async function moveNode(nodeId, position) {
+  function moveNodes(nodeIds, anchorNodeId, position) {
     if (readOnly) return
-    const node = nodes.find((item) => item.id === nodeId)
-    if (!node) return
-    await updateNode(node, {
-      name: node.name,
-      position,
-      setting: node.setting,
+    const anchor = nodes.find((item) => item.id === anchorNodeId)
+    if (!anchor) return
+    const anchorPosition = nodeCanvasPosition(anchor)
+    const dx = position.x - anchorPosition.x
+    const dy = position.y - anchorPosition.y
+    const selected = new Set(nodeIds)
+    applyCanvasChange({
+      ...currentCanvas,
+      nodes: currentCanvas.nodes.map((node) => {
+        if (!selected.has(node.id)) return node
+        const currentPosition = nodeCanvasPosition(node)
+        return {
+          ...node,
+          position: {
+            x: roundCoordinateUp(currentPosition.x + dx),
+            y: roundCoordinateUp(currentPosition.y + dy),
+          },
+        }
+      }),
     })
+  }
+
+  function copySelectedNodes() {
+    const selected = new Set(selectedNodeIds)
+    if (!selected.size) return false
+    nodeClipboardRef.current = copyCanvas({
+      workflowId,
+      nodes: nodes.filter((node) => selected.has(node.id)),
+      edges: edges.filter(
+        (edge) =>
+          selected.has(edge.source_node_id) &&
+          selected.has(edge.target_node_id),
+      ),
+    })
+    pasteCountRef.current = 0
+    return true
+  }
+
+  function pasteNodes() {
+    const clipboard = nodeClipboardRef.current
+    if (
+      readOnly ||
+      saving ||
+      clipboard?.workflowId !== workflowId ||
+      !clipboard?.nodes?.length ||
+      !currentCanvas
+    )
+      return
+    const offset = 32 * (pasteCountRef.current + 1)
+    pasteCountRef.current += 1
+    const idMap = new Map(
+      clipboard.nodes.map((node) => [node.id, `local-${crypto.randomUUID()}`]),
+    )
+    const remapBinding = (binding) => {
+      if (binding?.source === 'node_output' && idMap.has(binding.node_id)) {
+        return { ...binding, node_id: idMap.get(binding.node_id) }
+      }
+      if (binding?.source === 'template') {
+        return {
+          ...binding,
+          parts: (binding.parts || []).map((part) =>
+            part?.source === 'node_output' && idMap.has(part.node_id)
+              ? { ...part, node_id: idMap.get(part.node_id) }
+              : part,
+          ),
+        }
+      }
+      return binding
+    }
+    const pastedNodes = clipboard.nodes.map((node) => {
+      const position = nodeCanvasPosition(node)
+      return {
+        ...copyCanvas(node),
+        id: idMap.get(node.id),
+        position: {
+          x: roundCoordinateUp(position.x + offset),
+          y: roundCoordinateUp(position.y + offset),
+        },
+        bindings: Object.fromEntries(
+          Object.entries(node.bindings || {}).map(([key, binding]) => [
+            key,
+            remapBinding(binding),
+          ]),
+        ),
+      }
+    })
+    const pastedEdges = clipboard.edges.map((edge) => ({
+      ...edge,
+      id: `local-${crypto.randomUUID()}`,
+      source_node_id: idMap.get(edge.source_node_id),
+      target_node_id: idMap.get(edge.target_node_id),
+    }))
+    const pastedIds = pastedNodes.map((node) => node.id)
+    applyCanvasChange({
+      ...currentCanvas,
+      nodes: [...currentCanvas.nodes, ...pastedNodes],
+      edges: [...currentCanvas.edges, ...pastedEdges],
+    })
+    setSelectedNodeIds(pastedIds)
+    setSelectedNodeId(pastedIds.at(-1) || '')
+    setSelectedEdgeId('')
+    setPendingConnection(null)
+    setLayerPanelCollapsed(pastedIds.length <= 1)
+    setInspectorCollapsed(pastedIds.length > 1)
+  }
+
+  function cutSelectedNodes() {
+    if (readOnly || saving || !copySelectedNodes()) return
+    const selected = new Set(selectedNodeIds)
+    applyCanvasChange({
+      ...currentCanvas,
+      nodes: currentCanvas.nodes.filter((node) => !selected.has(node.id)),
+      edges: currentCanvas.edges.filter(
+        (edge) =>
+          !selected.has(edge.source_node_id) &&
+          !selected.has(edge.target_node_id),
+      ),
+    })
+    setSelectedNodeIds([])
+    setSelectedNodeId('')
+    setSelectedEdgeId('')
+    setPendingConnection(null)
+    setLayerPanelCollapsed(true)
+    setInspectorCollapsed(true)
+  }
+
+  function duplicateSelectedNodes() {
+    if (readOnly || saving || !copySelectedNodes()) return
+    pasteNodes()
   }
 
   function deleteNode(node) {
@@ -794,8 +748,10 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
           edge.source_node_id !== node.id && edge.target_node_id !== node.id,
       ),
     }
-    setCurrentCanvas(nextCanvas)
-    setHasUnsavedChanges(true)
+    applyCanvasChange(nextCanvas)
+    const remainingSelection = selectedNodeIds.filter((id) => id !== node.id)
+    setSelectedNodeIds(remainingSelection)
+    setLayerPanelCollapsed(remainingSelection.length <= 1)
     setSelectedNodeId('')
     setSelectedEdgeId('')
     setPendingConnection(null)
@@ -837,11 +793,10 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
       )
       return false
     }
-    setCurrentCanvas((current) => ({
-      ...current,
-      edges: (current?.edges || []).filter((item) => item.id !== edge.id),
-    }))
-    setHasUnsavedChanges(true)
+    applyCanvasChange({
+      ...currentCanvas,
+      edges: (currentCanvas?.edges || []).filter((item) => item.id !== edge.id),
+    })
     setSelectedEdgeId('')
     setEdgeToDelete(null)
     return true
@@ -870,19 +825,19 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
       source_port: connection.port,
       target_port: targetPort,
     }
-    setCurrentCanvas((current) => ({
-      ...current,
-      edges: [...(current?.edges || []), edge],
-    }))
-    setHasUnsavedChanges(true)
+    applyCanvasChange({
+      ...currentCanvas,
+      edges: [...(currentCanvas?.edges || []), edge],
+    })
     setPendingConnection(null)
-    setSelectedEdgeId('')
-    setSelectedNodeId(targetNode.id)
+    selectSingleNode(targetNode.id)
+    setLayerPanelCollapsed(true)
   }
 
   function selectEdge(edge, event) {
     event.preventDefault()
     event.stopPropagation()
+    setSelectedNodeIds([])
     setSelectedEdgeId(edge.id)
     setSelectedNodeId('')
     setPendingConnection(null)
@@ -1012,7 +967,9 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
           })),
         }
         setCurrentCanvas(desiredCanvas)
+        currentCanvasRef.current = desiredCanvas
         setSelectedNodeId((id) => replaceId(id))
+        setSelectedNodeIds((ids) => ids.map(replaceId))
       }
 
       const currentEdgeIdentities = new Set(
@@ -1057,14 +1014,18 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
         )
       }
 
-      setCurrentCanvas(serverCanvas)
-      baselineCanvasRef.current = serverCanvas
-      onCanvasChange(serverCanvas)
+      const normalizedCanvas = normalizeCanvasPositions(serverCanvas)
+      setCurrentCanvas(normalizedCanvas)
+      currentCanvasRef.current = normalizedCanvas
+      baselineCanvasRef.current = normalizedCanvas
+      onCanvasChange(normalizedCanvas)
       setHasUnsavedChanges(false)
-      onSaved?.(serverCanvas)
+      clearCanvasHistory()
+      onSaved?.(normalizedCanvas)
       return true
     } catch (err) {
       setCurrentCanvas(desiredCanvas)
+      currentCanvasRef.current = desiredCanvas
       setHasUnsavedChanges(true)
       setError(workflowErrorMessage(err, desiredCanvas, definitions))
       return false
@@ -1074,9 +1035,14 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
   }
 
   function discardChanges() {
-    setCurrentCanvas(baselineCanvasRef.current)
+    const baseline = baselineCanvasRef.current
+    currentCanvasRef.current = baseline
+    setCurrentCanvas(baseline)
     setHasUnsavedChanges(false)
+    clearCanvasHistory()
     setSelectedNodeId('')
+    setSelectedNodeIds([])
+    setLayerPanelCollapsed(true)
     setSelectedEdgeId('')
     setPendingConnection(null)
     setError('')
@@ -1113,9 +1079,16 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
       x: (event.clientX - bounds.left) / zoom,
       y: (event.clientY - bounds.top) / zoom,
     }
+    const movingNodeIds = selectedNodeIds.includes(node.id)
+      ? selectedNodeIds
+      : [node.id]
+    if (!selectedNodeIds.includes(node.id)) {
+      setSelectedNodeIds([node.id])
+      setSelectedNodeId(node.id)
+    }
     event.dataTransfer.setData(
       EXISTING_NODE_DRAG,
-      JSON.stringify({ nodeId: node.id, grabOffset }),
+      JSON.stringify({ nodeId: node.id, nodeIds: movingNodeIds, grabOffset }),
     )
     event.dataTransfer.setData('text/plain', node.id)
   }
@@ -1153,13 +1126,13 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
     const movingNodeData = event.dataTransfer.getData(EXISTING_NODE_DRAG)
     if (movingNodeData) {
       try {
-        const { nodeId, grabOffset } = JSON.parse(movingNodeData)
-        moveNode(nodeId, {
+        const { nodeId, nodeIds, grabOffset } = JSON.parse(movingNodeData)
+        moveNodes(nodeIds || [nodeId], nodeId, {
           x: pointerPosition.x - (grabOffset?.x || 0),
           y: pointerPosition.y - (grabOffset?.y || 0),
         })
       } catch {
-        moveNode(movingNodeData, pointerPosition)
+        moveNodes([movingNodeData], movingNodeData, pointerPosition)
       }
       return
     }
@@ -1202,12 +1175,14 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
     }
     if (
       event.target.closest(
-        '.workflow-canvas-node, .workflow-float-panel, .workflow-editor-error, .workflow-connect-hint, .workflow-zoom-controls',
+        '.workflow-canvas-node, .workflow-float-panel, .workflow-editor-error, .workflow-connect-hint, .workflow-zoom-controls, .workflow-shortcut-help-button',
       )
     ) {
       return
     }
     setSelectedNodeId('')
+    setSelectedNodeIds([])
+    setLayerPanelCollapsed(true)
     setSelectedEdgeId('')
     setPendingConnection(null)
   }
@@ -1216,6 +1191,8 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
     event.preventDefault()
     event.stopPropagation()
     if (readOnly) return
+    selectSingleNode(node.id)
+    setLayerPanelCollapsed(true)
     const bounds = canvasRef.current.getBoundingClientRect()
     setContextMenu({
       node,
@@ -1252,13 +1229,33 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
   }
 
   function handleCanvasPointerDown(event) {
+    if (event.button !== 0) return
+    const nodeTarget = event.target.closest('.workflow-canvas-node')
     if (
-      event.button !== 0 ||
       event.target.closest(
-        '.workflow-canvas-node, .workflow-edge-hit-target, .workflow-node-context-menu, .workflow-float-panel, .workflow-zoom-controls, .workflow-canvas-empty-state, .workflow-editor-error',
-      )
+        '.workflow-canvas-node, .workflow-edge-hit-target, .workflow-node-context-menu, .workflow-float-panel, .workflow-zoom-controls, .workflow-shortcut-help-button, .workflow-canvas-empty-state, .workflow-editor-error',
+      ) &&
+      !(event.shiftKey && nodeTarget)
     )
       return
+    if (event.shiftKey) {
+      event.preventDefault()
+      const bounds = event.currentTarget.getBoundingClientRect()
+      selectionBoxRef.current = {
+        startX: event.clientX,
+        startY: event.clientY,
+        currentX: event.clientX,
+        currentY: event.clientY,
+      }
+      setSelectionBox({
+        left: event.clientX - bounds.left,
+        top: event.clientY - bounds.top,
+        width: 0,
+        height: 0,
+      })
+      event.currentTarget.setPointerCapture(event.pointerId)
+      return
+    }
     panStartRef.current = {
       x: event.clientX,
       y: event.clientY,
@@ -1269,6 +1266,22 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
   }
 
   function handleCanvasPointerMove(event) {
+    if (selectionBoxRef.current) {
+      const bounds = canvasRef.current.getBoundingClientRect()
+      const box = selectionBoxRef.current
+      box.currentX = event.clientX
+      box.currentY = event.clientY
+      const dx = event.clientX - box.startX
+      const dy = event.clientY - box.startY
+      if (Math.abs(dx) + Math.abs(dy) > 3) movedCanvasRef.current = true
+      setSelectionBox({
+        left: Math.min(box.startX, event.clientX) - bounds.left,
+        top: Math.min(box.startY, event.clientY) - bounds.top,
+        width: Math.abs(dx),
+        height: Math.abs(dy),
+      })
+      return
+    }
     if (!panStartRef.current) return
     const dx = event.clientX - panStartRef.current.x
     const dy = event.clientY - panStartRef.current.y
@@ -1279,7 +1292,43 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
     })
   }
 
-  function handleCanvasPointerUp() {
+  function handleCanvasPointerUp(event) {
+    const box = selectionBoxRef.current
+    if (box) {
+      selectionBoxRef.current = null
+      setSelectionBox(null)
+      if (
+        event &&
+        (Math.abs(event.clientX - box.startX) > 3 ||
+          Math.abs(event.clientY - box.startY) > 3)
+      ) {
+        const left = Math.min(box.startX, event.clientX)
+        const right = Math.max(box.startX, event.clientX)
+        const top = Math.min(box.startY, event.clientY)
+        const bottom = Math.max(box.startY, event.clientY)
+        const selected = Array.from(
+          canvasRef.current.querySelectorAll('.workflow-canvas-node'),
+        )
+          .filter((element) => {
+            const bounds = element.getBoundingClientRect()
+            return (
+              bounds.left < right &&
+              bounds.right > left &&
+              bounds.top < bottom &&
+              bounds.bottom > top
+            )
+          })
+          .map((element) => element.dataset.nodeId)
+        setSelectedNodeIds(selected)
+        setSelectedNodeId('')
+        setLayerPanelCollapsed(selected.length <= 1)
+        setSelectedEdgeId('')
+        setPendingConnection(null)
+        if (selected.length) setInspectorCollapsed(true)
+        movedCanvasRef.current = true
+      }
+      return
+    }
     panStartRef.current = null
   }
 
@@ -1328,9 +1377,8 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
       setPendingConnection(null)
       return
     }
-    setSelectedEdgeId('')
-    setSelectedNodeId(node.id)
-    setInspectorCollapsed(false)
+    selectSingleNode(node.id)
+    setLayerPanelCollapsed(true)
     setPendingConnection({ nodeId: node.id, port: port.id })
     setError('')
   }
@@ -1341,9 +1389,8 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
       connectNodes(node, port.id)
       return
     }
-    setSelectedEdgeId('')
-    setSelectedNodeId(node.id)
-    setInspectorCollapsed(false)
+    selectSingleNode(node.id)
+    setLayerPanelCollapsed(true)
   }
 
   const edgesForRouting = [...edges].sort((left, right) => {
@@ -1377,6 +1424,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
       <div
         className={`workflow-canvas-stage ${layerPanelCollapsed ? '' : 'has-open-node-layers'}`}
         ref={canvasRef}
+        tabIndex={0}
         onDragOver={(event) => !readOnly && event.preventDefault()}
         onDrop={handleCanvasDrop}
         onClick={handleCanvasClick}
@@ -1393,6 +1441,13 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
             backgroundSize: `${20 * zoom}px ${20 * zoom}px`,
           }}
         />
+        {selectionBox && (
+          <div
+            className="workflow-selection-box"
+            style={selectionBox}
+            aria-hidden="true"
+          />
+        )}
         <div
           className="workflow-canvas-world"
           style={{
@@ -1411,7 +1466,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
               inputSide === outputSide ? `has-shared-ports-${inputSide}` : ''
             return (
               <article
-                className={`workflow-canvas-node category-${definition?.category || 'other'} has-output-${outputSide} has-input-${inputSide} ${sharedPortClass} ${selectedNodeId === node.id ? 'is-selected' : ''}`}
+                className={`workflow-canvas-node category-${definition?.category || 'other'} has-output-${outputSide} has-input-${inputSide} ${sharedPortClass} ${selectedNodeIds.includes(node.id) ? 'is-selected' : ''}`}
                 key={node.id}
                 style={{
                   left: `${position.x}px`,
@@ -1424,9 +1479,16 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
                 data-node-id={node.id}
                 onClick={(event) => {
                   event.stopPropagation()
-                  setSelectedEdgeId('')
-                  setSelectedNodeId(node.id)
-                  setInspectorCollapsed(false)
+                  if (movedCanvasRef.current) {
+                    movedCanvasRef.current = false
+                    return
+                  }
+                  if (event.ctrlKey || event.metaKey)
+                    toggleNodeSelection(node.id)
+                  else {
+                    selectSingleNode(node.id)
+                    setLayerPanelCollapsed(true)
+                  }
                 }}
               >
                 <button
@@ -1731,8 +1793,28 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
         )}
         <div
           className="workflow-zoom-controls"
-          aria-label="Canvas zoom controls"
+          aria-label="Canvas history and zoom controls"
         >
+          <button
+            type="button"
+            className="workflow-history-button"
+            aria-label="Undo canvas change"
+            title="Undo (Ctrl+Z)"
+            disabled={!canUndo || readOnly || saving}
+            onClick={() => restoreCanvasHistory('undo')}
+          >
+            ↶
+          </button>
+          <button
+            type="button"
+            className="workflow-history-button"
+            aria-label="Redo canvas change"
+            title="Redo (Ctrl+Y)"
+            disabled={!canRedo || readOnly || saving}
+            onClick={() => restoreCanvasHistory('redo')}
+          >
+            ↷
+          </button>
           <button
             type="button"
             aria-label="Zoom out"
@@ -1758,6 +1840,15 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
             +
           </button>
         </div>
+        <button
+          className="workflow-shortcut-help-button"
+          type="button"
+          aria-label="Shortcut help"
+          onClick={() => setShortcutHelpOpen(true)}
+        >
+          <Icon name="help" size={18} />
+          <span>Shortcut Help</span>
+        </button>
         {readOnly && (
           <div className="workflow-read-only-notice" role="status">
             You have view-only access to this workflow.
@@ -1771,10 +1862,11 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
             onClick={(event) => event.stopPropagation()}
           >
             <button
+              className="menu-item menu-item-danger"
               type="button"
               onClick={() => {
                 requestDeleteNode(contextMenu.node)
-                setSelectedNodeId(contextMenu.node.id)
+                selectSingleNode(contextMenu.node.id)
               }}
             >
               <Icon name="trash" size={15} /> Delete node
@@ -1783,6 +1875,26 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
         )}
         <WorkflowNodeLibrary
           definitions={definitions}
+          workspaceId={workspaceId}
+          canManageNodeTypes={canManageNodeTypes && !readOnly}
+          onDefinitionCreated={(created) =>
+            setDefinitions((items) => [
+              ...items.filter(
+                (item) =>
+                  item.node_type !== created.node_type ||
+                  item.version !== created.version,
+              ),
+              created,
+            ])
+          }
+          onDefinitionRemoved={(nodeType, version) =>
+            setDefinitions((items) =>
+              items.filter(
+                (item) =>
+                  item.node_type !== nodeType || item.version !== version,
+              ),
+            )
+          }
           readOnly={readOnly}
           collapsed={libraryCollapsed}
           onToggle={() => setLibraryCollapsed((value) => !value)}
@@ -1831,7 +1943,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
                 )
                 const settingIssues = nodeSettingIssuesById.get(node.id) || []
                 const category = definition?.category || 'other'
-                const isSelected = selectedNodeId === node.id
+                const isSelected = selectedNodeIds.includes(node.id)
                 return (
                   <button
                     className={`workflow-node-layer-item ${isSelected ? 'is-selected' : ''}`}
@@ -1839,9 +1951,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
                     key={node.id}
                     aria-pressed={isSelected}
                     onClick={() => {
-                      setSelectedEdgeId('')
-                      setSelectedNodeId(node.id)
-                      setInspectorCollapsed(false)
+                      selectSingleNode(node.id)
                       setPendingConnection(null)
                       centerCanvasOnNode(node)
                     }}
@@ -1895,7 +2005,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
             saving={saving}
             readOnly={readOnly}
             onToggle={() => setInspectorCollapsed(true)}
-            onClose={() => setSelectedNodeId('')}
+            onClose={() => selectSingleNode('')}
             onSave={updateNode}
             onDelete={requestDeleteNode}
           />
@@ -2012,6 +2122,64 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
           ? 'You can view this workflow, but your role does not allow changes.'
           : 'Drag nodes to reposition them. Click an output, then another node’s input, to connect steps.'}
       </div>
+      {shortcutHelpOpen && (
+        <DialogShell
+          title="Shortcut Help"
+          description="Keyboard shortcuts for the workflow canvas."
+          onClose={() => setShortcutHelpOpen(false)}
+          backdropClassName="workflow-shortcut-help-backdrop"
+          dialogClassName="workflow-shortcut-help-dialog"
+        >
+          <div className="workflow-shortcut-help-list">
+            <h3>Selection</h3>
+            <div className="workflow-shortcut-help-row">
+              <span>Select a node</span>
+              <kbd>Left click</kbd>
+            </div>
+            <div className="workflow-shortcut-help-row">
+              <span>Add or remove node from selection</span>
+              <kbd>Ctrl + Left click</kbd>
+            </div>
+            <div className="workflow-shortcut-help-row">
+              <span>Box select nodes</span>
+              <kbd>Shift + Drag</kbd>
+            </div>
+            <div className="workflow-shortcut-help-row">
+              <span>Select all nodes</span>
+              <kbd>Ctrl + A</kbd>
+            </div>
+            <div className="workflow-shortcut-help-row">
+              <span>Deselect all</span>
+              <kbd>Click empty canvas / Esc</kbd>
+            </div>
+            <div className="workflow-shortcut-help-row">
+              <span>Move selected nodes</span>
+              <kbd>Drag a selected node</kbd>
+            </div>
+            <h3>Editing</h3>
+            <div className="workflow-shortcut-help-row">
+              <span>Undo / Redo</span>
+              <kbd>Ctrl + Z / Ctrl + Y</kbd>
+            </div>
+            <div className="workflow-shortcut-help-row">
+              <span>Copy / Cut / Paste</span>
+              <kbd>Ctrl + C / X / V</kbd>
+            </div>
+            <div className="workflow-shortcut-help-row">
+              <span>Duplicate selected nodes</span>
+              <kbd>Ctrl + D</kbd>
+            </div>
+            <div className="workflow-shortcut-help-row">
+              <span>Save workflow</span>
+              <kbd>Ctrl + S</kbd>
+            </div>
+            <p>
+              On Mac, use ⌘ in place of Ctrl. Copy and paste work within this
+              workflow.
+            </p>
+          </div>
+        </DialogShell>
+      )}
     </div>
   )
 })

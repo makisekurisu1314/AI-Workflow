@@ -46,23 +46,6 @@
   color: #3895d2;
 }
 
-.home-search input,
-.small-search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: #28364b;
-  font: inherit;
-  font-size: 12px;
-}
-
-.home-search input::placeholder,
-.small-search input::placeholder {
-  color: #aec6d8;
-}
-
 .home-actions {
   display: flex;
   align-items: center;
@@ -75,13 +58,6 @@
   min-width: 145px;
   border-radius: 11px;
   font-size: 12px;
-}
-
-.button-outline {
-  border: 1px solid #3293d1;
-  color: #26364a;
-  background: #fff;
-  box-shadow: 0 5px 16px #1f3a500a;
 }
 
 .home-section {
@@ -187,20 +163,6 @@
   box-shadow: 0 4px 14px #2376a10c;
 }
 
-.my-workspaces-search input {
-  width: 100%;
-  border: 0;
-  outline: 0;
-  color: #344054;
-  background: transparent;
-  text-align: center;
-  font-size: 12px;
-}
-
-.my-workspaces-search input::placeholder {
-  color: #a2c6df;
-}
-
 .my-workspaces-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -293,12 +255,6 @@
   gap: 8px;
 }
 
-.workspace-invitation-actions .button {
-  min-height: 35px;
-  padding: 7px 12px;
-  font-size: 12px;
-}
-
 .workspace-pagination {
   display: flex;
   flex-wrap: wrap;
@@ -345,33 +301,10 @@
 }
 
 .pagination-gap-form input {
-  box-sizing: border-box;
   width: 68px;
-  min-height: 36px;
-  padding: 6px 8px;
-  border: 1px solid #c9d8e4;
-  border-radius: 8px;
-  background: #fff;
-  color: #344054;
-  font-family: inherit;
-  font-size: 12px;
   font-weight: 600;
   line-height: 1.2;
   text-align: center;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-
-.pagination-gap-form input::placeholder {
-  color: #98a2b3;
-  font-weight: 400;
-}
-
-.pagination-gap-form input:focus {
-  border-color: #3293d1;
-  outline: 0;
-  box-shadow: 0 0 0 3px #3293d122;
 }
 
 .pagination-gap-form .button {
@@ -573,17 +506,6 @@
   gap: 5px;
   color: #718091;
   font-size: 11px;
-}
-
-.home-activity-toolbar select {
-  min-height: 36px;
-  padding: 0 10px;
-  border: 1px solid #dce5eb;
-  border-radius: 7px;
-  color: #354156;
-  background: #fff;
-  font: inherit;
-  font-size: 12px;
 }
 
 .home-activity-count {

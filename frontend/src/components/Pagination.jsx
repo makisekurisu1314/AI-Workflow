@@ -53,6 +53,7 @@ export function Pagination({
           key={`jump-${position}`}
         >
           <input
+            className="form-control form-control-compact"
             ref={jumpInputRef}
             type="number"
             min="1"

@@ -1,7 +1,9 @@
-import React, { useMemo, useState } from 'react'
+import React, { useMemo, useRef, useState } from 'react'
+import { api } from '../api'
 import { Icon } from './Icon'
 import { NodeIcon } from './NodeIcon'
 import { DialogShell } from './DialogShell'
+import { ConfirmationDialog } from './ConfirmationDialog'
 
 const categoryLabels = {
   ai: 'AI',
@@ -109,7 +111,14 @@ function nodeSearchText(definition) {
     .toLowerCase()
 }
 
-function NodeDetails({ definition }) {
+function NodeDetails({
+  definition,
+  workspaceId,
+  canManageNodeTypes,
+  onDefinitionRemoved,
+}) {
+  const [removeOpen, setRemoveOpen] = useState(false)
+  const [removeError, setRemoveError] = useState('')
   const inputs = definition.inputs || []
   const outputs = definition.outputs || []
   const fields = definition.fields || []
@@ -142,12 +151,64 @@ function NodeDetails({ definition }) {
           ))}
         </div>
       )}
+      {canManageNodeTypes &&
+        !definition.builtin &&
+        definition.node_type.startsWith('custom_') &&
+        definition.status !== 'disabled' && (
+          <div className="workflow-library-custom-node-actions">
+            <button
+              className="button button-danger button-compact"
+              type="button"
+              onClick={() => {
+                setRemoveError('')
+                setRemoveOpen(true)
+              }}
+            >
+              Remove from library
+            </button>
+            {removeOpen && (
+              <ConfirmationDialog
+                title="Remove custom node?"
+                error={removeError}
+                confirmLabel="Remove from library"
+                busyLabel="Removing…"
+                onClose={() => setRemoveOpen(false)}
+                onConfirm={async () => {
+                  try {
+                    await api(
+                      `/api/workspaces/${encodeURIComponent(workspaceId)}/node-types/${encodeURIComponent(definition.node_type)}/versions/${encodeURIComponent(definition.version)}/disable`,
+                      {
+                        method: 'POST',
+                        body: JSON.stringify({ revision: definition.revision }),
+                      },
+                    )
+                    onDefinitionRemoved?.(definition.node_type, definition.version)
+                    setRemoveOpen(false)
+                  } catch (error) {
+                    setRemoveError(error.message || 'Could not remove this node.')
+                    throw error
+                  }
+                }}
+                dialogClassName="workflow-remove-custom-node-dialog"
+              >
+                <p>
+                  This will disable “{definition.name}” and hide it from the
+                  available node library.
+                </p>
+              </ConfirmationDialog>
+            )}
+          </div>
+        )}
     </div>
   )
 }
 
 export function WorkflowNodeLibrary({
   definitions,
+  workspaceId,
+  canManageNodeTypes = false,
+  onDefinitionCreated,
+  onDefinitionRemoved,
   collapsed,
   onToggle,
   onAdd,
@@ -158,8 +219,21 @@ export function WorkflowNodeLibrary({
   const [activeCategory, setActiveCategory] = useState('all')
   const [expandedNode, setExpandedNode] = useState('')
   const [guideOpen, setGuideOpen] = useState(false)
+  const [createOpen, setCreateOpen] = useState(false)
+  const [createName, setCreateName] = useState('')
+  const [createDescription, setCreateDescription] = useState('')
+  const [createCategory, setCreateCategory] = useState('utilities')
+  const [createFields, setCreateFields] = useState([])
+  const nextParameterId = useRef(0)
+  const [createError, setCreateError] = useState('')
+  const [creating, setCreating] = useState(false)
   const allDefinitions = useMemo(
-    () => [...definitions, ...addNodePresets(definitions)],
+    () => {
+      const activeDefinitions = definitions.filter(
+        (definition) => definition.status !== 'disabled',
+      )
+      return [...activeDefinitions, ...addNodePresets(activeDefinitions)]
+    },
     [definitions],
   )
   const categories = useMemo(
@@ -260,6 +334,7 @@ export function WorkflowNodeLibrary({
           <label className="workflow-node-search">
             <Icon name="search" size={15} />
             <input
+              className="search-control"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Search nodes by name or app"
@@ -307,6 +382,18 @@ export function WorkflowNodeLibrary({
           <div className="workflow-library-results-count" aria-live="polite">
             Showing {filtered.length} of {allDefinitions.length} nodes
           </div>
+          {canManageNodeTypes && (
+            <button
+              className="workflow-create-node-button"
+              type="button"
+              onClick={() => {
+                setCreateError('')
+                setCreateOpen(true)
+              }}
+            >
+              <Icon name="plus" size={14} /> Create custom node
+            </button>
+          )}
           {groups.map(([category, items]) => (
             <section
               className={`workflow-node-group category-${category}`}
@@ -363,7 +450,14 @@ export function WorkflowNodeLibrary({
                         Not executable
                       </span>
                     )}
-                    {isExpanded && <NodeDetails definition={definition} />}
+                    {isExpanded && (
+                      <NodeDetails
+                        definition={definition}
+                        workspaceId={workspaceId}
+                        canManageNodeTypes={canManageNodeTypes}
+                        onDefinitionRemoved={onDefinitionRemoved}
+                      />
+                    )}
                   </article>
                 )
               })}
@@ -428,6 +522,322 @@ export function WorkflowNodeLibrary({
               </p>
             </section>
           </div>
+        </DialogShell>
+      )}
+      {createOpen && (
+        <DialogShell
+          title="Create custom node"
+          description="Add a custom node definition to this workspace's library."
+          closeDisabled={creating}
+          onClose={() => {
+            if (!creating) setCreateOpen(false)
+          }}
+          dialogClassName="workflow-custom-node-dialog"
+        >
+          <form
+            className="modal-form workflow-custom-node-form"
+            onSubmit={async (event) => {
+              event.preventDefault()
+              if (!workspaceId || creating) return
+              const name = createName.trim()
+              const identifier = `custom_${name
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, '_')
+                .replace(/^_+|_+$/g, '')}`
+              if (identifier.length <= 7 || identifier.length > 64) {
+                setCreateError(
+                  'Use a name that produces a valid node identifier.',
+                )
+                return
+              }
+              const fieldKeys = createFields.map((field) => field.key.trim())
+              if (
+                createFields.some(
+                  (field) =>
+                    !/^[a-z][a-z0-9_]{0,63}$/.test(field.key.trim()) ||
+                    !field.label.trim(),
+                ) ||
+                new Set(fieldKeys).size !== fieldKeys.length
+              ) {
+                setCreateError(
+                  'Parameter keys must be unique and start with a lowercase letter.',
+                )
+                return
+              }
+              setCreating(true)
+              setCreateError('')
+              try {
+                const created = await api(
+                  `/api/workspaces/${encodeURIComponent(workspaceId)}/node-types`,
+                  {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      node_type: identifier,
+                      version: 1,
+                      definition: {
+                        name,
+                        description: createDescription.trim(),
+                        category: createCategory,
+                        placement: 'anywhere',
+                        fields: createFields.map((field) => ({
+                          key: field.key.trim(),
+                          label: field.label.trim(),
+                          description: field.description.trim(),
+                          kind: field.kind,
+                          required: field.required,
+                          nullable: false,
+                          default: null,
+                          min_length: null,
+                          max_length: null,
+                          minimum: null,
+                          maximum: null,
+                          choices: [],
+                          choice_labels: {},
+                        })),
+                        data_outputs: [],
+                        inputs: [],
+                        outputs: [],
+                        execution: null,
+                      },
+                    }),
+                  },
+                )
+                onDefinitionCreated?.(created)
+                setCreateOpen(false)
+                setCreateName('')
+                setCreateDescription('')
+                setCreateFields([])
+              } catch (error) {
+                setCreateError(
+                  error.message || 'Could not create the custom node.',
+                )
+              } finally {
+                setCreating(false)
+              }
+            }}
+          >
+            <label className="form-field">
+              Node name
+              <input
+                className="form-control"
+                autoFocus
+                maxLength={100}
+                required
+                value={createName}
+                onChange={(event) => setCreateName(event.target.value)}
+                placeholder="e.g. Check customer status"
+              />
+            </label>
+            <label className="form-field">
+              Description
+              <textarea
+                className="form-control"
+                maxLength={1000}
+                value={createDescription}
+                onChange={(event) => setCreateDescription(event.target.value)}
+                placeholder="Describe what this node is for"
+                rows={3}
+              />
+            </label>
+            <label className="form-field">
+              Category
+              <select
+                className="form-control"
+                value={createCategory}
+                onChange={(event) => setCreateCategory(event.target.value)}
+              >
+                {[
+                  ['ai', 'AI'],
+                  ['communication', 'Communication'],
+                  ['control', 'Flow control'],
+                  ['crm', 'CRM'],
+                  ['data', 'Data'],
+                  ['inventory', 'Inventory'],
+                  ['productivity', 'Productivity'],
+                  ['project_management', 'Project management'],
+                  ['tasks', 'Tasks'],
+                  ['triggers', 'Triggers'],
+                  ['utilities', 'Utilities'],
+                ].map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <section className="workflow-custom-node-parameters">
+              <div className="workflow-custom-node-parameters-heading">
+                <div>
+                  <strong>Parameters</strong>
+                  <small>
+                    Configure values for each node instance in the Inspector.
+                  </small>
+                </div>
+                <button
+                  className="button button-subtle button-compact"
+                  type="button"
+                  disabled={createFields.length >= 64}
+                  onClick={() =>
+                    setCreateFields((fields) => {
+                      const usedKeys = new Set(fields.map((field) => field.key))
+                      let number = fields.length + 1
+                      while (usedKeys.has(`parameter_${number}`)) number += 1
+                      return [
+                        ...fields,
+                        {
+                          id: nextParameterId.current++,
+                          key: `parameter_${number}`,
+                          label: `Parameter ${number}`,
+                          kind: 'string',
+                          description: '',
+                          required: false,
+                        },
+                      ]
+                    })
+                  }
+                >
+                  <Icon name="plus" size={13} /> Add parameter
+                </button>
+              </div>
+              {createFields.length > 0 ? (
+                <div className="workflow-custom-node-parameter-list">
+                  {createFields.map((field, index) => (
+                    <div
+                      className="workflow-custom-node-parameter"
+                      key={field.id}
+                    >
+                      <label className="form-field">
+                        Label
+                        <input
+                          className="form-control form-control-compact"
+                          maxLength={100}
+                          required
+                          value={field.label}
+                          onChange={(event) =>
+                            setCreateFields((fields) =>
+                              fields.map((item, itemIndex) =>
+                                itemIndex === index
+                                  ? { ...item, label: event.target.value }
+                                  : item,
+                              ),
+                            )
+                          }
+                        />
+                      </label>
+                      <label className="form-field">
+                        Key
+                        <input
+                          className="form-control form-control-compact"
+                          maxLength={64}
+                          pattern="[a-z][a-z0-9_]*"
+                          required
+                          value={field.key}
+                          onChange={(event) =>
+                            setCreateFields((fields) =>
+                              fields.map((item, itemIndex) =>
+                                itemIndex === index
+                                  ? { ...item, key: event.target.value }
+                                  : item,
+                              ),
+                            )
+                          }
+                        />
+                      </label>
+                      <label className="form-field">
+                        Type
+                        <select
+                          className="form-control form-control-compact"
+                          value={field.kind}
+                          onChange={(event) =>
+                            setCreateFields((fields) =>
+                              fields.map((item, itemIndex) =>
+                                itemIndex === index
+                                  ? { ...item, kind: event.target.value }
+                                  : item,
+                              ),
+                            )
+                          }
+                        >
+                          {[
+                            'string',
+                            'integer',
+                            'boolean',
+                            'object',
+                            'array',
+                          ].map((kind) => (
+                            <option key={kind} value={kind}>
+                              {kind[0].toUpperCase() + kind.slice(1)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="workflow-custom-node-required">
+                        <input
+                          type="checkbox"
+                          checked={field.required}
+                          onChange={(event) =>
+                            setCreateFields((fields) =>
+                              fields.map((item, itemIndex) =>
+                                itemIndex === index
+                                  ? { ...item, required: event.target.checked }
+                                  : item,
+                              ),
+                            )
+                          }
+                        />
+                        Required
+                      </label>
+                      <button
+                        className="workflow-custom-node-remove-parameter"
+                        type="button"
+                        aria-label={`Remove ${field.label || 'parameter'}`}
+                        onClick={() =>
+                          setCreateFields((fields) =>
+                            fields.filter(
+                              (_, itemIndex) => itemIndex !== index,
+                            ),
+                          )
+                        }
+                      >
+                        <Icon name="trash" size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="muted workflow-custom-node-no-parameters">
+                  No parameters yet. Add one to configure this node on the
+                  canvas.
+                </p>
+              )}
+            </section>
+            <p className="muted workflow-custom-node-notice">
+              This creates a draft. It will appear as non-executable until an
+              execution definition is added and the node is published.
+            </p>
+            {createError && (
+              <p className="form-alert" role="alert">
+                {createError}
+              </p>
+            )}
+            <div className="modal-actions workflow-custom-node-actions">
+              <button
+                className="button button-subtle"
+                type="button"
+                disabled={creating}
+                onClick={() => setCreateOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                className="button button-primary"
+                type="submit"
+                disabled={creating || !createName.trim()}
+              >
+                {creating ? 'Creating…' : 'Create node'}
+              </button>
+            </div>
+          </form>
         </DialogShell>
       )}
     </aside>

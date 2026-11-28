@@ -93,32 +93,6 @@
   box-shadow: 0 10px 28px #1d34441f;
 }
 
-.workspace-overview-menu-list button {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 9px 10px;
-  border: 0;
-  border-radius: 6px;
-  color: #344054;
-  background: transparent;
-  text-align: left;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.workspace-overview-menu-list button:hover {
-  background: #f4f8fb;
-}
-
-.workspace-overview-menu-list .workspace-overview-delete {
-  color: #d43838;
-}
-
-.workspace-overview-menu-list .workspace-overview-delete:hover {
-  background: #fff2f1;
-}
-
 .workspace-overview-status {
   grid-column: 1;
   grid-row: 2;
@@ -151,11 +125,6 @@
   line-height: 1.6;
 }
 
-.workspace-action-dialog .workspace-action-form input:focus {
-  border-color: #3293d1;
-  box-shadow: 0 0 0 3px #3293d11b;
-}
-
 .member-role-form {
   display: grid;
   gap: 16px;
@@ -172,53 +141,10 @@
   font-weight: 600;
 }
 
-.member-role-select-wrap {
-  position: relative;
-}
-
-.member-role-select-wrap select {
-  width: 100%;
-  min-height: 44px;
-  appearance: none;
-  padding: 10px 40px 10px 12px;
-  border: 1px solid #c8dce9;
-  border-radius: 8px;
-  outline: 0;
-  color: #33445a;
-  background: linear-gradient(180deg, #fff 0%, #fafdff 100%);
-  box-shadow: 0 2px 5px #25445c0a;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.member-role-select-wrap select:focus {
-  border-color: #3293d1;
-  box-shadow: 0 0 0 3px #3293d11b;
-}
-
-.member-role-select-wrap > .app-icon {
-  position: absolute;
-  top: 50%;
-  right: 13px;
-  transform: translateY(-50%);
-  background-color: #718398;
-  pointer-events: none;
-}
-
 .member-role-field > small {
   color: #8995a4;
   font-size: 11px;
   line-height: 1.5;
-}
-
-.button-danger {
-  border: 1px solid #d83d3d;
-  color: white;
-  background: #d83d3d;
-}
-
-.button-danger:hover:not(:disabled) {
-  background: #bd2c2c;
 }
 
 .app-toast {
