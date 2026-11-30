@@ -11,11 +11,15 @@ export function WorkspaceCard({
   onOpen,
   onEdit,
   onDelete,
+  onLeave,
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef(null)
   const preferences = readLogoStyle('workspace', workspace.id)
   const borderColor = preferences.borderColor || preferences.color
+  const canDeleteWorkspace = Boolean(
+    stats?.membership?.can_delete_workspace ?? stats?.membership?.is_owner,
+  )
 
   useDismissableLayer({
     open: menuOpen,
@@ -80,17 +84,21 @@ export function WorkspaceCard({
             >
               <Icon name="edit" size={15} /> Edit
             </button>
-            <button
-              className="workspace-overview-delete menu-item menu-item-danger"
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setMenuOpen(false)
-                onDelete(workspace)
-              }}
-            >
-              <Icon name="trash" size={15} /> Delete workspace
-            </button>
+            {stats?.membership && (
+              <button
+                className="workspace-overview-delete menu-item menu-item-danger"
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false)
+                  if (canDeleteWorkspace) onDelete(workspace)
+                  else onLeave(workspace)
+                }}
+              >
+                <Icon name={canDeleteWorkspace ? 'trash' : 'exit'} size={15} />
+                {canDeleteWorkspace ? 'Delete workspace' : 'Leave workspace'}
+              </button>
+            )}
           </div>
         )}
       </div>

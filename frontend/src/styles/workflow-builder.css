@@ -350,6 +350,30 @@
   justify-content: space-between;
 }
 
+.workflow-test-result-title {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.workflow-test-result-close {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #667085;
+  cursor: pointer;
+}
+
+.workflow-test-result-close:hover {
+  background: #f2f4f7;
+  color: #344054;
+}
+
 .workflow-test-result-heading small,
 .workflow-test-node-list small {
   color: #7c8795;

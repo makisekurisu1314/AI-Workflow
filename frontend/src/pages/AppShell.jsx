@@ -33,6 +33,7 @@ import {
   MemberRemoveDialog,
   MemberRoleDialog,
   WorkspaceDeleteDialog,
+  WorkspaceLeaveDialog,
   WorkspaceRenameDialog,
 } from '../components/WorkspaceActionDialogs'
 import { WorkspaceCard } from '../components/WorkspaceCard'
@@ -225,6 +226,7 @@ export default function AppShell({ session }) {
   const [workflowAnalyticsOpen, setWorkflowAnalyticsOpen] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [workspaceAccessDenied, setWorkspaceAccessDenied] = useState(false)
   const [workspaceForm, setWorkspaceForm] = useState({
     name: '',
     description: '',
@@ -247,6 +249,7 @@ export default function AppShell({ session }) {
   const [workflowAiEditOpen, setWorkflowAiEditOpen] = useState(false)
   const [editingWorkspace, setEditingWorkspace] = useState(null)
   const [deletingWorkspace, setDeletingWorkspace] = useState(null)
+  const [leavingWorkspace, setLeavingWorkspace] = useState(null)
   const [removingMember, setRemovingMember] = useState(null)
   const [editingMemberRole, setEditingMemberRole] = useState(null)
   const [openMemberMenuId, setOpenMemberMenuId] = useState('')
@@ -479,6 +482,12 @@ export default function AppShell({ session }) {
     try {
       const items = await api('/api/workspaces?limit=100')
       setWorkspaces(items || [])
+      if (
+        initialRoute.workspaceId &&
+        ['workspace', 'editor'].includes(initialRoute.page)
+      ) {
+        return
+      }
       setWorkspaceId((current) => {
         const selected =
           items?.find((item) => item.id === current) || items?.[0]
@@ -732,8 +741,8 @@ export default function AppShell({ session }) {
         if (err.status === 403 || err.status === 404) {
           setWorkspaceMembership(null)
           setWorkspaceId('')
-          navigate('workspaces', 'dashboard', '', '', true)
-          setError('You are not a member of that workspace.')
+          localStorage.removeItem('ai-workflow-workspace')
+          setWorkspaceAccessDenied(true)
           return
         }
         setError(err.message)
@@ -1610,6 +1619,44 @@ export default function AppShell({ session }) {
     }
   }
 
+  async function leaveWorkspace(item) {
+    setWorkspaceActionBusy(true)
+    try {
+      await api(`/api/workspaces/${encodeURIComponent(item.id)}/leave`, {
+        method: 'POST',
+      })
+      const remainingWorkspaces = workspaces.filter(
+        (workspaceItem) => workspaceItem.id !== item.id,
+      )
+      setWorkspaces(remainingWorkspaces)
+      localStorage.removeItem(`ai-workflow-workspace-style:${item.id}`)
+
+      if (workspaceId === item.id) {
+        const nextWorkspaceId = remainingWorkspaces[0]?.id || ''
+        setWorkspaceId(nextWorkspaceId)
+        if (nextWorkspaceId) {
+          localStorage.setItem('ai-workflow-workspace', nextWorkspaceId)
+        } else {
+          localStorage.removeItem('ai-workflow-workspace')
+        }
+        if (page === 'workspace' || page === 'editor') {
+          navigate(
+            nextWorkspaceId ? 'workspace' : 'workspaces',
+            'dashboard',
+            nextWorkspaceId,
+            '',
+            true,
+          )
+        }
+      }
+
+      setLeavingWorkspace(null)
+      setNotice(`You left ${item.name}.`)
+    } finally {
+      setWorkspaceActionBusy(false)
+    }
+  }
+
   const matchedWorkspaces = workspaces.filter((item) =>
     `${item.name} ${item.description || ''}`
       .toLowerCase()
@@ -1845,6 +1892,34 @@ export default function AppShell({ session }) {
       setTab(tabs[0] || 'dashboard')
     }
   }, [workspaceMembership, workspaceId, page, tab])
+
+  useEffect(() => {
+    if (!workspaceAccessDenied) return undefined
+    const redirectTimer = window.setTimeout(() => {
+      window.location.assign('/')
+    }, 3000)
+    return () => window.clearTimeout(redirectTimer)
+  }, [workspaceAccessDenied])
+
+  if (workspaceAccessDenied) {
+    return (
+      <main className="workspace-access-error-page">
+        <section className="workspace-access-error-card" role="alert">
+          <span className="workspace-access-error-icon">
+            <Icon name="exit" size={25} />
+          </span>
+          <h1>Workspace unavailable</h1>
+          <p>
+            You don’t have access to this workspace. You’ll be redirected to
+            the homepage shortly.
+          </p>
+          <a className="button button-primary" href="/">
+            Go to homepage
+          </a>
+        </section>
+      </main>
+    )
+  }
 
   return (
     <div
@@ -2115,6 +2190,7 @@ export default function AppShell({ session }) {
                         onOpen={selectWorkspace}
                         onEdit={setEditingWorkspace}
                         onDelete={setDeletingWorkspace}
+                        onLeave={setLeavingWorkspace}
                       />
                     ))}
                   </div>
@@ -2203,6 +2279,7 @@ export default function AppShell({ session }) {
                 onOpen={selectWorkspace}
                 onEdit={setEditingWorkspace}
                 onDelete={setDeletingWorkspace}
+                onLeave={setLeavingWorkspace}
                 onRespondToInvitation={respondToInvitation}
                 onJoinByCode={joinWorkspaceByCode}
               />
@@ -2804,7 +2881,11 @@ export default function AppShell({ session }) {
                   testRun={testRun}
                 />
               )}
-              <WorkflowTestResult execution={testRun} canvas={canvas} />
+              <WorkflowTestResult
+                execution={testRun}
+                canvas={canvas}
+                onClose={() => setTestRun(null)}
+              />
               <WorkflowBuilder
                 ref={workflowBuilderRef}
                 workflowId={routeWorkflowId || selectedWorkflow?.id}
@@ -2976,6 +3057,14 @@ export default function AppShell({ session }) {
           busy={workspaceActionBusy}
           onClose={() => setDeletingWorkspace(null)}
           onConfirm={deleteWorkspace}
+        />
+      )}
+      {leavingWorkspace && (
+        <WorkspaceLeaveDialog
+          workspace={leavingWorkspace}
+          busy={workspaceActionBusy}
+          onClose={() => setLeavingWorkspace(null)}
+          onConfirm={leaveWorkspace}
         />
       )}
       {removingMember && (

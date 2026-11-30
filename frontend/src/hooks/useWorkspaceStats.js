@@ -16,7 +16,10 @@ export function useWorkspaceStats(workspaces) {
               `/api/workspaces/${encodeURIComponent(workspace.id)}/members/me`,
             )
           } catch {
-            return [workspace.id, { members: [], workflows: [], owner: null }]
+            return [
+              workspace.id,
+              { members: [], workflows: [], owner: null, membership: null },
+            ]
           }
 
           const permissions = membership?.permissions || []
@@ -42,7 +45,7 @@ export function useWorkspaceStats(workspaces) {
             (member) => member.role?.toLowerCase() === 'owner',
           )
 
-          return [workspace.id, { members, workflows, owner }]
+          return [workspace.id, { members, workflows, owner, membership }]
         }),
       )
 
