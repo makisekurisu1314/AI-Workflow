@@ -12,7 +12,7 @@ import {
   cancelExecution as requestCancelExecution,
   retryExecution as requestRetryExecution,
 } from '../services/executions'
-import React, { useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { DialogShell } from './DialogShell'
 
@@ -31,6 +31,7 @@ export default function WorkflowExecutionsDialog({
   const [mode, setMode] = useState(initialMode)
   const [activeSection, setActiveSection] = useState('executions')
   const [runs, setRuns] = useState([])
+  const [runsLoaded, setRunsLoaded] = useState(false)
   const [selected, setSelected] = useState(null)
   const [progress, setProgress] = useState(null)
   const [analysis, setAnalysis] = useState(null)
@@ -42,6 +43,8 @@ export default function WorkflowExecutionsDialog({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [versions, setVersions] = useState([])
+  const executionRequestRef = useRef(0)
+  const historyRefreshInFlightRef = useRef(false)
 
   async function toggleActivation() {
     if (
@@ -62,25 +65,48 @@ export default function WorkflowExecutionsDialog({
     }
   }
 
-  async function refresh() {
-    setBusy(true)
-    setError('')
+  const refresh = useCallback(async ({ silent = false } = {}) => {
+    if (historyRefreshInFlightRef.current) return
+    historyRefreshInFlightRef.current = true
+    if (!silent) {
+      setBusy(true)
+      setError('')
+    }
     try {
-      setRuns(
+      const nextRuns =
         (await api(
           `/api/workflows/${encodeURIComponent(workflow.id)}/executions?limit=20`,
-        )) || [],
-      )
+        )) || []
+      setRuns(nextRuns)
+      setRunsLoaded(true)
+      setSelected((current) => {
+        if (!current) return null
+        const currentSummary = nextRuns.find((item) => item.id === current.id)
+        return currentSummary
+          ? {
+              ...current,
+              status: currentSummary.status,
+              error_code: currentSummary.error_code,
+            }
+          : null
+      })
     } catch (cause) {
-      setError(cause.message)
+      if (!silent) setError(cause.message)
     } finally {
-      setBusy(false)
+      historyRefreshInFlightRef.current = false
+      if (!silent) setBusy(false)
     }
-  }
+  }, [workflow.id])
 
   useEffect(() => {
+    const historyVisible = activeSection === 'executions' && mode === 'history'
+    if (!historyVisible) return undefined
     void refresh()
-  }, [workflow.id])
+    const interval = window.setInterval(() => {
+      void refresh({ silent: true })
+    }, 5000)
+    return () => window.clearInterval(interval)
+  }, [workflow.id, activeSection, mode, refresh])
 
   useEffect(() => {
     let active = true
@@ -169,7 +195,11 @@ export default function WorkflowExecutionsDialog({
       setProgress(null)
       setAnalysis(null)
       setMode('history')
-      await refresh()
+      setRunsLoaded(true)
+      setRuns((current) => [
+        execution,
+        ...current.filter((item) => item.id !== execution.id),
+      ])
     } catch (cause) {
       setError(cause.message)
     } finally {
@@ -178,18 +208,36 @@ export default function WorkflowExecutionsDialog({
   }
 
   async function openRun(runSummary) {
+    const requestId = ++executionRequestRef.current
+    if (selected?.id === runSummary.id) {
+      setSelected(null)
+      setProgress(null)
+      setAnalysis(null)
+      return
+    }
     setError('')
+    setSelected(null)
     setProgress(null)
     setAnalysis(null)
     try {
       const id = runSummary.id
-      setSelected(await api(`/api/executions/${encodeURIComponent(id)}`))
+      const execution = await api(`/api/executions/${encodeURIComponent(id)}`)
+      if (requestId !== executionRequestRef.current) return
+      setSelected(execution)
       const metrics = await fetchExecutionMetrics(id)
+      if (requestId !== executionRequestRef.current) return
       setProgress(metrics.progress)
       setAnalysis(metrics.analysis)
       if (metrics.error) setError(metrics.error)
+      setRuns((current) =>
+        current.map((item) =>
+          item.id === execution.id
+            ? { ...item, status: execution.status }
+            : item,
+        ),
+      )
     } catch (cause) {
-      setError(cause.message)
+      if (requestId === executionRequestRef.current) setError(cause.message)
     }
   }
 
@@ -198,12 +246,19 @@ export default function WorkflowExecutionsDialog({
     setBusy(true)
     setError('')
     try {
-      setSelected(await requestCancelExecution(selected))
-      const metrics = await fetchExecutionMetrics(selected.id)
+      const execution = await requestCancelExecution(selected)
+      setSelected(execution)
+      setRuns((current) =>
+        current.map((item) =>
+          item.id === execution.id
+            ? { ...item, status: execution.status }
+            : item,
+        ),
+      )
+      const metrics = await fetchExecutionMetrics(execution.id)
       setProgress(metrics.progress)
       setAnalysis(metrics.analysis)
       if (metrics.error) setError(metrics.error)
-      await refresh()
     } catch (cause) {
       setError(cause.message)
     } finally {
@@ -222,7 +277,11 @@ export default function WorkflowExecutionsDialog({
       setProgress(metrics.progress)
       setAnalysis(metrics.analysis)
       if (metrics.error) setError(metrics.error)
-      await refresh()
+      setRunsLoaded(true)
+      setRuns((current) => [
+        execution,
+        ...current.filter((item) => item.id !== execution.id),
+      ])
       setRetryConfirmationOpen(false)
     } catch (cause) {
       setError(cause.message)
@@ -238,7 +297,9 @@ export default function WorkflowExecutionsDialog({
         onClose={() => !busy && onClose()}
         dialogClassName="workspace-action-dialog workflow-executions-dialog"
       >
-        <div className="workflow-executions-content">
+        <div
+          className={`workflow-executions-content${selected ? ' has-expanded-run' : ''}`}
+        >
           <div
             className="workflow-controls-tabs"
             role="tablist"
@@ -289,14 +350,6 @@ export default function WorkflowExecutionsDialog({
                   onClick={() => setMode('history')}
                 >
                   History
-                </button>
-                <button
-                  type="button"
-                  className="text-button"
-                  onClick={refresh}
-                  disabled={busy}
-                >
-                  Refresh
                 </button>
               </div>
               <FormFeedback error={error} />
@@ -392,57 +445,65 @@ export default function WorkflowExecutionsDialog({
                 </form>
               ) : (
                 <>
-                  {busy && !runs.length && <p>Loading executions…</p>}
-                  {!runs.length && !busy && <p>No executions yet.</p>}
+                  {!runsLoaded && !busy && <p>Loading history…</p>}
+                  {busy && !runsLoaded && <p>Loading executions…</p>}
+                  {runsLoaded && !runs.length && !busy && (
+                    <p>No executions yet.</p>
+                  )}
                   <div className="workflow-execution-history">
                     {runs.map((item) => (
-                      <button
-                        type="button"
+                      <div
+                        className={`workflow-execution-history-item${selected?.id === item.id ? ' is-expanded' : ''}`}
                         key={item.id}
-                        className="workflow-execution-history-row"
-                        onClick={() => openRun(item)}
                       >
-                        <span>{formatDateTime(item.created_at)}</span>
-                        <strong>{item.status}</strong>
-                        <small>{item.error_code || item.id}</small>
-                      </button>
+                        <button
+                          type="button"
+                          className="workflow-execution-history-row"
+                          aria-expanded={selected?.id === item.id}
+                          onClick={() => openRun(item)}
+                        >
+                          <span>{formatDateTime(item.created_at)}</span>
+                          <strong>{item.status}</strong>
+                          <small>{item.error_code || item.id}</small>
+                        </button>
+                        {selected?.id === item.id && (
+                          <section className="workflow-execution-detail">
+                            <div className="workflow-execution-detail-heading">
+                              <strong>Execution {selected.status}</strong>
+                              <small>{selected.id}</small>
+                            </div>
+                            {canExecute &&
+                              ['queued', 'running'].includes(selected.status) && (
+                                <button
+                                  className="button button-outline"
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={cancel}
+                                >
+                                  Cancel execution
+                                </button>
+                              )}
+                            {canExecute &&
+                              ['failed', 'cancelled'].includes(selected.status) && (
+                                <button
+                                  className="button button-outline"
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => setRetryConfirmationOpen(true)}
+                                >
+                                  Retry execution
+                                </button>
+                              )}
+                            <ExecutionDetails
+                              execution={selected}
+                              progress={progress}
+                              analysis={analysis}
+                            />
+                          </section>
+                        )}
+                      </div>
                     ))}
                   </div>
-                  {selected && (
-                    <section className="workflow-execution-detail">
-                      <div className="workflow-execution-detail-heading">
-                        <strong>Execution {selected.status}</strong>
-                        <small>{selected.id}</small>
-                      </div>
-                      {canExecute &&
-                        ['queued', 'running'].includes(selected.status) && (
-                          <button
-                            className="button button-outline"
-                            type="button"
-                            disabled={busy}
-                            onClick={cancel}
-                          >
-                            Cancel execution
-                          </button>
-                        )}
-                      {canExecute &&
-                        ['failed', 'cancelled'].includes(selected.status) && (
-                          <button
-                            className="button button-outline"
-                            type="button"
-                            disabled={busy}
-                            onClick={() => setRetryConfirmationOpen(true)}
-                          >
-                            Retry execution
-                          </button>
-                        )}
-                      <ExecutionDetails
-                        execution={selected}
-                        progress={progress}
-                        analysis={analysis}
-                      />
-                    </section>
-                  )}
                 </>
               )}
             </>

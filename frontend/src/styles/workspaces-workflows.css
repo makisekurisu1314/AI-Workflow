@@ -431,14 +431,21 @@
 
 .workflow-executions-dialog {
   width: min(720px, calc(100vw - 32px));
-  height: 640px;
-  overflow: auto;
+  height: min(720px, calc(100dvh - 40px));
+  max-height: calc(100dvh - 40px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .workflow-executions-content {
-  display: grid;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
   gap: 12px;
   padding: 16px 20px 20px;
+  overflow-y: auto;
 }
 
 .workflow-controls-tabs {
@@ -551,9 +558,25 @@
 
 .workflow-execution-history {
   display: grid;
+  flex: none;
   gap: 6px;
   max-height: 36vh;
   overflow: auto;
+}
+
+.workflow-executions-content.has-expanded-run .workflow-execution-history {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+
+.workflow-execution-history-item {
+  display: grid;
+  gap: 0;
+}
+
+.workflow-execution-history-item.is-expanded {
+  gap: 6px;
 }
 
 .workflow-execution-history-row {
@@ -567,6 +590,10 @@
   color: #344054;
   text-align: left;
   cursor: pointer;
+}
+
+.workflow-execution-history-item.is-expanded .workflow-execution-history-row {
+  border-color: #b9c8d8;
 }
 
 .workflow-execution-history-row small {

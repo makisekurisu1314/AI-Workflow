@@ -1888,7 +1888,11 @@ export default function AppShell({ session }) {
     hasWorkspacePermission('workflows.create')
 
   useEffect(() => {
-    if (page === 'workspace' && !tabs.includes(tab)) {
+    if (
+      page === 'workspace' &&
+      workspaceMembership?.workspace_id === workspaceId &&
+      !tabs.includes(tab)
+    ) {
       setTab(tabs[0] || 'dashboard')
     }
   }, [workspaceMembership, workspaceId, page, tab])
@@ -1910,8 +1914,8 @@ export default function AppShell({ session }) {
           </span>
           <h1>Workspace unavailable</h1>
           <p>
-            You don’t have access to this workspace. You’ll be redirected to
-            the homepage shortly.
+            You don’t have access to this workspace. You’ll be redirected to the
+            homepage shortly.
           </p>
           <a className="button button-primary" href="/">
             Go to homepage

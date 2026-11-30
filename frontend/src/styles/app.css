@@ -1,4 +1,46 @@
 /* Workspace app */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #aebdca #e8eef3;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track {
+  border-radius: 8px;
+  background: #e8eef3;
+}
+
+*::-webkit-scrollbar-thumb {
+  border: 2px solid #e8eef3;
+  border-radius: 8px;
+  background: #aebdca;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: #8799a9;
+}
+
+.site-dark-mode * {
+  scrollbar-color: #526273 #202a35;
+}
+
+.site-dark-mode *::-webkit-scrollbar-track {
+  background: #202a35;
+}
+
+.site-dark-mode *::-webkit-scrollbar-thumb {
+  border-color: #202a35;
+  background: #526273;
+}
+
+.site-dark-mode *::-webkit-scrollbar-thumb:hover {
+  background: #708399;
+}
+
 .app-shell {
   min-height: 100vh;
   display: flex;

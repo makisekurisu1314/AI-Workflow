@@ -17,6 +17,77 @@ import { ToggleSwitch } from '../components/ToggleSwitch'
 const pageSize = 8
 
 const displayDate = (value) => formatDate(value, 'No due date')
+const taskFilterDefaults = {
+  listScope: 'workspace',
+  search: '',
+  filter: 'all',
+  priorityFilter: '',
+  overdueOnly: false,
+  quickFilter: 'all',
+  assigneeFilter: '',
+}
+
+function taskFilterCookieName(workspaceId) {
+  const safeWorkspaceId = String(workspaceId || 'default').replace(
+    /[^a-zA-Z0-9_-]/g,
+    '_',
+  )
+  return `workspace_task_filters_${safeWorkspaceId}`
+}
+
+function readTaskFilterCookie(workspaceId) {
+  if (typeof document === 'undefined') return taskFilterDefaults
+  try {
+    const prefix = `${taskFilterCookieName(workspaceId)}=`
+    const value = document.cookie
+      .split('; ')
+      .find((cookie) => cookie.startsWith(prefix))
+      ?.slice(prefix.length)
+    if (!value) return taskFilterDefaults
+    const saved = JSON.parse(decodeURIComponent(value))
+    return {
+      listScope: ['workspace', 'assigned', 'reviewer'].includes(saved.listScope)
+        ? saved.listScope
+        : taskFilterDefaults.listScope,
+      search:
+        typeof saved.search === 'string' ? saved.search.slice(0, 100) : '',
+      filter: [
+        'all',
+        'pending',
+        'in_progress',
+        'pending_review',
+        'changes_requested',
+        'completed',
+        'cancelled',
+      ].includes(saved.filter)
+        ? saved.filter
+        : 'all',
+      priorityFilter: ['low', 'medium', 'high', 'urgent'].includes(
+        saved.priorityFilter,
+      )
+        ? saved.priorityFilter
+        : '',
+      overdueOnly: saved.overdueOnly === true,
+      quickFilter: ['all', 'assigned', 'due-soon'].includes(saved.quickFilter)
+        ? saved.quickFilter
+        : 'all',
+      assigneeFilter:
+        typeof saved.assigneeFilter === 'string' ? saved.assigneeFilter : '',
+    }
+  } catch {
+    return taskFilterDefaults
+  }
+}
+
+function writeTaskFilterCookie(workspaceId, filters) {
+  if (typeof document === 'undefined' || !workspaceId) return
+  try {
+    const secure = window.location.protocol === 'https:' ? '; Secure' : ''
+    document.cookie = `${taskFilterCookieName(workspaceId)}=${encodeURIComponent(JSON.stringify(filters))}; Max-Age=31536000; Path=/; SameSite=Lax${secure}`
+  } catch {
+    // Filter persistence is optional when cookies are unavailable.
+  }
+}
 
 export default function WorkspaceTasksPage({
   workspaceId,
@@ -29,13 +100,18 @@ export default function WorkspaceTasksPage({
   canReview,
   onOpenWorkflow,
 }) {
+  const initialFilters = useRef(null)
+  if (initialFilters.current === null) {
+    initialFilters.current = readTaskFilterCookie(workspaceId)
+  }
+  const filterWorkspace = useRef(workspaceId)
   const [tasks, setTasks] = useState([])
   const [roles, setRoles] = useState([])
   const [loading, setLoading] = useState(true)
   const showLoading = useDelayedLoading(loading)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [filter, setFilter] = useState('all')
+  const [filter, setFilter] = useState(initialFilters.current.filter)
   const [page, setPage] = useState(1)
   const [selectedId, setSelectedId] = useState('')
   const [selectedTask, setSelectedTask] = useState(null)
@@ -52,10 +128,29 @@ export default function WorkspaceTasksPage({
   const [batchAssigneeSearch, setBatchAssigneeSearch] = useState('')
   const batchRequest = useRef(null)
   const listRequest = useRef(0)
-  const [listScope, setListScope] = useState('workspace')
-  const [search, setSearch] = useState('')
-  const [priorityFilter, setPriorityFilter] = useState('')
-  const [overdueOnly, setOverdueOnly] = useState(false)
+  const [listScope, setListScope] = useState(initialFilters.current.listScope)
+  const [search, setSearch] = useState(initialFilters.current.search)
+  const [priorityFilter, setPriorityFilter] = useState(
+    initialFilters.current.priorityFilter,
+  )
+  const [overdueOnly, setOverdueOnly] = useState(
+    initialFilters.current.overdueOnly,
+  )
+  const [quickFilter, setQuickFilter] = useState(
+    initialFilters.current.quickFilter,
+  )
+  const [assigneeFilter, setAssigneeFilter] = useState(
+    initialFilters.current.assigneeFilter,
+  )
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const [sortBy, setSortBy] = useState('due')
+  const [groupBy, setGroupBy] = useState('status')
+  const [viewMode, setViewMode] = useState('list')
+  const [selectedTaskIds, setSelectedTaskIds] = useState([])
+  const [bulkPriority, setBulkPriority] = useState('')
+  const [bulkAssignee, setBulkAssignee] = useState('')
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkConfirmation, setBulkConfirmation] = useState('')
   const [moreTasks, setMoreTasks] = useState(false)
   const [selectedAttachments, setSelectedAttachments] = useState([])
   const [entryChoices, setEntryChoices] = useState([])
@@ -148,6 +243,39 @@ export default function WorkspaceTasksPage({
   }, [workspaceId, listScope, filter, search, priorityFilter, overdueOnly])
 
   useEffect(() => {
+    if (filterWorkspace.current !== workspaceId) {
+      filterWorkspace.current = workspaceId
+      const saved = readTaskFilterCookie(workspaceId)
+      setListScope(saved.listScope)
+      setSearch(saved.search)
+      setFilter(saved.filter)
+      setPriorityFilter(saved.priorityFilter)
+      setOverdueOnly(saved.overdueOnly)
+      setQuickFilter(saved.quickFilter)
+      setAssigneeFilter(saved.assigneeFilter)
+      return
+    }
+    writeTaskFilterCookie(workspaceId, {
+      listScope,
+      search,
+      filter,
+      priorityFilter,
+      overdueOnly,
+      quickFilter,
+      assigneeFilter,
+    })
+  }, [
+    workspaceId,
+    listScope,
+    search,
+    filter,
+    priorityFilter,
+    overdueOnly,
+    quickFilter,
+    assigneeFilter,
+  ])
+
+  useEffect(() => {
     if (!canManage) {
       setRoles([])
       return
@@ -157,9 +285,60 @@ export default function WorkspaceTasksPage({
       .catch(() => setRoles([]))
   }, [workspaceId, canManage])
 
-  const filteredTasks = tasks.filter(
-    (task) => filter === 'all' || task.status === filter,
-  )
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(
+        localStorage.getItem(`workspace-task-view:${workspaceId}`) || '{}',
+      )
+      if (saved.viewMode) setViewMode(saved.viewMode)
+      if (saved.sortBy) setSortBy(saved.sortBy)
+      if (saved.groupBy) setGroupBy(saved.groupBy)
+    } catch {
+      // Ignore invalid view preferences.
+    }
+  }, [workspaceId])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        `workspace-task-view:${workspaceId}`,
+        JSON.stringify({ viewMode, sortBy, groupBy }),
+      )
+    } catch {
+      // View preferences are optional when storage is unavailable.
+    }
+  }, [workspaceId, viewMode, sortBy, groupBy])
+
+  const filteredTasks = tasks
+    .filter((task) => filter === 'all' || task.status === filter)
+    .filter((task) => !assigneeFilter || task.assigned_to === assigneeFilter)
+    .filter((task) => {
+      if (quickFilter === 'assigned') return task.assigned_to === userId
+      if (quickFilter === 'due-soon') {
+        if (!task.due_at || ['completed', 'cancelled'].includes(task.status))
+          return false
+        const due = new Date(task.due_at)
+        const now = new Date()
+        return (
+          due >= new Date(now.setHours(0, 0, 0, 0)) &&
+          due <= new Date(now.setDate(now.getDate() + 7))
+        )
+      }
+      return true
+    })
+    .sort((left, right) => {
+      if (sortBy === 'priority') {
+        const order = { urgent: 0, high: 1, medium: 2, low: 3 }
+        return (order[left.priority] ?? 4) - (order[right.priority] ?? 4)
+      }
+      if (sortBy === 'created')
+        return new Date(right.created_at || 0) - new Date(left.created_at || 0)
+      if (sortBy === 'title') return left.title.localeCompare(right.title)
+      return (
+        (left.due_at ? new Date(left.due_at).getTime() : Infinity) -
+        (right.due_at ? new Date(right.due_at).getTime() : Infinity)
+      )
+    })
   const pageCount = Math.max(1, Math.ceil(filteredTasks.length / pageSize))
   const visibleTasks = filteredTasks.slice(
     (page - 1) * pageSize,
@@ -169,6 +348,184 @@ export default function WorkspaceTasksPage({
   useEffect(() => {
     setPage((current) => Math.min(current, pageCount))
   }, [pageCount])
+
+  useEffect(() => {
+    setSelectedTaskIds([])
+  }, [
+    workspaceId,
+    listScope,
+    filter,
+    search,
+    priorityFilter,
+    overdueOnly,
+    assigneeFilter,
+    quickFilter,
+  ])
+
+  useEffect(() => {
+    function handleTaskShortcuts(event) {
+      if (
+        event.defaultPrevented ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey
+      )
+        return
+      const target = event.target
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+      )
+        return
+      if (event.key === '/' && !selectedId) {
+        event.preventDefault()
+        document
+          .querySelector(
+            '.workspace-tasks-page input[aria-label="Search tasks"]',
+          )
+          ?.focus()
+      }
+      if (event.key.toLowerCase() === 'n' && canManage && !selectedId) {
+        event.preventDefault()
+        setCreateError('')
+        setCreateOpen(true)
+      }
+    }
+    window.addEventListener('keydown', handleTaskShortcuts)
+    return () => window.removeEventListener('keydown', handleTaskShortcuts)
+  }, [canManage, selectedId])
+
+  const taskGroups = useMemo(() => {
+    const groups = new Map()
+    for (const task of visibleTasks) {
+      const key =
+        groupBy === 'assignee'
+          ? memberName(task.assigned_to)
+          : groupBy === 'priority'
+            ? label(task.priority)
+            : label(task.status)
+      if (!groups.has(key)) groups.set(key, [])
+      groups.get(key).push(task)
+    }
+    return [...groups.entries()]
+  }, [visibleTasks, groupBy, members])
+  const activeFilterCount = [
+    filter !== 'all',
+    priorityFilter !== '',
+    assigneeFilter !== '',
+    overdueOnly,
+    quickFilter !== 'all',
+  ].filter(Boolean).length
+  const hasTaskFilters = activeFilterCount > 0 || search.trim() !== ''
+  const selectedTasks = tasks.filter((task) =>
+    selectedTaskIds.includes(task.id),
+  )
+  const canCancelSelectedTasks =
+    canManage &&
+    selectedTasks.length > 0 &&
+    selectedTasks.every(
+      (task) =>
+        !['completed', 'cancelled'].includes(task.status) &&
+        task.active_execution_count === 0,
+    )
+
+  function toggleTaskSelection(id) {
+    setSelectedTaskIds((current) =>
+      current.includes(id)
+        ? current.filter((value) => value !== id)
+        : [...current, id],
+    )
+  }
+
+  function clearTaskFilters() {
+    setFilter('all')
+    setSearch('')
+    setPriorityFilter('')
+    setAssigneeFilter('')
+    setOverdueOnly(false)
+    setQuickFilter('all')
+    setPage(1)
+    setFiltersOpen(false)
+  }
+
+  function requestBulkConfirmation(action) {
+    const selected = tasks.filter((task) => selectedTaskIds.includes(task.id))
+    if (!selected.length) return
+    if (
+      action === 'assignee' &&
+      selected.some((task) => task.reviewer_id === bulkAssignee)
+    ) {
+      setError(
+        'The selected assignee is a reviewer on one or more selected tasks. Change those reviewers first.',
+      )
+      return
+    }
+    setBulkConfirmation(action)
+  }
+
+  async function performBulkAction() {
+    const selected = tasks.filter((task) => selectedTaskIds.includes(task.id))
+    if (!selected.length) throw new Error('Select at least one task.')
+    setBulkBusy(true)
+    setError('')
+    try {
+      const updatedTasks = []
+      for (const task of selected) {
+        const updated =
+          bulkConfirmation === 'cancel'
+            ? await api(`/api/tasks/${encodeURIComponent(task.id)}/cancel`, {
+                method: 'POST',
+                body: JSON.stringify({ revision: task.revision }),
+              })
+            : bulkConfirmation === 'assignee'
+              ? await api(
+                  `/api/tasks/${encodeURIComponent(task.id)}/assignment`,
+                  {
+                    method: 'PUT',
+                    body: JSON.stringify({
+                      revision: task.revision,
+                      assigned_to: bulkAssignee,
+                      reviewer_id: task.reviewer_id,
+                    }),
+                  },
+                )
+              : await api(`/api/tasks/${encodeURIComponent(task.id)}`, {
+                  method: 'PUT',
+                  body: JSON.stringify({
+                    revision: task.revision,
+                    title: task.title,
+                    description: task.description || '',
+                    priority: bulkPriority,
+                    due_at: task.due_at || null,
+                  }),
+                })
+        updatedTasks.push(updated)
+      }
+      setTasks((current) =>
+        current.map(
+          (task) =>
+            updatedTasks.find((updated) => updated.id === task.id) || task,
+        ),
+      )
+      setSelectedTaskIds([])
+      setBulkPriority('')
+      setBulkAssignee('')
+      setNotice(
+        bulkConfirmation === 'cancel'
+          ? `${updatedTasks.length} task${updatedTasks.length === 1 ? '' : 's'} cancelled.`
+          : `${updatedTasks.length} task${updatedTasks.length === 1 ? '' : 's'} updated.`,
+      )
+      setBulkConfirmation('')
+    } catch (err) {
+      await loadTasks()
+      throw new Error(
+        `Some selected tasks may have been changed before this failed: ${err.message}`,
+      )
+    } finally {
+      setBulkBusy(false)
+    }
+  }
 
   async function createTask(event) {
     event.preventDefault()
@@ -217,6 +574,18 @@ export default function WorkspaceTasksPage({
           body: JSON.stringify(payload),
         },
       )
+      try {
+        localStorage.setItem(
+          `workspace-task-create:${workspaceId}`,
+          JSON.stringify({
+            assigned_to: batchCreate ? '' : createForm.assigned_to,
+            reviewer_id: createForm.reviewer_id,
+            priority: createForm.priority,
+          }),
+        )
+      } catch {
+        // Remembered form defaults are optional when storage is unavailable.
+      }
       setCreateForm({
         title: '',
         description: '',
@@ -487,6 +856,151 @@ export default function WorkspaceTasksPage({
     if (!updated.current_execution_id) setExecutionStatus('')
   }
 
+  function renderTaskCard(task) {
+    const selected = selectedTaskIds.includes(task.id)
+    if (viewMode === 'board') {
+      return (
+        <article
+          className={`reference-card workspace-task-board-card ${selected ? 'is-selected' : ''}`}
+          key={task.id}
+        >
+          <div className="workspace-task-board-card-top">
+            <label
+              className="workspace-task-select"
+              aria-label={`Select ${task.title}`}
+            >
+              <input
+                type="checkbox"
+                checked={selected}
+                onChange={() => toggleTaskSelection(task.id)}
+              />
+            </label>
+            <span
+              className={`workspace-task-board-priority priority-${task.priority}`}
+            >
+              {label(task.priority)}
+            </span>
+            {canManage && !['completed', 'cancelled'].includes(task.status) && (
+              <button
+                className="workspace-task-board-cancel"
+                type="button"
+                disabled={busy || task.active_execution_count > 0}
+                title={
+                  task.active_execution_count > 0
+                    ? 'Wait for the active execution to finish before cancelling.'
+                    : 'Cancel this task'
+                }
+                onClick={() => {
+                  setCancelError('')
+                  setTaskToCancel(task)
+                }}
+              >
+                Cancel
+              </button>
+            )}
+          </div>
+          <button
+            className="workspace-task-board-title"
+            type="button"
+            onClick={() => openTask(task)}
+          >
+            <strong>{task.title}</strong>
+            <span>
+              {workflows.find((item) => item.id === task.workflow_id)?.name ||
+                'Workflow'}{' '}
+              · v{task.workflow_version}
+            </span>
+          </button>
+          <div className="workspace-task-board-meta">
+            <span className="workspace-task-board-assignee">
+              <Icon name="user" size={13} />
+              {memberName(task.assigned_to)}
+            </span>
+            <span
+              className={
+                task.overdue ? 'workspace-task-overdue' : 'workspace-task-due'
+              }
+            >
+              {task.overdue ? 'Overdue · ' : ''}
+              {displayDate(task.due_at)}
+            </span>
+          </div>
+        </article>
+      )
+    }
+    return (
+      <article
+        className={`reference-card workspace-task-card ${selected ? 'is-selected' : ''}`}
+        key={task.id}
+      >
+        <div className="workspace-task-card-heading">
+          <label
+            className="workspace-task-select"
+            aria-label={`Select ${task.title}`}
+          >
+            <input
+              type="checkbox"
+              checked={selected}
+              onChange={() => toggleTaskSelection(task.id)}
+            />
+          </label>
+          <button
+            className="workspace-task-summary"
+            type="button"
+            onClick={() => openTask(task)}
+          >
+            <span className="workspace-task-icon">
+              <Icon name="grid" size={18} />
+            </span>
+            <span className="workspace-task-copy">
+              <strong>{task.title}</strong>
+              <small>
+                {workflows.find((item) => item.id === task.workflow_id)?.name ||
+                  'Workflow'}
+                {' · '}v{task.workflow_version}
+                {' · '}
+                {memberName(task.assigned_to)}
+              </small>
+            </span>
+            <span className={`workspace-task-status status-${task.status}`}>
+              {label(task.status)}
+            </span>
+            <span className={`task-priority priority-${task.priority}`}>
+              {label(task.priority)}
+            </span>
+            <small
+              className={
+                task.overdue ? 'workspace-task-overdue' : 'workspace-task-due'
+              }
+            >
+              {task.overdue ? 'Overdue · ' : ''}
+              {displayDate(task.due_at)}
+            </small>
+          </button>
+          {canManage && !['completed', 'cancelled'].includes(task.status) && (
+            <button
+              className="button button-outline workspace-task-cancel"
+              type="button"
+              disabled={busy || task.active_execution_count > 0}
+              title={
+                task.active_execution_count > 0
+                  ? 'Wait for the active execution to finish before cancelling.'
+                  : 'Cancel this task'
+              }
+              aria-label={`Cancel task: ${task.title}`}
+              onClick={() => {
+                setCancelError('')
+                setTaskToCancel(task)
+              }}
+            >
+              Cancel
+            </button>
+          )}
+        </div>
+      </article>
+    )
+  }
+
   return (
     <section className="reference-section workspace-tasks-page">
       <div className="workspace-tasks-heading">
@@ -502,6 +1016,21 @@ export default function WorkspaceTasksPage({
             type="button"
             onClick={() => {
               setCreateError('')
+              try {
+                const defaults = JSON.parse(
+                  localStorage.getItem(
+                    `workspace-task-create:${workspaceId}`,
+                  ) || '{}',
+                )
+                setCreateForm((current) => ({
+                  ...current,
+                  assigned_to: defaults.assigned_to || '',
+                  reviewer_id: defaults.reviewer_id || '',
+                  priority: defaults.priority || 'medium',
+                }))
+              } catch {
+                // Start with the current defaults if saved preferences are invalid.
+              }
               setCreateOpen(true)
             }}
           >
@@ -799,15 +1328,25 @@ export default function WorkspaceTasksPage({
         </p>
       )}
       {notice && !selectedId && (
-        <p className="workspace-task-notice" role="status">
+        <div
+          className="form-notice app-toast workspace-task-toast"
+          role="status"
+        >
           {notice}
-        </p>
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setNotice('')}
+          >
+            <Icon name="close" size={14} />
+          </button>
+        </div>
       )}
 
       <div className="workspace-tasks-toolbar">
-        <div className="task-list-filters">
-          <label className="form-field">
-            View
+        <div className="workspace-task-toolbar-main">
+          <label className="workspace-task-scope">
+            <span>View</span>
             <select
               className="form-control form-control-compact"
               value={listScope}
@@ -818,8 +1357,7 @@ export default function WorkspaceTasksPage({
               <option value="reviewer">My reviews</option>
             </select>
           </label>
-          <label className="form-field">
-            Search
+          <label className="workspace-task-search">
             <input
               className="form-control form-control-compact"
               type="search"
@@ -829,124 +1367,276 @@ export default function WorkspaceTasksPage({
               placeholder="Search tasks"
             />
           </label>
-          <label className="form-field">
-            Priority
+          <button
+            className={`workspace-task-filter-button ${filtersOpen || activeFilterCount ? 'is-active' : ''}`}
+            type="button"
+            aria-expanded={filtersOpen}
+            onClick={() => setFiltersOpen((open) => !open)}
+          >
+            <Icon name="settings" size={15} />
+            Filters
+            {activeFilterCount > 0 && <span>{activeFilterCount}</span>}
+          </button>
+          <label className="workspace-task-toolbar-select">
+            <span>Sort</span>
             <select
               className="form-control form-control-compact"
-              value={priorityFilter}
-              onChange={(event) => setPriorityFilter(event.target.value)}
+              value={sortBy}
+              onChange={(event) => setSortBy(event.target.value)}
             >
-              <option value="">All priorities</option>
-              {['low', 'medium', 'high', 'urgent'].map((value) => (
-                <option key={value}>{value}</option>
-              ))}
+              <option value="due">Due date</option>
+              <option value="priority">Priority</option>
+              <option value="created">Newest</option>
+              <option value="title">Title</option>
             </select>
           </label>
-          <label className="task-checkbox-label">
-            <FilterCheckbox
-              checked={overdueOnly}
-              onChange={(event) => setOverdueOnly(event.target.checked)}
-            />
-            Overdue only
-          </label>
+          <div className="workspace-task-view-toggle" aria-label="Task view">
+            <button
+              type="button"
+              aria-pressed={viewMode === 'list'}
+              onClick={() => setViewMode('list')}
+            >
+              List
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === 'board'}
+              onClick={() => setViewMode('board')}
+            >
+              Board
+            </button>
+          </div>
+          <button
+            className="text-button workspace-task-clear-toolbar"
+            type="button"
+            disabled={!hasTaskFilters}
+            onClick={clearTaskFilters}
+          >
+            <Icon name="close" size={13} /> Clear filters
+          </button>
         </div>
-        <div className="filter-tabs">
-          {[
-            'all',
+        {filtersOpen && (
+          <div className="workspace-task-filter-panel">
+            <label className="form-field">
+              Status
+              <select
+                className="form-control form-control-compact"
+                value={filter}
+                onChange={(event) => {
+                  setFilter(event.target.value)
+                  setPage(1)
+                }}
+              >
+                {[
+                  'all',
+                  'pending',
+                  'in_progress',
+                  'pending_review',
+                  'changes_requested',
+                  'completed',
+                  'cancelled',
+                ].map((status) => (
+                  <option key={status} value={status}>
+                    {status === 'all' ? 'All statuses' : label(status)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="form-field">
+              Priority
+              <select
+                className="form-control form-control-compact"
+                value={priorityFilter}
+                onChange={(event) => setPriorityFilter(event.target.value)}
+              >
+                <option value="">All priorities</option>
+                {['low', 'medium', 'high', 'urgent'].map((value) => (
+                  <option key={value}>{value}</option>
+                ))}
+              </select>
+            </label>
+            <label className="form-field">
+              Assignee
+              <select
+                className="form-control form-control-compact"
+                value={assigneeFilter}
+                onChange={(event) => {
+                  setAssigneeFilter(event.target.value)
+                  setPage(1)
+                }}
+              >
+                <option value="">All assignees</option>
+                {members.map((member) => (
+                  <option key={member.user_id} value={member.user_id}>
+                    {member.name || member.email}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="form-field">
+              Quick filter
+              <select
+                className="form-control form-control-compact"
+                value={quickFilter}
+                onChange={(event) => setQuickFilter(event.target.value)}
+              >
+                <option value="all">None</option>
+                <option value="assigned">Assigned to me</option>
+                <option value="due-soon">Due in 7 days</option>
+              </select>
+            </label>
+            <label className="task-checkbox-label">
+              <FilterCheckbox
+                checked={overdueOnly}
+                onChange={(event) => setOverdueOnly(event.target.checked)}
+              />
+              Overdue only
+            </label>
+            {viewMode === 'list' && (
+              <label className="form-field workspace-task-group-select">
+                Group
+                <select
+                  className="form-control form-control-compact"
+                  value={groupBy}
+                  onChange={(event) => setGroupBy(event.target.value)}
+                >
+                  <option value="status">Status</option>
+                  <option value="assignee">Assignee</option>
+                  <option value="priority">Priority</option>
+                </select>
+              </label>
+            )}
+          </div>
+        )}
+      </div>
+
+      {selectedTaskIds.length > 0 && (
+        <div className="workspace-task-bulk-bar">
+          <div className="workspace-task-bulk-summary">
+            <strong>{selectedTasks.length} selected</strong>
+            <button
+              className="workspace-task-bulk-clear"
+              type="button"
+              onClick={() => setSelectedTaskIds([])}
+            >
+              Clear selection
+            </button>
+          </div>
+          {canManage && (
+            <>
+              <select
+                aria-label="Bulk priority"
+                className="form-control form-control-compact"
+                value={bulkPriority}
+                onChange={(event) => {
+                  setBulkPriority(event.target.value)
+                  setBulkAssignee('')
+                }}
+              >
+                <option value="">Set priority…</option>
+                {['low', 'medium', 'high', 'urgent'].map((value) => (
+                  <option key={value} value={value}>
+                    {label(value)}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Bulk assignee"
+                className="form-control form-control-compact"
+                value={bulkAssignee}
+                onChange={(event) => {
+                  setBulkAssignee(event.target.value)
+                  setBulkPriority('')
+                }}
+              >
+                <option value="">Reassign to…</option>
+                {taskAssignees.map((member) => (
+                  <option key={member.user_id} value={member.user_id}>
+                    {member.name || member.email}
+                  </option>
+                ))}
+              </select>
+              <button
+                className="button button-primary button-compact"
+                type="button"
+                disabled={bulkBusy || (!bulkPriority && !bulkAssignee)}
+                onClick={() =>
+                  requestBulkConfirmation(
+                    bulkAssignee ? 'assignee' : 'priority',
+                  )
+                }
+              >
+                Apply changes
+              </button>
+              <button
+                className="button button-outline button-compact workspace-task-bulk-cancel"
+                type="button"
+                disabled={!canCancelSelectedTasks || bulkBusy}
+                title={
+                  canCancelSelectedTasks
+                    ? 'Cancel all selected tasks'
+                    : 'Select active, non-cancelled tasks with no running execution'
+                }
+                onClick={() => requestBulkConfirmation('cancel')}
+              >
+                Cancel selected
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      <div
+        className={`workspace-task-list ${viewMode === 'board' ? 'workspace-task-board' : ''}`}
+      >
+        {showLoading ? (
+          <LoadingState label="Loading tasks…" />
+        ) : viewMode === 'board' ? (
+          [
             'pending',
             'in_progress',
             'pending_review',
             'changes_requested',
             'completed',
             'cancelled',
-          ].map((status) => (
-            <button
-              key={status}
-              className={filter === status ? 'selected' : ''}
-              type="button"
-              onClick={() => {
-                setFilter(status)
-                setPage(1)
-              }}
-            >
-              {label(status)}
-            </button>
-          ))}
-        </div>
-        <button className="text-button" type="button" onClick={loadTasks}>
-          Refresh
-        </button>
-      </div>
-
-      <div className="workspace-task-list">
-        {showLoading ? (
-          <LoadingState label="Loading tasks…" />
+          ].map((status) => {
+            const columnTasks = filteredTasks.filter(
+              (task) => task.status === status,
+            )
+            return (
+              <section className="workspace-task-board-column" key={status}>
+                <h3>
+                  {label(status)} <span>{columnTasks.length}</span>
+                </h3>
+                {columnTasks.length ? (
+                  columnTasks.map(renderTaskCard)
+                ) : (
+                  <p className="workspace-task-board-empty">No tasks</p>
+                )}
+              </section>
+            )
+          })
         ) : (
-          visibleTasks.map((task) => (
-            <article
-              className="reference-card workspace-task-card"
-              key={task.id}
-            >
-              <div className="workspace-task-card-heading">
-                <button
-                  className="workspace-task-summary"
-                  type="button"
-                  onClick={() => openTask(task)}
-                >
-                  <span className="workspace-task-icon">
-                    <Icon name="grid" size={18} />
-                  </span>
-                  <span className="workspace-task-copy">
-                    <strong>{task.title}</strong>
-                    <small>
-                      {workflows.find((item) => item.id === task.workflow_id)
-                        ?.name || 'Workflow'}{' '}
-                      · v{task.workflow_version} · Assigned to{' '}
-                      {memberName(task.assigned_to)}
-                    </small>
-                  </span>
-                  <span
-                    className={`workspace-task-status status-${task.status}`}
-                  >
-                    {label(task.status)}
-                  </span>
-                  <small
-                    className={
-                      task.overdue
-                        ? 'workspace-task-overdue'
-                        : 'workspace-task-due'
-                    }
-                  >
-                    {task.overdue ? 'Overdue · ' : ''}
-                    {displayDate(task.due_at)}
-                  </small>
-                </button>
-                {canManage &&
-                  !['completed', 'cancelled'].includes(task.status) && (
-                    <button
-                      className="button button-outline workspace-task-cancel"
-                      type="button"
-                      disabled={busy || task.active_execution_count > 0}
-                      title={
-                        task.active_execution_count > 0
-                          ? 'Wait for the active execution to finish before cancelling.'
-                          : 'Cancel this task'
-                      }
-                      aria-label={`Cancel task: ${task.title}`}
-                      onClick={() => {
-                        setCancelError('')
-                        setTaskToCancel(task)
-                      }}
-                    >
-                      Cancel
-                    </button>
-                  )}
-              </div>
-            </article>
+          taskGroups.map(([group, groupTasks]) => (
+            <section className="workspace-task-group" key={group}>
+              <h3>
+                {group} <span>{groupTasks.length}</span>
+              </h3>
+              {groupTasks.map(renderTaskCard)}
+            </section>
           ))
         )}
         {!loading && !filteredTasks.length && (
-          <div className="reference-empty">No tasks match this status.</div>
+          <div className="reference-empty">
+            No tasks match these filters.{' '}
+            <button
+              className="text-button"
+              type="button"
+              onClick={clearTaskFilters}
+            >
+              Clear filters
+            </button>
+          </div>
         )}
       </div>
       {selectedId && (
@@ -1301,6 +1991,50 @@ export default function WorkspaceTasksPage({
           )}
         </DialogShell>
       )}
+      {bulkConfirmation && (
+        <ConfirmationDialog
+          title={
+            bulkConfirmation === 'cancel'
+              ? `Cancel ${selectedTasks.length} task${selectedTasks.length === 1 ? '' : 's'}?`
+              : `Apply changes to ${selectedTasks.length} task${selectedTasks.length === 1 ? '' : 's'}?`
+          }
+          busy={bulkBusy}
+          confirmLabel={
+            bulkConfirmation === 'cancel'
+              ? 'Cancel selected tasks'
+              : 'Confirm changes'
+          }
+          busyLabel={bulkConfirmation === 'cancel' ? 'Cancelling…' : 'Saving…'}
+          confirmClassName={
+            bulkConfirmation === 'cancel'
+              ? 'button button-danger'
+              : 'button button-primary'
+          }
+          onClose={() => setBulkConfirmation('')}
+          onConfirm={performBulkAction}
+        >
+          <p>
+            {bulkConfirmation === 'cancel' ? (
+              <>
+                This will cancel{' '}
+                <strong>{selectedTasks.length} selected tasks</strong>. This
+                action cannot be undone.
+              </>
+            ) : bulkConfirmation === 'assignee' ? (
+              <>
+                Reassign <strong>{selectedTasks.length} selected tasks</strong>{' '}
+                to {memberName(bulkAssignee)}?
+              </>
+            ) : (
+              <>
+                Set the priority of{' '}
+                <strong>{selectedTasks.length} selected tasks</strong> to{' '}
+                {label(bulkPriority)}?
+              </>
+            )}
+          </p>
+        </ConfirmationDialog>
+      )}
       {taskToCancel && (
         <ConfirmationDialog
           title="Cancel task?"
@@ -1318,7 +2052,7 @@ export default function WorkspaceTasksPage({
           </p>
         </ConfirmationDialog>
       )}
-      {filteredTasks.length > pageSize && (
+      {viewMode === 'list' && filteredTasks.length > pageSize && (
         <Pagination
           page={page}
           pageCount={pageCount}
