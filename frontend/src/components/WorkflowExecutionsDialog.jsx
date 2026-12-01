@@ -225,6 +225,7 @@ export default function WorkflowExecutionsDialog({
         },
       )
       setSelected(execution)
+      setRuns((current) => [execution, ...current.filter((item) => item.id !== execution.id)])
       setProgress(null)
       setAnalysis(null)
       setDetailError('')
@@ -250,7 +251,9 @@ export default function WorkflowExecutionsDialog({
     setBusy(true)
     setError('')
     try {
-      setSelected(await requestCancelExecution(selected))
+      const execution = await requestCancelExecution(selected)
+      setSelected(execution)
+      setRuns((current) => current.map((item) => item.id === execution.id ? { ...item, status: execution.status } : item))
     } catch (cause) {
       setError(cause.message)
     } finally {
@@ -265,6 +268,7 @@ export default function WorkflowExecutionsDialog({
     try {
       const execution = await requestRetryExecution(selected)
       setSelected(execution)
+      setRuns((current) => [execution, ...current.filter((item) => item.id !== execution.id)])
       setProgress(null)
       setAnalysis(null)
       setDetailError('')

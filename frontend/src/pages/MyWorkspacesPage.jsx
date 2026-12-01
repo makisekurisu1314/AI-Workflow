@@ -16,6 +16,7 @@ export default function MyWorkspacesPage({
   onOpen,
   onEdit,
   onDelete,
+  onLeave,
   onRespondToInvitation,
   onJoinByCode,
 }) {
@@ -150,6 +151,7 @@ export default function MyWorkspacesPage({
                 onOpen={onOpen}
                 onEdit={onEdit}
                 onDelete={onDelete}
+                onLeave={onLeave}
               />
             ))}
           </div>

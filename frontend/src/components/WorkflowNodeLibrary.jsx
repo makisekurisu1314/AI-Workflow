@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { Icon } from './Icon'
 import { NodeIcon } from './NodeIcon'
@@ -215,6 +215,7 @@ export function WorkflowNodeLibrary({
   onDragStart,
   readOnly = false,
 }) {
+  const filtersRef = useRef(null)
   const [query, setQuery] = useState('')
   const [activeCategory, setActiveCategory] = useState('all')
   const [expandedNode, setExpandedNode] = useState('')
@@ -227,6 +228,21 @@ export function WorkflowNodeLibrary({
   const nextParameterId = useRef(0)
   const [createError, setCreateError] = useState('')
   const [creating, setCreating] = useState(false)
+  useEffect(() => {
+    const filters = filtersRef.current
+    if (!filters) return undefined
+
+    const handleWheel = (event) => {
+      if (!event.deltaY) return
+      filters.scrollLeft += event.deltaY
+      event.preventDefault()
+      event.stopPropagation()
+    }
+
+    filters.addEventListener('wheel', handleWheel, { passive: false })
+    return () => filters.removeEventListener('wheel', handleWheel)
+  }, [])
+
   const allDefinitions = useMemo(
     () => {
       const activeDefinitions = definitions.filter(
@@ -353,6 +369,7 @@ export function WorkflowNodeLibrary({
           <div
             className="workflow-library-filters"
             aria-label="Filter nodes by category"
+            ref={filtersRef}
           >
             <button
               className={activeCategory === 'all' ? 'is-active' : ''}

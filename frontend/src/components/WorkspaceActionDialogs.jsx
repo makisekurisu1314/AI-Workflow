@@ -101,6 +101,25 @@ export function WorkspaceDeleteDialog({ workspace, busy, onClose, onConfirm }) {
   )
 }
 
+export function WorkspaceLeaveDialog({ workspace, busy, onClose, onConfirm }) {
+  return (
+    <ConfirmationDialog
+      title="Leave workspace?"
+      busy={busy}
+      onClose={onClose}
+      confirmLabel="Leave workspace"
+      busyLabel="Leaving..."
+      confirmClassName="button button-danger"
+      onConfirm={() => onConfirm(workspace)}
+    >
+      <p>
+        Leave <strong>{workspace.name}</strong>? You’ll lose access to its
+        workflows and resources until you’re invited again.
+      </p>
+    </ConfirmationDialog>
+  )
+}
+
 export function MemberRemoveDialog({ member, busy, onClose, onConfirm }) {
   return (
     <ConfirmationDialog

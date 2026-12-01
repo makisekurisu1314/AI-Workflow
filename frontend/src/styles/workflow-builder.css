@@ -352,6 +352,30 @@
   justify-content: space-between;
 }
 
+.workflow-test-result-title {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.workflow-test-result-close {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #667085;
+  cursor: pointer;
+}
+
+.workflow-test-result-close:hover {
+  background: #f2f4f7;
+  color: #344054;
+}
+
 .workflow-test-result-heading small,
 .workflow-test-node-list small {
   color: #7c8795;
@@ -1683,8 +1707,10 @@
 
 .workflow-library-content {
   min-height: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: scroll;
   padding: 11px;
+  scrollbar-gutter: stable;
 }
 
 .workflow-node-search {
@@ -1724,8 +1750,8 @@
   gap: 5px;
   margin: 0 -1px 9px;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   padding-bottom: 3px;
-  scrollbar-width: thin;
 }
 
 .workflow-library-filters button {
@@ -1931,8 +1957,10 @@
 
 .workflow-custom-node-parameter {
   display: grid;
-  grid-template-columns:
-    minmax(0, 1.2fr) minmax(0, 1fr) minmax(110px, 0.8fr) auto 28px;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(
+      110px,
+      0.8fr
+    ) auto 28px;
   align-items: end;
   gap: 10px;
   padding: 10px;
