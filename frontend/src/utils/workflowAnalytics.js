@@ -1,4 +1,4 @@
-import { formatDuration } from './format.js'
+import { formatDateTime, formatDuration } from './format.js'
 
 function escapeHtml(value) {
   return String(value ?? '').replace(
@@ -30,10 +30,49 @@ export function workflowReportHtml(report, workflowName) {
           )
           .join('')
       : `<tr><td colspan="${columnCount}" class="empty">No data</td></tr>`
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(workflowName)} analytics</title><style>
-    @page{size:A4;margin:16mm}*{box-sizing:border-box}body{font:12px/1.45 Arial,sans-serif;color:#233044;margin:0}h1{font-size:24px;margin:0 0 4px}h2{font-size:16px;margin:24px 0 8px;border-bottom:1px solid #dce4ed;padding-bottom:5px}.meta{color:#64748b;font-size:10px}.cards{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:18px 0}.card{border:1px solid #dce4ed;border-radius:7px;padding:10px}.card span{display:block;color:#64748b;font-size:10px}.card strong{font-size:18px}table{width:100%;border-collapse:collapse;font-size:10px;margin:8px 0 16px}th,td{text-align:left;padding:6px;border-bottom:1px solid #e7edf3;vertical-align:top}th{background:#f2f5f8;color:#475569}.empty{color:#64748b}.recommendation{padding:8px 10px;border:1px solid #dce4ed;border-radius:6px;margin:8px 0;break-inside:avoid}.recommendation strong{color:#3859a6;text-transform:capitalize}.recommendation p{margin:5px 0 0}.footer{margin-top:24px;color:#64748b;font-size:9px}@media print{h2{break-after:avoid}tr,.card{break-inside:avoid}}
-    </style></head><body><h1>${escapeHtml(workflowName)} analytics</h1>
-    <div class="meta">${escapeHtml(stats.mode || '')} · ${escapeHtml(stats.from || '')} to ${escapeHtml(stats.to || '')} · Generated ${escapeHtml(report.generated_at || '')}</div>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(workflowName)} analytics</title><style>
+    @page { size: A4; margin: 16mm }
+    * { box-sizing: border-box }
+    body { margin: 0; color: #233044; font: 13px/1.5 system-ui, sans-serif; overflow-wrap: anywhere }
+    h1 { margin: 0 0 6px; font-size: 25px; line-height: 1.2 }
+    h2 { margin: 24px 0 8px; font-size: 16px }
+    .report { background: white }
+    .meta { display: flex; flex-wrap: wrap; gap: 4px 14px; color: #536178; font-size: 11px }
+    .mode { text-transform: capitalize; font-weight: 600 }
+    .cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 18px 0 }
+    .card { display: flex; flex-direction: column; justify-content: space-between; gap: 4px; border: 1px solid #dce4ed; border-radius: 7px; padding: 9px 10px }
+    .card span { color: #536178; font-size: 11px }
+    .card strong { font-size: 19px; line-height: 1.2 }
+    table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums }
+    th, td { padding: 7px 6px; text-align: right; border-bottom: 1px solid #e3e9f1; vertical-align: top }
+    th:first-child, td:first-child { width: 32%; text-align: left }
+    th { background: #eef2f7; color: #475569 }
+    .empty { color: #536178 }
+    .recommendation { padding: 8px 10px; border: 1px solid #dce4ed; border-radius: 6px; margin: 8px 0; break-inside: avoid }
+    .recommendation strong { color: #3859a6; text-transform: capitalize }
+    .recommendation p { margin: 5px 0 0 }
+    .footer { margin-top: 20px; color: #536178; font-size: 10px }
+    @media screen {
+      body { background: #eef2f7; padding: clamp(8px, 2.5vw, 22px) }
+      .report { max-width: 760px; margin: auto; padding: clamp(12px, 4vw, 30px); border: 1px solid #dce4ed; border-radius: 8px }
+      .table-scroll { overflow-x: auto }
+      table { min-width: 420px }
+    }
+    @media screen and (max-width: 520px) {
+      .cards { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+      h1 { font-size: 20px }
+    }
+    @media print {
+      h2 { break-after: avoid }
+      thead { display: table-header-group }
+      tr, .cards { break-inside: avoid }
+    }
+    </style></head><body><main class="report"><h1>${escapeHtml(workflowName)} analytics</h1>
+    <div class="meta">
+      ${stats.mode ? `<span class="mode">${escapeHtml(stats.mode)}</span>` : ''}
+      ${stats.from && stats.to ? `<span>${escapeHtml(formatDateTime(stats.from))} – ${escapeHtml(formatDateTime(stats.to))}</span>` : ''}
+      ${report.generated_at ? `<span>Generated ${escapeHtml(formatDateTime(report.generated_at))}</span>` : ''}
+    </div>
     <div class="cards">${[
       ['Executions', stats.total_executions],
       ['Completed', stats.completed_executions],
@@ -51,8 +90,8 @@ export function workflowReportHtml(report, workflowName) {
           `<div class="card"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value ?? 0)}</strong></div>`,
       )
       .join('')}</div>
-    <h2>Execution trend (${escapeHtml(report.trend?.interval || '')})</h2><table><thead><tr><th>Bucket</th><th>Total</th><th>Completed</th><th>Failed</th><th>Running</th></tr></thead><tbody>${rows(points, (item) => [item.bucket_start, item.total_executions, item.completed_executions, item.failed_executions, item.running_executions], 5)}</tbody></table>
-    <h2>Node performance</h2><table><thead><tr><th>Node</th><th>Runs</th><th>Completed</th><th>Failed</th><th>Failure rate</th><th>Average duration</th></tr></thead><tbody>${rows(nodes, (item) => [item.node_name || item.node_type || item.node_id, item.total_runs, item.completed_runs, item.failed_runs, item.failure_rate == null ? 'N/A' : `${Math.round(item.failure_rate * 100)}%`, formatDuration(item.average_duration_ms)], 6)}</tbody></table>
+    <h2>Execution trend${report.trend?.interval ? ` (${escapeHtml(report.trend.interval)})` : ''}</h2><div class="table-scroll"><table><thead><tr><th>Bucket</th><th>Total</th><th>Completed</th><th>Failed</th><th>Running</th></tr></thead><tbody>${rows(points, (item) => [item.bucket_start, item.total_executions, item.completed_executions, item.failed_executions, item.running_executions], 5)}</tbody></table></div>
+    <h2>Node performance</h2><div class="table-scroll"><table><thead><tr><th>Node</th><th>Runs</th><th>Completed</th><th>Failed</th><th>Failure rate</th><th>Avg. duration</th></tr></thead><tbody>${rows(nodes, (item) => [item.node_name || item.node_type || item.node_id, item.total_runs, item.completed_runs, item.failed_runs, item.failure_rate == null ? 'N/A' : `${Math.round(item.failure_rate * 100)}%`, formatDuration(item.average_duration_ms)], 6)}</tbody></table></div>
     <h2>Recommendations</h2>${recommendations.length ? recommendations.map((item) => `<div class="recommendation"><strong>${escapeHtml(item.type)}</strong>${item.node_id ? `<span> · ${escapeHtml(nodes.find((node) => node.node_id === item.node_id)?.node_name || item.node_id)}</span>` : ''}<p>${escapeHtml(item.message)}</p><p>${escapeHtml(item.suggestion)}</p></div>`).join('') : '<p class="empty">No recommendations available.</p>'}
-    <div class="footer">Report generated from visible workflow execution data.</div></body></html>`
+    <div class="footer">Report generated from visible workflow execution data.</div></main></body></html>`
 }

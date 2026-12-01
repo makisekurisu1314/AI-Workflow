@@ -87,26 +87,7 @@ async fn execute(
                 .map(|port| port.id.clone())
                 .collect(),
         },
-        Some(ExecutionDefinition::Condition) => {
-            let Some(variable) = job.settings.get("variable").and_then(Value::as_str) else {
-                return NodeResult::Failed("INVALID_CONDITION");
-            };
-            let Some(value) = job.variables.get(variable).and_then(Value::as_str) else {
-                return NodeResult::Failed("CONDITION_VARIABLE_MISSING");
-            };
-            let Some(expected) = job.settings.get("value").and_then(Value::as_str) else {
-                return NodeResult::Failed("INVALID_CONDITION");
-            };
-            let matched = match job.settings.get("operator").and_then(Value::as_str) {
-                Some("equals") => value == expected,
-                Some("not_equals") => value != expected,
-                _ => return NodeResult::Failed("INVALID_CONDITION"),
-            };
-            NodeResult::Completed {
-                outputs: Map::from_iter([("matched".into(), json!(matched))]),
-                ports: vec![if matched { "true" } else { "false" }.into()],
-            }
-        }
+        Some(ExecutionDefinition::Condition) => execute_condition(job),
         Some(ExecutionDefinition::FilterList) => {
             let Some(items) = job.settings.get("items").and_then(Value::as_array) else {
                 return NodeResult::Failed("FILTER_LIST_INPUT_INVALID");
@@ -165,45 +146,7 @@ async fn execute(
                     .collect(),
             }
         }
-        Some(ExecutionDefinition::FormatText) => {
-            let Some(input) = job.settings.get("input").and_then(Value::as_str) else {
-                return NodeResult::Failed("FORMAT_TEXT_INPUT_INVALID");
-            };
-            let result = match job.settings.get("operation").and_then(Value::as_str) {
-                Some("trim") => input.trim().to_owned(),
-                Some("uppercase") => input.to_uppercase(),
-                Some("lowercase") => input.to_lowercase(),
-                Some("replace") => {
-                    let search = job
-                        .settings
-                        .get("search")
-                        .and_then(Value::as_str)
-                        .unwrap_or("");
-                    let replacement = job
-                        .settings
-                        .get("replacement")
-                        .and_then(Value::as_str)
-                        .unwrap_or("");
-                    if search.is_empty() {
-                        return NodeResult::Failed("FORMAT_TEXT_SEARCH_EMPTY");
-                    }
-                    input.replace(search, replacement)
-                }
-                _ => return NodeResult::Failed("FORMAT_TEXT_OPERATION_INVALID"),
-            };
-            if result.len() > 8192 {
-                return NodeResult::Failed("FORMAT_TEXT_OUTPUT_TOO_LARGE");
-            }
-            NodeResult::Completed {
-                outputs: Map::from_iter([("result".into(), Value::String(result))]),
-                ports: job
-                    .definition
-                    .outputs
-                    .iter()
-                    .map(|port| port.id.clone())
-                    .collect(),
-            }
-        }
+        Some(ExecutionDefinition::FormatText) => execute_format_text(job),
         Some(ExecutionDefinition::Email) => {
             let (Some(to), Some(subject), Some(body)) = (
                 job.settings.get("to").and_then(Value::as_str),
@@ -266,6 +209,67 @@ async fn execute(
     }
 }
 
+fn execute_condition(job: &ExecutionJob) -> NodeResult {
+    let Some(variable) = job.settings.get("variable").and_then(Value::as_str) else {
+        return NodeResult::Failed("INVALID_CONDITION");
+    };
+    let Some(value) = job.variables.get(variable).and_then(Value::as_str) else {
+        return NodeResult::Failed("CONDITION_VARIABLE_MISSING");
+    };
+    let Some(expected) = job.settings.get("value").and_then(Value::as_str) else {
+        return NodeResult::Failed("INVALID_CONDITION");
+    };
+    let matched = match job.settings.get("operator").and_then(Value::as_str) {
+        Some("equals") => value == expected,
+        Some("not_equals") => value != expected,
+        _ => return NodeResult::Failed("INVALID_CONDITION"),
+    };
+    NodeResult::Completed {
+        outputs: Map::from_iter([("matched".into(), json!(matched))]),
+        ports: vec![if matched { "true" } else { "false" }.into()],
+    }
+}
+
+fn execute_format_text(job: &ExecutionJob) -> NodeResult {
+    let Some(input) = job.settings.get("input").and_then(Value::as_str) else {
+        return NodeResult::Failed("FORMAT_TEXT_INPUT_INVALID");
+    };
+    let result = match job.settings.get("operation").and_then(Value::as_str) {
+        Some("trim") => input.trim().to_owned(),
+        Some("uppercase") => input.to_uppercase(),
+        Some("lowercase") => input.to_lowercase(),
+        Some("replace") => {
+            let search = job
+                .settings
+                .get("search")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let replacement = job
+                .settings
+                .get("replacement")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if search.is_empty() {
+                return NodeResult::Failed("FORMAT_TEXT_SEARCH_EMPTY");
+            }
+            input.replace(search, replacement)
+        }
+        _ => return NodeResult::Failed("FORMAT_TEXT_OPERATION_INVALID"),
+    };
+    if result.len() > 8192 {
+        return NodeResult::Failed("FORMAT_TEXT_OUTPUT_TOO_LARGE");
+    }
+    NodeResult::Completed {
+        outputs: Map::from_iter([("result".into(), Value::String(result))]),
+        ports: job
+            .definition
+            .outputs
+            .iter()
+            .map(|port| port.id.clone())
+            .collect(),
+    }
+}
+
 #[derive(Clone)]
 pub struct ExecutionWorkerDependencies {
     pub(crate) ai_executor: Option<std::sync::Arc<dyn super::ai_executor::AiNodeExecutor>>,
@@ -274,4 +278,180 @@ pub struct ExecutionWorkerDependencies {
     pub(crate) execution_repository: std::sync::Arc<
         dyn crate::modules::execution::application::execution_repository::ExecutionRepository,
     >,
+}
+
+#[cfg(test)]
+mod input_contract_tests {
+    use super::*;
+    use crate::modules::{
+        execution::domain::execution::{Execution, NodeStatus, valid_outputs},
+        node_catalog::domain::node_type::{NodeType, apply_defaults, validate_nodes},
+        workflow::{
+            application::workflow_transfer::WorkflowPackage,
+            domain::{
+                Edge, Workflow,
+                data_binding::DataBinding,
+                input_contract,
+                version::{WorkflowVersion, WorkflowVersionSummary},
+            },
+        },
+    };
+    use crate::shared::types::id::{EdgeId, UserId, WorkspaceId};
+
+    fn invoice() -> (Workflow, Vec<NodeType>) {
+        let package: WorkflowPackage = serde_json::from_str(include_str!(
+            "../../../../docs/examples/sme-invoice-follow-up.workflow.json"
+        ))
+        .unwrap();
+        let definitions = [
+            include_str!("../../../../resources/node-types/manual_trigger.v1.json"),
+            include_str!("../../../../resources/node-types/condition.v1.json"),
+            include_str!("../../../../resources/node-types/format_text.v1.json"),
+        ]
+        .map(|file| {
+            let raw: Value = serde_json::from_str(file).unwrap();
+            let mut value = raw["definition"].as_object().unwrap().clone();
+            value.extend(
+                json!({
+                    "node_type": raw["node_type"], "version": raw["version"],
+                    "status": "published", "revision": 1, "builtin": true
+                })
+                .as_object()
+                .unwrap()
+                .clone(),
+            );
+            serde_json::from_value(Value::Object(value)).unwrap()
+        });
+        let mut workflow = Workflow::new(
+            WorkspaceId::new(),
+            UserId::new(),
+            package.workflow.name,
+            None,
+        );
+        workflow.nodes = package.workflow.nodes;
+        workflow.edges = package.workflow.edges;
+        workflow.inputs = package.workflow.inputs;
+        apply_defaults(&mut workflow, &definitions);
+        (workflow, definitions.to_vec())
+    }
+
+    #[test]
+    fn invoice_contract_and_scheduler_run_all_three_branches() {
+        let (workflow, definitions) = invoice();
+        assert!(input_contract::valid_contract(&workflow.inputs));
+        assert!(validate_nodes(&workflow, &definitions, true).is_empty());
+        assert!(input_contract::validate_input(&workflow.inputs, &Map::new()).is_err());
+        let now = chrono::Utc::now();
+        let snapshot = WorkflowVersion {
+            summary: WorkflowVersionSummary {
+                workflow_id: workflow.id,
+                workspace_id: workflow.workspace_id,
+                version: 1,
+                source_revision: 1,
+                published_revision: 2,
+                published_by: workflow.created_by,
+                published_at: now,
+                version_note: None,
+                name: workflow.name,
+                description: None,
+            },
+            nodes: workflow.nodes,
+            edges: workflow.edges,
+            inputs: workflow.inputs,
+            variables: workflow.variables,
+            node_definitions: definitions,
+            credential_ids: Vec::new(),
+        };
+        for (status, expected) in [
+            ("paid", "RECONCILE"),
+            ("overdue", "FOLLOW UP"),
+            ("open", "REVIEW"),
+        ] {
+            let input = json!({
+                "payment_status": status, "invoice_no": "INV-1042",
+                "amount_myr": 1250.25, "customer_name": "Example", "due_date": "2026-11-25"
+            })
+            .as_object()
+            .unwrap()
+            .clone();
+            input_contract::validate_input(&snapshot.inputs, &input).unwrap();
+            let estimate = crate::modules::execution::domain::canvas_estimate::CanvasEstimateRequest::from_snapshot(&snapshot, &input)
+                .estimate(snapshot.summary.workspace_id, snapshot.summary.published_by, &snapshot.node_definitions, None);
+            assert!(estimate.issues.is_empty(), "{:?}", estimate.issues);
+            let mut invalid = input.clone();
+            invalid.insert("payment_status".into(), json!("overdu"));
+            assert!(input_contract::validate_input(&snapshot.inputs, &invalid).is_err());
+            let mut execution = Execution::new(
+                &snapshot,
+                snapshot.summary.published_by,
+                status.into(),
+                input.clone(),
+                now,
+            );
+            let mut result = Vec::new();
+            while let Some(index) = execution.schedule(&snapshot, now) {
+                let (definition, settings) = execution.settings(&snapshot, index).unwrap();
+                let job = ExecutionJob {
+                    execution: execution.clone(),
+                    index,
+                    definition,
+                    settings,
+                    variables: input.clone(),
+                    credential: None,
+                    lease_id: String::new(),
+                    lease_until: now,
+                };
+                let node_result = match job.definition.execution {
+                    Some(ExecutionDefinition::Trigger { .. }) => NodeResult::Completed {
+                        outputs: Map::new(),
+                        ports: vec!["next".into()],
+                    },
+                    Some(ExecutionDefinition::Condition) => execute_condition(&job),
+                    Some(ExecutionDefinition::FormatText) => execute_format_text(&job),
+                    _ => panic!("Unexpected invoice node"),
+                };
+                let NodeResult::Completed { outputs, ports } = node_result else {
+                    panic!("Invoice node did not complete");
+                };
+                assert!(valid_outputs(&job.definition, &outputs));
+                if let Some(text) = outputs.get("result").and_then(Value::as_str) {
+                    result.push(text.to_owned());
+                }
+                execution.nodes[index].status = NodeStatus::Completed;
+                execution.nodes[index].selected_ports = ports;
+                execution.nodes[index].outputs = outputs;
+            }
+            assert_eq!(result.len(), 1, "{status}");
+            assert!(result[0].starts_with(expected), "{status}: {}", result[0]);
+            assert!(result[0].contains("INV-1042"));
+        }
+    }
+
+    #[test]
+    fn publication_rejects_a_reference_to_a_skipped_branch() {
+        let (mut workflow, definitions) = invoice();
+        let source = workflow.nodes[4].id;
+        let target = workflow.nodes[5].id;
+        workflow.edges.push(Edge {
+            id: EdgeId::new(),
+            source_node_id: source,
+            target_node_id: target,
+            source_port: "out".into(),
+            target_port: "in".into(),
+        });
+        workflow.nodes[5].bindings.insert(
+            "input".into(),
+            DataBinding::NodeOutput {
+                node_id: source,
+                field: "result".into(),
+                pointer: String::new(),
+            },
+        );
+        assert!(
+            validate_nodes(&workflow, &definitions, true)
+                .iter()
+                .any(|issue| issue.node_id == target.to_string()
+                    && issue.code == "BRANCH_OUTPUT_UNAVAILABLE")
+        );
+    }
 }

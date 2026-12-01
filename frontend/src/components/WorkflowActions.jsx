@@ -22,13 +22,14 @@ export function WorkflowActions({
   onFolder,
   onCreateFolder,
   folders = [],
-  folderId = '',
   activity = [],
   onOpenWorkflowVersion,
   onAnalytics,
   onDuplicate,
   canExecuteWorkflow = false,
 }) {
+  const folderId = workflow?.folder_id || ''
+  const currentFolderName = folders.find((folder) => folder.id === folderId)?.name
   const [menuOpen, setMenuOpen] = useState(false)
   const [dialog, setDialog] = useState('')
   const [busy, setBusy] = useState(false)
@@ -135,8 +136,8 @@ export function WorkflowActions({
     try {
       await onDuplicate(workflow)
     } catch (err) {
-      setError(err.message)
-      setMenuOpen(true)
+      setError(err.details?.[0]?.message || err.message || 'The workflow could not be copied.')
+      setDialog('duplicate-error')
     } finally {
       setBusy(false)
     }
@@ -145,9 +146,10 @@ export function WorkflowActions({
   async function openMenu() {
     const next = !menuOpen
     setMenuOpen(next)
-    if (!next || !workflow.published_version || !onToggle) return
+    if (!next) return
     setError('')
     setTriggerNotice('')
+    if (!workflow.published_version || !onToggle) return
     setTriggerStatusLoading(true)
     try {
       const activation = await api(
@@ -187,12 +189,14 @@ export function WorkflowActions({
 
   async function saveFolder(event) {
     event.preventDefault()
+    if (busy || !onFolder || selectedFolder === folderId) return
     setBusy(true)
     setError('')
     try {
       let targetFolderId = selectedFolder
       if (targetFolderId === '__new__') {
         targetFolderId = await onCreateFolder(newFolderName.trim())
+        setSelectedFolder(targetFolderId)
       }
       await onFolder(workflow, targetFolderId || '')
       setNewFolderName('')
@@ -294,6 +298,7 @@ export function WorkflowActions({
                 type="button"
                 role="menuitem"
                 onClick={duplicateWorkflow}
+                disabled={busy}
               >
                 <Icon name="plus" size={15} /> Duplicate workflow
               </button>
@@ -329,7 +334,7 @@ export function WorkflowActions({
                   setMenuOpen(false)
                 }}
               >
-                <Icon name="grid" size={15} /> Add to folder
+                <Icon name="grid" size={15} /> {folderId ? 'Change folder' : 'Add to folder'}
               </button>
             )}
             {onDelete && (
@@ -350,36 +355,48 @@ export function WorkflowActions({
           document.body,
         )}
 
+      {dialog === 'duplicate-error' && (
+        <DialogShell
+          backdropClassName="workflow-dialog-backdrop"
+          dialogClassName="workspace-action-dialog workflow-action-dialog"
+          title="Could not duplicate workflow"
+          onClose={() => setDialog('')}
+        >
+          <div className="workspace-action-form">
+            <FormFeedback error={error} />
+          </div>
+        </DialogShell>
+      )}
       {dialog === 'folder' && (
         <DialogShell
           backdropClassName="workflow-dialog-backdrop"
           dialogClassName="workspace-action-dialog workflow-action-dialog"
-          title="Add workflow to folder"
+          title={folderId ? 'Change workflow folder' : 'Add workflow to folder'}
           onClose={() => !busy && setDialog('')}
         >
           <form
             className="modal-form workspace-action-form"
             onSubmit={saveFolder}
           >
+            {currentFolderName && <p>Current folder <strong>{currentFolderName}</strong></p>}
             <label className="form-field">
-              Choose folder
-              <span className="workflow-folder-select-wrap select-with-icon">
-                <select
-                  className="workflow-folder-select form-control"
-                  value={selectedFolder}
-                  onChange={(event) => setSelectedFolder(event.target.value)}
-                >
-                  <option value="">No folder</option>
-                  {folders.map((folder) => (
-                    <option key={folder.id} value={folder.id}>
-                      {folder.name}
-                    </option>
-                  ))}
-                  <option value="__new__">+ Create new folder</option>
-                </select>
-                <Icon name="chevron" size={14} />
-              </span>
+              Destination
+              <select
+                className="workflow-folder-select form-control form-control-compact"
+                disabled={busy}
+                value={selectedFolder}
+                onChange={(event) => setSelectedFolder(event.target.value)}
+              >
+                <option value="">{folderId ? 'Remove from folder' : 'Choose a folder'}</option>
+                {folders.map((folder) => (
+                  <option key={folder.id} value={folder.id}>
+                    {folder.name}
+                  </option>
+                ))}
+                {onCreateFolder && <option value="__new__">+ Create new folder</option>}
+              </select>
             </label>
+            {folderId && !selectedFolder && <p>The workflow will still be available in All workflows.</p>}
             {selectedFolder === '__new__' && (
               <label className="form-field">
                 New folder name
@@ -387,7 +404,8 @@ export function WorkflowActions({
                   className="form-control"
                   autoFocus
                   required
-                  maxLength={80}
+                  maxLength={100}
+                  disabled={busy}
                   value={newFolderName}
                   onChange={(event) => setNewFolderName(event.target.value)}
                 />
@@ -405,9 +423,9 @@ export function WorkflowActions({
               </button>
               <button
                 className="button button-primary button-compact"
-                disabled={busy}
+                disabled={busy || selectedFolder === folderId}
               >
-                {busy ? 'Saving…' : 'Add to folder'}
+                {busy ? 'Saving…' : !folderId ? 'Add to folder' : selectedFolder ? 'Move to folder' : 'Remove from folder'}
               </button>
             </div>
           </form>

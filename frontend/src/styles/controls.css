@@ -6,6 +6,7 @@
   --control-muted: #98a2b3;
   --control-accent: var(--site-accent, #6956d8);
   --control-radius: 8px;
+  --control-select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2398a2b3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
 .site-dark-mode {
@@ -13,6 +14,7 @@
   --control-background: var(--dark-surface-raised, #2e3e54);
   --control-text: var(--dark-text, #e7edf5);
   --control-muted: var(--dark-muted, #a3afbf);
+  --control-select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3afbf' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
 .form-field {
@@ -55,6 +57,95 @@ select.form-control {
   cursor: pointer;
 }
 
+select.form-control:not([multiple]):not([size]) {
+  appearance: none;
+  box-sizing: border-box;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 34px 0 10px;
+  border-radius: var(--control-radius);
+  background-image: var(--control-select-arrow);
+  background-position: right 13px center;
+  background-repeat: no-repeat;
+  background-size: 14px;
+}
+
+select.form-control:not([multiple]):not([size]):is(:focus-visible, :open) {
+  outline: none;
+  border-color: var(--control-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--control-accent) 15%, transparent);
+}
+
+@supports (appearance: base-select) and selector(::picker(select)) {
+  @media (forced-colors: none) {
+    select.form-control:not([multiple]):not([size]),
+    select.form-control:not([multiple]):not([size])::picker(select) {
+      appearance: base-select;
+    }
+
+    select.form-control:not([multiple]):not([size]) {
+      align-items: center;
+    }
+
+    select.form-control:not([multiple]):not([size])::picker-icon {
+      display: none;
+    }
+
+    select.form-control:not([multiple]):not([size])::picker(select) {
+      max-block-size: min(264px, 50dvh);
+      max-inline-size: calc(100vw - 24px);
+      margin-block: 4px;
+      padding: 4px;
+      overflow: auto;
+      border: 1px solid var(--control-border);
+      border-radius: var(--control-radius);
+      color: var(--control-text);
+      background: var(--control-background);
+      box-shadow: 0 8px 24px rgb(31 45 68 / 16%);
+      font-size: 12px;
+    }
+
+    select.form-control:not([multiple]):not([size]) option {
+      min-block-size: 28px;
+      gap: 6px;
+      padding: 4px 8px;
+      border-radius: 5px;
+      overflow-wrap: anywhere;
+    }
+
+    select.form-control:not([multiple]):not([size]) option:checked {
+      background-color: color-mix(in srgb, var(--control-background) 90%, var(--control-accent));
+      font-weight: 600;
+    }
+
+    select.form-control:not([multiple]):not([size]) option:not(:disabled):is(:hover, :focus-visible) {
+      outline: none;
+      background-color: color-mix(in srgb, var(--control-background) 82%, var(--control-accent));
+    }
+
+    select.form-control:not([multiple]):not([size]) option:disabled {
+      color: var(--control-muted);
+    }
+
+    select.form-control:not([multiple]):not([size]) option::checkmark {
+      order: 1;
+      margin-inline-start: auto;
+      color: var(--control-accent);
+    }
+  }
+}
+
+@media (forced-colors: active) {
+  select.form-control:not([multiple]):not([size]) {
+    appearance: auto;
+    background-image: none;
+  }
+
+  select.form-control:not([multiple]):not([size]):is(:focus-visible, :open) {
+    outline: 2px solid Highlight;
+  }
+}
+
 select.form-control[multiple] {
   min-height: 120px;
 }
@@ -65,7 +156,7 @@ select.form-control[multiple] {
   opacity: 1;
 }
 
-.form-control:focus {
+.form-control:focus:not(:where(select:not([multiple]):not([size]))) {
   border-color: var(--control-accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--control-accent) 15%, transparent);
 }
@@ -100,26 +191,6 @@ select.form-control[multiple] {
 label:has(> .search-control):focus-within {
   border-color: var(--control-accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--control-accent) 15%, transparent);
-}
-
-.select-with-icon {
-  position: relative;
-  display: block;
-  width: 100%;
-}
-
-.select-with-icon > .form-control {
-  appearance: none;
-  padding-right: 42px;
-}
-
-.select-with-icon > .app-icon {
-  position: absolute;
-  top: 50%;
-  right: 13px;
-  transform: translateY(-50%);
-  color: var(--control-muted);
-  pointer-events: none;
 }
 
 .menu-item {

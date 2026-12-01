@@ -1,4 +1,5 @@
 import { edgeIdentity, roundCoordinateUp } from '../utils/workflowGraph'
+import { workflowNodeOrder } from '../utils/workflowNodeOrder'
 import {
   EDGE_SOURCE_DRAG,
   EXISTING_NODE_DRAG,
@@ -47,6 +48,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
     workflowId,
     workspaceId,
     canvas,
+    testRun,
     canvasLoading = false,
     canvasLoadError = '',
     onRetryCanvasLoad,
@@ -250,6 +252,11 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
 
   const nodes = currentCanvas?.nodes || []
   const edges = currentCanvas?.edges || []
+  const layerNodes = useMemo(() => {
+    if (layerPanelCollapsed) return []
+    const nodesById = new Map(nodes.map((node) => [node.id, node]))
+    return workflowNodeOrder(nodes, edges).map((id) => nodesById.get(id))
+  }, [layerPanelCollapsed, nodes, edges])
   const revision = currentCanvas?.workflow?.revision || 1
 
   const selectedNode = nodes.find((node) => node.id === selectedNodeId)
@@ -1049,8 +1056,18 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
     return true
   }
 
-  useImperativeHandle(ref, () => ({ saveChanges, discardChanges }), [
+  useImperativeHandle(ref, () => ({
     saveChanges,
+    discardChanges,
+    openNode(nodeId) {
+      const node = currentCanvasRef.current?.nodes?.find((item) => item.id === nodeId)
+      if (!node) return
+      selectSingleNode(nodeId)
+      centerCanvasOnNode(node)
+    },
+  }), [
+    saveChanges,
+    centerCanvasOnNode,
   ])
 
   function handlePaletteDragStart(event, definition) {
@@ -1334,7 +1351,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
 
   const handleCanvasWheel = useCallback(
     (event) => {
-      if (event.target.closest('.workflow-float-panel, .workflow-editor-error'))
+      if (event.target.closest('.workflow-float-panel, .workflow-editor-error, .workflow-data-preview'))
         return
       event.preventDefault()
       const bounds = canvasRef.current?.getBoundingClientRect()
@@ -1937,7 +1954,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
           </div>
           {!layerPanelCollapsed && (
             <div className="workflow-node-layer-list">
-              {nodes.map((node, index) => {
+              {layerNodes.map((node, index) => {
                 const definition = definitionsByIdentity.get(
                   `${node.node_type}:${node.node_type_version}`,
                 )
@@ -1996,12 +2013,15 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
         </aside>
         {selectedNode && !inspectorCollapsed && (
           <WorkflowNodeInspector
+            workflowId={workflowId}
             workspaceId={workspaceId}
             node={inspectorNode}
             definition={selectedDefinition}
             nodes={currentCanvas.nodes}
             edges={currentCanvas.edges}
             nodeDefinitions={definitions}
+            workflowInputs={currentCanvas.inputs}
+            testRun={testRun}
             saving={saving}
             readOnly={readOnly}
             onToggle={() => setInspectorCollapsed(true)}

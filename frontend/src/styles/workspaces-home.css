@@ -256,8 +256,8 @@
 }
 
 .workspace-pagination {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 36px 142px 36px;
   justify-content: center;
   align-items: center;
   gap: 6px;
@@ -278,54 +278,26 @@
   padding: 7px;
 }
 
-.pagination-ellipsis {
-  min-width: 18px;
-  padding: 0 3px;
-  border: 0;
-  background: transparent;
-  color: #777e8a;
-  font: inherit;
-  text-align: center;
-  cursor: pointer;
-}
-
-.pagination-ellipsis:hover {
-  color: #344054;
-  text-decoration: underline;
-}
-
-.pagination-gap-form {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-
-.pagination-gap-form input {
-  width: 68px;
+.pagination-current-page .pagination-jump-input {
+  width: 100%;
   font-weight: 600;
   line-height: 1.2;
   text-align: center;
 }
 
-.pagination-gap-form .button {
-  min-width: 34px;
-  min-height: 34px;
-  padding: 5px;
-  font-size: 12px;
-}
-
-.pagination-gap-cancel {
-  padding: 2px 4px;
-  border: 0;
-  background: transparent;
-  color: #667085;
-  font-size: 18px;
-  line-height: 1;
-  cursor: pointer;
-}
-
 .workspace-pagination button[aria-label='Previous page'] .app-icon {
   transform: rotate(180deg);
+}
+
+.pagination-current-page {
+  display: grid;
+  height: 36px;
+  place-items: center;
+}
+
+.pagination-current-page > .button {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
 }
 
 .my-workspaces-empty {

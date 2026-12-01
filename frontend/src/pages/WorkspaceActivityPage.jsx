@@ -3,11 +3,13 @@ import { Pagination } from '../components/Pagination'
 import { LoadingState } from '../components/LoadingState'
 import { useDelayedLoading } from '../hooks/useDelayedLoading'
 import { formatDate, formatTime, humanizeKind } from '../utils/format'
+import { activityDetail } from '../utils/activityDetails'
 
 export function WorkspaceActivityPage({
-  notifications,
+  notifications = [],
   activity = [],
   workflows = [],
+  folders = [],
   workspace,
   members = [],
   currentUser = {},
@@ -16,33 +18,7 @@ export function WorkspaceActivityPage({
   const [page, setPage] = useState(1)
   const showLoading = useDelayedLoading(loading)
   const pageSize = 9
-  const entries = [
-    ...notifications.map((item) => ({
-      ...item,
-      title: humanizeKind(item.kind.replaceAll('.', '_')),
-      detail:
-        item.resource_type === 'workflow'
-          ? workflows.find((workflow) => workflow.id === item.resource_id)
-              ?.name || item.resource_id
-          : `${item.resource_type.replaceAll('_', ' ')} · ${item.resource_id}`,
-    })),
-    ...activity.map((item) => ({
-      ...item,
-      title: humanizeKind(item.kind.replaceAll('.', '_')),
-      detail:
-        item.details ||
-        (item.resource_type === 'workflow'
-          ? workflows.find((workflow) => workflow.id === item.resource_id)
-              ?.name ||
-            item.resource_id ||
-            item.operation ||
-            'Workflow'
-          : item.operation ||
-            (item.resource_type
-              ? `${item.resource_type.replaceAll('_', ' ')} · ${item.resource_id || ''}`
-              : 'Workspace activity')),
-    })),
-  ].sort(
+  const entries = [...notifications, ...activity].sort(
     (left, right) => new Date(right.created_at) - new Date(left.created_at),
   )
   const pageCount = Math.max(1, Math.ceil(entries.length / pageSize))
@@ -83,22 +59,30 @@ export function WorkspaceActivityPage({
             className="activity-loading-state"
           />
         ) : (
-          visibleEntries.map((item) => (
-            <div className="activity-table-row" key={item.id}>
-              <strong>{item.title}</strong>
-              <span className="activity-member-cell">
-                <span className="activity-member-avatar">
-                  {getMemberName(item).slice(0, 1).toUpperCase()}
-                </span>
-                {getMemberName(item)}
-              </span>
-              <span>{item.detail}</span>
-              <div className="activity-time-cell">
-                <strong>{formatTime(item.created_at)}</strong>
-                <small>{formatDate(item.created_at)}</small>
-              </div>
-            </div>
-          ))
+          <div className="activity-table-body"
+            style={{ '--activity-row-count': entries.length > pageSize ? pageSize : visibleEntries.length }}>
+            {visibleEntries.map((item) => {
+              const title = humanizeKind(item.kind.replaceAll('.', '_'))
+              const name = getMemberName(item)
+              const detail = activityDetail(item, { workflows, folders, workspace })
+              return (
+                <div className="activity-table-row" key={item.id}>
+                  <strong title={title}>{title}</strong>
+                  <span className="activity-member-cell" title={name}>
+                    <span className="activity-member-avatar">
+                      {name.slice(0, 1).toUpperCase()}
+                    </span>
+                    {name}
+                  </span>
+                  <span title={detail}>{detail}</span>
+                  <div className="activity-time-cell">
+                    <strong>{formatTime(item.created_at)}</strong>
+                    <small>{formatDate(item.created_at)}</small>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
         )}
         {!showLoading && !loading && !entries.length && (
           <div className="reference-empty">

@@ -48,6 +48,7 @@ macro_rules! define_id {
 }
 
 define_id!(WorkflowId);
+define_id!(WorkflowFolderId);
 define_id!(UserId);
 define_id!(WorkspaceId);
 define_id!(NodeId);

@@ -1,4 +1,5 @@
 import { readLogoStyle } from '../utils/logoStyle'
+import { useDismissableLayer } from '../hooks/useDismissableLayer'
 import { FormFeedback } from '../components/FormFeedback'
 import React, { useRef, useState } from 'react'
 import { Icon } from '../components/Icon'
@@ -10,10 +11,11 @@ import { WorkflowGraphPreview } from '../components/WorkflowGraphPreview'
 import { api } from '../api'
 import { humanizeKind } from '../utils/format'
 
+const importBodyLimit = 8 * 1024 * 1024
+
 export default function WorkspaceWorkflowsPage({
   workflows,
   folders,
-  assignments,
   folderFilter,
   onFolderFilterChange,
   search,
@@ -42,6 +44,8 @@ export default function WorkspaceWorkflowsPage({
   pageSize,
   onPageChange,
   onAddFolder,
+  onRenameFolder,
+  onDeleteFolder,
   workspaceId,
   onImported,
 }) {
@@ -52,23 +56,39 @@ export default function WorkspaceWorkflowsPage({
   const [importBusy, setImportBusy] = useState(false)
   const [importError, setImportError] = useState('')
   const importFileRef = useRef(null)
+  const folderMenuRef = useRef(null)
+  const [folderMenuId, setFolderMenuId] = useState(null)
+  const selectedFolder = folders.find((folder) => folder.id === folderFilter)
+  const folderMenuOpen = Boolean(selectedFolder && folderMenuId === selectedFolder.id)
+  useDismissableLayer({
+    open: folderMenuOpen,
+    refs: [folderMenuRef],
+    onDismiss: () => setFolderMenuId(null),
+  })
 
   async function previewImportPackage(packageData) {
     setImportBusy(true)
     setImportError('')
     try {
+      const body = JSON.stringify(packageData)
+      if (new Blob([body]).size > importBodyLimit) {
+        setImportError('This workflow package exceeds the 8 MiB import limit.')
+        return
+      }
       const preview = await api(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/workflows/import/preview`,
         {
           method: 'POST',
-          body: JSON.stringify(packageData),
+          body,
         },
       )
       setImportPreview({ packageData, preview })
       setImportSourceOpen(false)
       setImportJsonText('')
     } catch (error) {
-      setImportError(error.message || 'Could not preview this workflow.')
+      setImportError(error.status === 413
+        ? 'The server rejected this workflow package because it is too large.'
+        : error.message || 'Could not preview this workflow.')
     } finally {
       setImportBusy(false)
     }
@@ -117,15 +137,13 @@ export default function WorkspaceWorkflowsPage({
       setImportPreview(null)
       await onImported?.()
     } catch (error) {
-      setImportError(error.message)
+      setImportError(error.status === 413
+        ? 'The server rejected this workflow package because it is too large.'
+        : error.message)
     } finally {
       setImportBusy(false)
     }
   }
-
-  const selectedFolderName = folders.find(
-    (folder) => folder.id === folderFilter,
-  )?.name
 
   return (
     <section className="reference-section workflow-list-section">
@@ -153,7 +171,7 @@ export default function WorkspaceWorkflowsPage({
               <strong>{folder.name}</strong>
               <small>
                 {
-                  workflows.filter((item) => assignments[item.id] === folder.id)
+                  workflows.filter((item) => item.folder_id === folder.id)
                     .length
                 }{' '}
                 workflows
@@ -161,7 +179,7 @@ export default function WorkspaceWorkflowsPage({
             </span>
           </button>
         ))}
-        <button
+        {onAddFolder && <button
           type="button"
           className="workflow-folder-card add-folder-card"
           onClick={onAddFolder}
@@ -171,14 +189,37 @@ export default function WorkspaceWorkflowsPage({
             <strong>Add New Folder</strong>
             <small>Organize workflows</small>
           </span>
-        </button>
+        </button>}
       </div>
       <div className="section-heading workflow-list-heading">
-        <h2>
-          {folderFilter === 'all'
-            ? 'Workflows'
-            : selectedFolderName || 'Folder'}
-        </h2>
+        <div className="workflow-folder-heading">
+          <h2>{selectedFolder?.name || 'Workflows'}</h2>
+          {selectedFolder && (onRenameFolder || onDeleteFolder) && (
+            <div className="workflow-folder-menu" ref={folderMenuRef}>
+              <button type="button" className="icon-button workflow-folder-menu-trigger"
+                aria-label="Folder options" title="Folder options" aria-expanded={folderMenuOpen}
+                onClick={() => setFolderMenuId(folderMenuOpen ? null : selectedFolder.id)}>
+                <Icon name="dots" size={16} />
+              </button>
+              {folderMenuOpen && (
+                <div className="workflow-actions-popover workflow-folder-popover">
+                  {onRenameFolder && (
+                    <button type="button" className="menu-item" onClick={() => {
+                      setFolderMenuId(null)
+                      onRenameFolder(selectedFolder)
+                    }}><Icon name="edit" size={15} /> Rename folder</button>
+                  )}
+                  {onDeleteFolder && (
+                    <button type="button" className="menu-item menu-item-danger" onClick={() => {
+                      setFolderMenuId(null)
+                      onDeleteFolder(selectedFolder)
+                    }}><Icon name="trash" size={15} /> Delete folder</button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
         <label className="small-search">
           <Icon name="search" />
           <input
@@ -227,7 +268,7 @@ export default function WorkspaceWorkflowsPage({
               const logoColors = readLogoStyle('workflow', item.id)
               const triggerStatus = triggerStatuses?.[item.id]
               const triggerStatusClass =
-                triggerStatus === true
+                triggerStatus === true || triggerStatus === 'manual_only'
                   ? 'status-live'
                   : triggerStatus === false || !item.published_version
                     ? 'status-draft'
@@ -238,13 +279,15 @@ export default function WorkspaceWorkflowsPage({
                 ? 'Draft'
                 : triggerStatus === true
                   ? 'Enabled'
-                  : triggerStatus === false
-                    ? 'Disabled'
-                    : triggerStatus === 'no_access'
-                      ? 'No access'
-                      : triggerStatus === 'unavailable'
-                        ? 'Unavailable'
-                        : 'Checking…'
+                  : triggerStatus === 'manual_only'
+                    ? 'Manual only'
+                    : triggerStatus === false
+                      ? 'Disabled'
+                      : triggerStatus === 'no_access'
+                        ? 'No access'
+                        : triggerStatus === 'unavailable'
+                          ? 'Unavailable'
+                          : 'Checking…'
               return (
                 <article className="reference-workflow-card" key={item.id}>
                   <button
@@ -272,7 +315,8 @@ export default function WorkspaceWorkflowsPage({
                       {item.description ||
                         `${item.published_version ? 'Published' : 'Draft'} · revision ${item.revision}`}
                     </small>
-                    <span className={`status-badge ${triggerStatusClass}`}>
+                    <span className={`status-badge ${triggerStatusClass}`}
+                      title={triggerStatus === 'manual_only' ? 'Published and available to run manually' : undefined}>
                       <i />
                       {triggerStatusLabel}
                     </span>
@@ -297,7 +341,6 @@ export default function WorkspaceWorkflowsPage({
                     onFolder={onMoveToFolder}
                     onCreateFolder={onCreateFolder}
                     folders={folders}
-                    folderId={assignments[item.id] || ''}
                     activity={notifications
                       .filter((entry) => entry.resource_id === item.id)
                       .map((entry) => ({
@@ -555,30 +598,28 @@ export default function WorkspaceWorkflowsPage({
           dialogClassName="workspace-action-dialog workflow-import-source-dialog"
         >
           <div className="workflow-import-source-content workspace-action-form">
-            <section>
-              <h3>Choose a JSON file</h3>
-              <p>Upload a workflow package exported from this system.</p>
+            <div className="workflow-import-source-toolbar">
+              <label htmlFor="workflow-import-json">Paste workflow JSON</label>
               <button
                 className="button button-outline"
                 type="button"
                 disabled={importBusy}
                 onClick={() => importFileRef.current?.click()}
               >
-                <Icon name="upload" /> Choose JSON file
+                <Icon name="upload" /> Choose file
               </button>
-            </section>
-            <div className="workflow-import-source-divider">or paste JSON</div>
-            <label>
-              Workflow JSON
-              <textarea
-                rows={10}
-                spellCheck={false}
-                value={importJsonText}
-                onChange={(event) => setImportJsonText(event.target.value)}
-                placeholder="Paste the exported workflow JSON here"
-                disabled={importBusy}
-              />
-            </label>
+            </div>
+            <textarea
+              id="workflow-import-json"
+              spellCheck={false}
+              value={importJsonText}
+              onChange={(event) => {
+                setImportJsonText(event.target.value)
+                if (importError) setImportError('')
+              }}
+              placeholder="Paste the exported workflow JSON here"
+              disabled={importBusy}
+            />
             {importError && (
               <div className="form-alert" role="alert">
                 {importError}

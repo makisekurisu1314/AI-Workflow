@@ -12,6 +12,7 @@ use crate::{
     },
     app::state::AppState,
     modules::audit::domain::{ActorKind, AuditEvent, AuditOutcome},
+    modules::workspace::domain::WorkspacePermission,
     shared::types::id::{UserId, WorkspaceId},
 };
 
@@ -30,6 +31,7 @@ pub struct WorkspaceActivityItem {
     outcome: &'static str,
     resource_type: Option<String>,
     resource_id: Option<String>,
+    resource_name: Option<String>,
     workflow_id: Option<String>,
     workflow_version: Option<u32>,
     operation: Option<String>,
@@ -96,14 +98,19 @@ pub async fn list(
         .map(|user| (user.id.to_string(), user.name))
         .collect();
 
+    let can_read_workflows = workspace.can(user.id, WorkspacePermission::ReadWorkflows);
     let items: Vec<WorkspaceActivityItem> = events
         .into_iter()
-        .map(|event| map_event(event, &names))
+        .map(|event| map_event(event, &names, can_read_workflows))
         .collect();
     Ok(success(items))
 }
 
-fn map_event(event: AuditEvent, names: &HashMap<String, String>) -> WorkspaceActivityItem {
+fn map_event(
+    event: AuditEvent,
+    names: &HashMap<String, String>,
+    can_read_workflows: bool,
+) -> WorkspaceActivityItem {
     let actor_id = event.actor.id;
     let actor_kind = match event.actor.kind {
         ActorKind::Anonymous => "anonymous",
@@ -138,6 +145,11 @@ fn map_event(event: AuditEvent, names: &HashMap<String, String>) -> WorkspaceAct
             .as_ref()
             .map(|target| target.resource_type.clone()),
         resource_id: event.target.map(|target| target.id),
+        resource_name: if can_read_workflows {
+            event.metadata.resource_name
+        } else {
+            None
+        },
         workflow_id: event.metadata.workflow_id,
         workflow_version: event.metadata.workflow_version,
         operation: event.metadata.operation,

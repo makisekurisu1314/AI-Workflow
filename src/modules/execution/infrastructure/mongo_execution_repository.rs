@@ -107,6 +107,7 @@ impl MongoExecutionRepository {
             nodes: parent.nodes.clone(),
             edges: parent.edges.clone(),
             variables: parent.variables.clone(),
+            inputs: parent.inputs.clone(),
 
             node_definitions: validated.node_definitions,
             credential_ids: validated.credential_ids,
@@ -573,6 +574,8 @@ impl ExecutionRepository for MongoExecutionRepository {
         let (snapshot, entry_node_id) =
             crate::modules::workflow::domain::entry::select(&snapshot, entry_node_id)
                 .map_err(|_| Error::InvalidInput)?;
+        crate::modules::workflow::domain::input_contract::validate_input(&snapshot.inputs, &input)
+            .map_err(Error::InputContract)?;
         if snapshot.nodes.is_empty()
             || snapshot
                 .node_definitions
@@ -646,7 +649,15 @@ impl ExecutionRepository for MongoExecutionRepository {
             _ => crate::modules::execution::infrastructure::execution_prediction::PredictionScope::Published,
         };
         execution.estimate = Some(
-            self.predict(&snapshot, &execution.input, &mut session, scope)
+            self.predict(
+                &snapshot,
+                &crate::modules::workflow::domain::input_contract::with_defaults(
+                    &snapshot.inputs,
+                    &execution.input,
+                ),
+                &mut session,
+                scope,
+            )
                 .await?,
         );
         {
@@ -1089,7 +1100,10 @@ impl ExecutionRepository for MongoExecutionRepository {
                 .await?;
             WorkspaceTransaction::commit(&mut session).await?;
             let mut variables: Map<_, _> = snapshot.variables.into_iter().collect();
-            variables.extend(current.input.clone());
+            variables.extend(crate::modules::workflow::domain::input_contract::with_defaults(
+                &snapshot.inputs,
+                &current.input,
+            ));
             return Ok(ExecutionClaim::Job(Box::new(ExecutionJob {
                 execution: current,
                 index,

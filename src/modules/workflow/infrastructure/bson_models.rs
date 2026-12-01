@@ -11,10 +11,13 @@ pub(crate) struct WorkflowDocument {
     pub status: crate::modules::workflow::domain::entities::WorkflowStatus,
     pub revision: i64,
     pub published_version: Option<u32>,
+    pub folder_id: Option<crate::shared::types::id::WorkflowFolderId>,
     pub deleted: bool,
     pub nodes: Vec<crate::modules::workflow::domain::entities::Node>,
     pub edges: Vec<crate::modules::workflow::domain::entities::Edge>,
     pub variables: std::collections::HashMap<String, serde_json::Value>,
+    #[serde(default)]
+    pub inputs: crate::modules::workflow::domain::input_contract::InputContract,
 
     #[serde_as(as = "mongodb::bson::serde_helpers::datetime::FromChrono04DateTime")]
     pub created_at: chrono::DateTime<chrono::Utc>,
@@ -33,10 +36,12 @@ impl From<&crate::modules::workflow::domain::entities::Workflow> for WorkflowDoc
             status: value.status.clone(),
             revision: value.revision,
             published_version: value.published_version.clone(),
+            folder_id: value.folder_id,
             deleted: value.deleted,
             nodes: value.nodes.clone(),
             edges: value.edges.clone(),
             variables: value.variables.clone(),
+            inputs: value.inputs.clone(),
 
             created_at: value.created_at,
             updated_at: value.updated_at,
@@ -55,10 +60,12 @@ impl From<WorkflowDocument> for crate::modules::workflow::domain::entities::Work
             status: value.status,
             revision: value.revision,
             published_version: value.published_version,
+            folder_id: value.folder_id,
             deleted: value.deleted,
             nodes: value.nodes,
             edges: value.edges,
             variables: value.variables,
+            inputs: value.inputs,
 
             created_at: value.created_at,
             updated_at: value.updated_at,
@@ -128,6 +135,8 @@ pub(crate) struct WorkflowVersionDocument {
     pub nodes: Vec<crate::modules::workflow::domain::Node>,
     pub edges: Vec<crate::modules::workflow::domain::Edge>,
     pub variables: std::collections::HashMap<String, serde_json::Value>,
+    #[serde(default)]
+    pub inputs: crate::modules::workflow::domain::input_contract::InputContract,
 
     pub node_definitions: Vec<crate::modules::node_catalog::domain::node_type::NodeType>,
     pub credential_ids: Vec<crate::shared::types::id::CredentialId>,
@@ -140,6 +149,7 @@ impl From<&crate::modules::workflow::domain::version::WorkflowVersion> for Workf
             nodes: value.nodes.clone(),
             edges: value.edges.clone(),
             variables: value.variables.clone(),
+            inputs: value.inputs.clone(),
 
             node_definitions: value.node_definitions.clone(),
             credential_ids: value.credential_ids.clone(),
@@ -154,6 +164,7 @@ impl From<WorkflowVersionDocument> for crate::modules::workflow::domain::version
             nodes: value.nodes,
             edges: value.edges,
             variables: value.variables,
+            inputs: value.inputs,
 
             node_definitions: value.node_definitions,
             credential_ids: value.credential_ids,

@@ -310,7 +310,11 @@ impl Execution {
             .filter(|node| node.status == NodeStatus::Completed)
             .map(|node| (node.node_id, node.outputs.clone()))
             .collect();
-        let settings = resolve_settings(node, definition, &outputs, &self.input)
+        let input = crate::modules::workflow::domain::input_contract::with_defaults(
+            &snapshot.inputs,
+            &self.input,
+        );
+        let settings = resolve_settings(node, definition, &outputs, &input)
             .map_err(|_| "SETTING_RESOLUTION_FAILED")?;
         Ok((definition.clone(), settings))
     }

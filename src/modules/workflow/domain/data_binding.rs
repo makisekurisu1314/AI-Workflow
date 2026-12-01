@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::input_contract::InputKind;
 use crate::modules::{
     node_catalog::domain::node_type::{
         ExecutionDefinition, NodeIssue, NodeType, SettingKind, identifier,
@@ -150,18 +151,111 @@ fn upstream(workflow: &Workflow, source: NodeId, target: NodeId) -> bool {
     false
 }
 
+fn reachable(
+    workflow: &Workflow,
+    root: NodeId,
+    target: NodeId,
+    allow: impl Fn(&super::Edge) -> bool,
+) -> bool {
+    let mut pending = vec![root];
+    let mut seen = HashSet::new();
+    while let Some(node) = pending.pop() {
+        if node == target {
+            return true;
+        }
+        if seen.insert(node) {
+            pending.extend(
+                workflow
+                    .edges
+                    .iter()
+                    .filter(|edge| edge.source_node_id == node && allow(edge))
+                    .map(|edge| edge.target_node_id),
+            );
+        }
+    }
+    false
+}
+
+fn can_be_skipped(workflow: &Workflow, source: NodeId, target: NodeId) -> bool {
+    workflow
+        .nodes
+        .iter()
+        .filter(|root| {
+            root.id != source
+                && !workflow
+                    .edges
+                    .iter()
+                    .any(|edge| edge.target_node_id == root.id)
+        })
+        .any(|root| {
+            reachable(workflow, root.id, target, |edge| {
+                edge.target_node_id != source
+            }) && !reachable(workflow, root.id, source, |edge| {
+                !workflow
+                    .nodes
+                    .iter()
+                    .any(|node| node.id == edge.source_node_id && node.node_type == "condition")
+            })
+        })
+}
+
 pub fn validate_bindings(
     workflow: &Workflow,
     types: &[NodeType],
     complete: bool,
 ) -> Vec<NodeIssue> {
     let mut issues = Vec::new();
+    let mut skip_checks = HashMap::new();
     for node in &workflow.nodes {
         let Some(definition) = types.iter().find(|item| {
             item.node_type == node.node_type && item.version == node.node_type_version
         }) else {
             continue;
         };
+        if complete && matches!(definition.execution, Some(ExecutionDefinition::Condition)) {
+            let valid = node
+                .setting
+                .get("variable")
+                .and_then(Value::as_str)
+                .is_some_and(|name| {
+                    workflow.inputs.get(name).map_or_else(
+                        || workflow.variables.get(name).is_some_and(Value::is_string),
+                        |field| {
+                            field.kind == InputKind::String
+                                && (field.required
+                                    || field.default.is_some()
+                                    || workflow.variables.get(name).is_some_and(Value::is_string))
+                        },
+                    )
+                });
+            if !valid {
+                issues.push(NodeIssue {
+                    node_id: node.id.to_string(),
+                    field: "variable".into(),
+                    code: "UNDECLARED_CONDITION_INPUT",
+                    message: "Condition must name a required text input, a text input with a default, or a workflow text variable",
+                });
+            }
+        }
+        if complete
+            && matches!(
+                definition.execution,
+                Some(ExecutionDefinition::Trigger {
+                    trigger: crate::modules::node_catalog::domain::node_type::TriggerKind::Schedule
+                })
+            )
+            && workflow
+                .inputs
+                .values()
+                .any(|field| field.required && field.default.is_none())
+        {
+            issues.push(NodeIssue {
+                node_id: node.id.to_string(),
+                field: "inputs".into(),
+                code: "SCHEDULE_INPUT_NEEDS_DEFAULT",
+                message: "Scheduled runs need a default for each required workflow input",
+            });
+        }
         for (key, binding) in &node.bindings {
             let mut issue = |code, message| {
                 issues.push(NodeIssue {
@@ -209,6 +303,37 @@ pub fn validate_bindings(
                     continue;
                 }
                 let Some(node_id) = source_id else {
+                    if complete {
+                        match workflow.inputs.get(field) {
+                            None => issue(
+                                "UNDECLARED_WORKFLOW_INPUT",
+                                "Declare the referenced field in the workflow inputs",
+                            ),
+                            Some(source) => {
+                                let structured =
+                                    matches!(source.kind, InputKind::Object | InputKind::Array);
+                                if (!pointer.is_empty() && !structured)
+                                    || (pointer.is_empty()
+                                        && (if template {
+                                            structured
+                                        } else {
+                                            !source.kind.matches_setting(&input.kind)
+                                        }))
+                                {
+                                    issue(
+                                        "BINDING_TYPE_MISMATCH",
+                                        "Workflow input type is incompatible with the reference or target field",
+                                    );
+                                }
+                                if !source.required && source.default.is_none() {
+                                    issue(
+                                        "OPTIONAL_WORKFLOW_INPUT",
+                                        "A referenced workflow input must be required or have a default",
+                                    );
+                                }
+                            }
+                        }
+                    }
                     continue;
                 };
                 if node_id == node.id {
@@ -257,6 +382,15 @@ pub fn validate_bindings(
                     issue(
                         "BINDING_NOT_UPSTREAM",
                         "Source node must be connected upstream of the target",
+                    );
+                } else if complete
+                    && *skip_checks
+                        .entry((node_id, node.id))
+                        .or_insert_with(|| can_be_skipped(workflow, node_id, node.id))
+                {
+                    issue(
+                        "BRANCH_OUTPUT_UNAVAILABLE",
+                        "This parameter references an output from a node that may be skipped on a path to this node",
                     );
                 }
             }

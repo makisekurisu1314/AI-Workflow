@@ -714,26 +714,13 @@
 
 .site-dark-mode .modal-head h2,
 .site-dark-mode .modal-form label,
-.site-dark-mode .workspace-action-form label,
-.site-dark-mode .workflow-import-source-content h3 {
+.site-dark-mode .workspace-action-form label {
   color: var(--dark-text);
 }
 
-.site-dark-mode .workflow-import-source-content > section {
-  border-color: var(--dark-border);
-  background: var(--dark-surface-raised);
-}
-
 .site-dark-mode .modal-head p,
-.site-dark-mode .modal-form > p,
-.site-dark-mode .workflow-import-source-content p,
-.site-dark-mode .workflow-import-source-divider {
+.site-dark-mode .modal-form > p {
   color: var(--dark-muted);
-}
-
-.site-dark-mode .workflow-import-source-divider::before,
-.site-dark-mode .workflow-import-source-divider::after {
-  background: var(--dark-border);
 }
 
 .site-dark-mode .workflow-zoom-controls button:hover,
@@ -757,10 +744,6 @@
   border-color: var(--dark-border);
 }
 
-.site-dark-mode
-  .workflow-action-dialog
-  .workspace-action-form
-  .workflow-folder-select,
 .site-dark-mode
   .workflow-action-dialog
   .workspace-action-form

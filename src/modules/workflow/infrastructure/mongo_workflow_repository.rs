@@ -10,16 +10,19 @@ use mongodb::{
 };
 
 use crate::modules::audit::infrastructure::audit_outbox;
+use crate::platform::workspace_transaction::{TransactionError, WorkspaceTransaction};
 use crate::{
     modules::{
         audit::domain::AuditEvent,
         workflow::{
-            application::workflow_repository::{WorkflowRepository, WorkflowRepositoryError},
-            domain::Workflow,
+            application::workflow_repository::{
+                WorkflowRepository, WorkflowRepositoryError, WorkflowWrite,
+            },
+            domain::{Workflow, entities::WorkflowFolder},
         },
         workspace::domain::{Workspace, WorkspacePermission},
     },
-    shared::types::id::{UserId, WorkflowId, WorkspaceId},
+    shared::types::id::{UserId, WorkflowFolderId, WorkflowId, WorkspaceId},
 };
 
 pub struct MongoWorkflowRepository {
@@ -41,6 +44,18 @@ pub(super) fn storage(error: mongodb::error::Error) -> WorkflowRepositoryError {
     WorkflowRepositoryError::Storage
 }
 
+impl From<TransactionError> for WorkflowRepositoryError {
+    fn from(error: TransactionError) -> Self {
+        match error {
+            TransactionError::Storage => Self::Storage,
+            TransactionError::Conflict => Self::Conflict,
+            TransactionError::Forbidden => Self::Forbidden,
+            TransactionError::NotFound => Self::NotFound,
+            TransactionError::TransactionsRequired => Self::TransactionsRequired,
+        }
+    }
+}
+
 impl MongoWorkflowRepository {
     pub async fn connect(uri: &str, database_name: &str) -> mongodb::error::Result<Self> {
         let client = Client::with_uri_str(uri).await?;
@@ -52,6 +67,30 @@ impl MongoWorkflowRepository {
             collection: database.collection("workflows"),
             database,
         }
+    }
+
+    pub async fn ensure_folder_indexes(&self) -> mongodb::error::Result<()> {
+        self.collection
+            .create_index(
+                IndexModel::builder()
+                    .keys(doc! {"workspace_id": 1, "folder_id": 1})
+                    .build(),
+            )
+            .await?;
+        self.database
+            .collection::<WorkflowFolder>("workflow_folders")
+            .create_indexes([
+                IndexModel::builder()
+                    .keys(doc! {"workspace_id": 1, "id": 1})
+                    .options(IndexOptions::builder().unique(true).build())
+                    .build(),
+                IndexModel::builder()
+                    .keys(doc! {"workspace_id": 1, "name_key": 1})
+                    .options(IndexOptions::builder().unique(true).build())
+                    .build(),
+            ])
+            .await?;
+        Ok(())
     }
 
     pub async fn ensure_indexes(&self) -> mongodb::error::Result<()> {
@@ -80,7 +119,7 @@ impl MongoWorkflowRepository {
         actor: UserId,
         permission: WorkspacePermission,
         event: AuditEvent,
-        creating: bool,
+        write: WorkflowWrite,
     ) -> Result<Workflow, WorkflowRepositoryError> {
         let topology = self
             .database
@@ -110,7 +149,7 @@ impl MongoWorkflowRepository {
             .await
             .map_err(storage)?;
         let result = self
-            .write_in_transaction(workflow, actor, permission, &event, creating, &mut session)
+            .write_in_transaction(workflow, actor, permission, &event, write, &mut session)
             .await;
         let result = match result {
             Ok(result) => result,
@@ -202,15 +241,15 @@ impl MongoWorkflowRepository {
         actor: UserId,
         permission: WorkspacePermission,
         event: &AuditEvent,
-        creating: bool,
+        write: WorkflowWrite,
         session: &mut ClientSession,
     ) -> Result<Workflow, WorkflowRepositoryError> {
-        let restoring =
-            event.action == crate::modules::audit::domain::action::WORKFLOW_VERSION_RESTORED;
+        let creating = write == WorkflowWrite::Create;
+        let restoring = write == WorkflowWrite::Restore;
         let updates_canvas = (creating
             && (!workflow.nodes.is_empty() || !workflow.edges.is_empty()))
             || restoring
-            || event.action == crate::modules::audit::domain::action::WORKFLOW_CANVAS_UPDATED;
+            || write == WorkflowWrite::Canvas;
         let workspaces = self.database.collection::<WorkspaceDocument>("workspaces");
         let filter = doc! { "id": Self::value(&workflow.workspace_id)?, "deleted": false, "members": Self::value(&actor)? };
         let workspace = workspaces
@@ -268,31 +307,35 @@ impl MongoWorkflowRepository {
         }
         let mut filter = doc! { "id": Self::value(&workflow.id)?, "workspace_id": Self::value(&workflow.workspace_id)?, "deleted": false,
         "revision": workflow.revision };
-        if updates_canvas {
+        if updates_canvas || write == WorkflowWrite::Inputs {
             filter.insert("status", "draft");
         }
         if workflow.deleted {
             filter.insert("active_execution_count", doc! {"$not": {"$gt": 0_i64}});
             filter.insert("active_task_count", doc! {"$not": {"$gt": 0_i64}});
         }
-        let mut update = audit_outbox::append(doc! {
-            "$set": { "name": &workflow.name, "description": Self::value(&workflow.description)?, "deleted": workflow.deleted,
-                "nodes": Self::value(&workflow.nodes)?, "edges": Self::value(&workflow.edges)?,
-                "updated_at": bson::DateTime::now(), "revision": workflow.revision.checked_add(1).ok_or(WorkflowRepositoryError::Conflict)? }
-        }, event, false).map_err(storage)?;
+        let mut fields = doc! {
+            "updated_at": bson::DateTime::now(),
+            "revision": workflow.revision.checked_add(1).ok_or(WorkflowRepositoryError::Conflict)?,
+        };
+        if write == WorkflowWrite::Delete {
+            fields.insert("deleted", workflow.deleted);
+        } else {
+            fields.insert("name", &workflow.name);
+            fields.insert("description", Self::value(&workflow.description)?);
+        }
         if updates_canvas {
-            update
-                .get_document_mut("$set")
-                .map_err(|_| WorkflowRepositoryError::Storage)?
-                .insert("credential_ids", credential_ids);
+            fields.insert("nodes", Self::value(&workflow.nodes)?);
+            fields.insert("edges", Self::value(&workflow.edges)?);
+            fields.insert("credential_ids", credential_ids);
         }
         if restoring {
-            filter.insert("status", "draft");
-            update
-                .get_document_mut("$set")
-                .map_err(|_| WorkflowRepositoryError::Storage)?
-                .insert("variables", Self::value(&workflow.variables)?);
+            fields.insert("variables", Self::value(&workflow.variables)?);
         }
+        if restoring || write == WorkflowWrite::Inputs {
+            fields.insert("inputs", Self::value(&workflow.inputs)?);
+        }
+        let update = audit_outbox::append(doc! {"$set": fields}, event, false).map_err(storage)?;
         self.collection
             .find_one_and_update(audit_outbox::bounded(filter), update)
             .return_document(ReturnDocument::After)
@@ -306,6 +349,240 @@ impl MongoWorkflowRepository {
 
 #[async_trait]
 impl WorkflowRepository for MongoWorkflowRepository {
+    async fn list_folders(
+        &self,
+        workspace: WorkspaceId,
+        after: Option<WorkflowFolderId>,
+        limit: u32,
+    ) -> Result<Vec<WorkflowFolder>, WorkflowRepositoryError> {
+        let mut filter = doc! {"workspace_id": Self::value(&workspace)?};
+        if let Some(after) = after {
+            filter.insert("id", doc! {"$gt": Self::value(&after)?});
+        }
+        let mut cursor = self
+            .database
+            .collection::<WorkflowFolder>("workflow_folders")
+            .find(filter)
+            .sort(doc! {"id": 1})
+            .limit(i64::from(limit))
+            .await
+            .map_err(storage)?;
+        let mut folders = Vec::new();
+        while cursor.advance().await.map_err(storage)? {
+            folders.push(cursor.deserialize_current().map_err(storage)?);
+        }
+        Ok(folders)
+    }
+
+    async fn create_folder(
+        &self,
+        folder: &WorkflowFolder,
+        actor: UserId,
+        event: AuditEvent,
+    ) -> Result<(), WorkflowRepositoryError> {
+        let tx = WorkspaceTransaction::new(self.database.clone());
+        let mut session = tx.begin().await?;
+        tx.workspace(
+            folder.workspace_id,
+            actor,
+            WorkspacePermission::CreateWorkflows,
+            &mut session,
+        )
+        .await?;
+        let collection = self.database.collection::<Document>("workflow_folders");
+        let name_key = folder.name.to_lowercase();
+        if collection
+            .find_one(
+                doc! {"workspace_id": Self::value(&folder.workspace_id)?, "name_key": &name_key},
+            )
+            .session(&mut session)
+            .await
+            .map_err(storage)?
+            .is_some()
+        {
+            return Err(WorkflowRepositoryError::FolderNameTaken);
+        }
+        let mut document =
+            bson::serialize_to_document(folder).map_err(|_| WorkflowRepositoryError::Storage)?;
+        document.insert("name_key", name_key);
+        document.insert(
+            "_audit_outbox",
+            vec![audit_outbox::entry(&event).map_err(storage)?],
+        );
+        collection
+            .insert_one(document)
+            .session(&mut session)
+            .await
+            .map_err(storage)?;
+        WorkspaceTransaction::commit(&mut session).await?;
+        Ok(())
+    }
+
+    async fn rename_folder(
+        &self,
+        folder: &WorkflowFolder,
+        actor: UserId,
+        event: AuditEvent,
+    ) -> Result<(), WorkflowRepositoryError> {
+        let tx = WorkspaceTransaction::new(self.database.clone());
+        let mut session = tx.begin().await?;
+        tx.workspace(
+            folder.workspace_id,
+            actor,
+            WorkspacePermission::UpdateWorkflows,
+            &mut session,
+        )
+        .await?;
+        let collection = self.database.collection::<Document>("workflow_folders");
+        let workspace = Self::value(&folder.workspace_id)?;
+        let id = Self::value(&folder.id)?;
+        let name_key = folder.name.to_lowercase();
+        if collection
+            .find_one(doc! {"workspace_id": &workspace, "id": {"$ne": &id}, "name_key": &name_key})
+            .session(&mut session)
+            .await
+            .map_err(storage)?
+            .is_some()
+        {
+            return Err(WorkflowRepositoryError::FolderNameTaken);
+        }
+        let filter = doc! {"workspace_id": workspace, "id": id};
+        let update = audit_outbox::append(
+            doc! {"$set": {"name": &folder.name, "name_key": name_key}},
+            &event,
+            false,
+        )
+        .map_err(storage)?;
+        let result = collection
+            .update_one(audit_outbox::bounded(filter.clone()), update)
+            .session(&mut session)
+            .await
+            .map_err(storage)?;
+        if result.matched_count == 0 {
+            return Err(
+                if collection
+                    .find_one(filter)
+                    .session(&mut session)
+                    .await
+                    .map_err(storage)?
+                    .is_some()
+                {
+                    WorkflowRepositoryError::Conflict
+                } else {
+                    WorkflowRepositoryError::FolderNotFound
+                },
+            );
+        }
+        WorkspaceTransaction::commit(&mut session).await?;
+        Ok(())
+    }
+
+    async fn delete_folder(
+        &self,
+        workspace: WorkspaceId,
+        folder: WorkflowFolderId,
+        actor: UserId,
+        mut event: AuditEvent,
+    ) -> Result<(), WorkflowRepositoryError> {
+        let tx = WorkspaceTransaction::new(self.database.clone());
+        let mut session = tx.begin().await?;
+        tx.workspace(
+            workspace,
+            actor,
+            WorkspacePermission::UpdateWorkflows,
+            &mut session,
+        )
+        .await?;
+        let workspace = Self::value(&workspace)?;
+        let folder = Self::value(&folder)?;
+        let deleted = self
+            .database
+            .collection::<Document>("workflow_folders")
+            .find_one_and_delete(doc! {"workspace_id": &workspace, "id": &folder})
+            .session(&mut session)
+            .await
+            .map_err(storage)?
+            .ok_or(WorkflowRepositoryError::FolderNotFound)?;
+        self.collection
+            .update_many(
+                doc! {"workspace_id": workspace, "folder_id": folder},
+                doc! {"$set": {"folder_id": Bson::Null}},
+            )
+            .session(&mut session)
+            .await
+            .map_err(storage)?;
+
+        let mut pending = deleted
+            .get_array("_audit_outbox")
+            .cloned()
+            .unwrap_or_default();
+        event.metadata.resource_name = deleted.get_str("name").ok().map(str::to_owned);
+        pending.push(Bson::Document(
+            audit_outbox::entry(&event).map_err(storage)?,
+        ));
+        self.database
+            .collection::<Document>("audit_outbox")
+            .insert_one(doc! {"id": &event.id, "_audit_outbox": pending})
+            .session(&mut session)
+            .await
+            .map_err(storage)?;
+        WorkspaceTransaction::commit(&mut session).await?;
+        Ok(())
+    }
+
+    async fn move_to_folder(
+        &self,
+        workflow: &Workflow,
+        folder: Option<WorkflowFolderId>,
+        actor: UserId,
+        event: AuditEvent,
+    ) -> Result<Workflow, WorkflowRepositoryError> {
+        let tx = WorkspaceTransaction::new(self.database.clone());
+        let mut session = tx.begin().await?;
+        tx.workspace(
+            workflow.workspace_id,
+            actor,
+            WorkspacePermission::UpdateWorkflows,
+            &mut session,
+        )
+        .await?;
+        if let Some(folder) = folder {
+            let exists = self.database.collection::<WorkflowFolder>("workflow_folders")
+                .find_one(doc! {"workspace_id": Self::value(&workflow.workspace_id)?, "id": Self::value(&folder)?})
+                .session(&mut session).await.map_err(storage)?.is_some();
+            if !exists {
+                return Err(WorkflowRepositoryError::FolderNotFound);
+            }
+        }
+        let filter = doc! {"workspace_id": Self::value(&workflow.workspace_id)?, "id": Self::value(&workflow.id)?, "deleted": false};
+        let current = self
+            .collection
+            .find_one(filter.clone())
+            .session(&mut session)
+            .await
+            .map_err(storage)?
+            .ok_or(WorkflowRepositoryError::NotFound)?;
+        let updated = if current.folder_id == folder {
+            current
+        } else {
+            let update = audit_outbox::append(
+                doc! {"$set": {"folder_id": Self::value(&folder)?}},
+                &event,
+                false,
+            )
+            .map_err(storage)?;
+            self.collection
+                .find_one_and_update(audit_outbox::bounded(filter), update)
+                .return_document(ReturnDocument::After)
+                .session(&mut session)
+                .await
+                .map_err(storage)?
+                .ok_or(WorkflowRepositoryError::Conflict)?
+        };
+        WorkspaceTransaction::commit(&mut session).await?;
+        Ok(updated.into_domain())
+    }
+
     async fn publish(
         &self,
         workflow: WorkflowId,
@@ -356,7 +633,7 @@ impl WorkflowRepository for MongoWorkflowRepository {
             actor,
             WorkspacePermission::CreateWorkflows,
             event,
-            true,
+            WorkflowWrite::Create,
         )
         .await
     }
@@ -401,8 +678,9 @@ impl WorkflowRepository for MongoWorkflowRepository {
         workflow: &Workflow,
         actor: UserId,
         permission: WorkspacePermission,
+        write: WorkflowWrite,
         event: AuditEvent,
     ) -> Result<Workflow, WorkflowRepositoryError> {
-        self.write(workflow, actor, permission, event, false).await
+        self.write(workflow, actor, permission, event, write).await
     }
 }

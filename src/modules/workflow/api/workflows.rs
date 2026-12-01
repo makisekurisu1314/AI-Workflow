@@ -21,7 +21,7 @@ use crate::{
         },
         workspace::domain::WorkspacePermission,
     },
-    shared::types::id::{WorkflowId, WorkspaceId},
+    shared::types::id::{WorkflowFolderId, WorkflowId, WorkspaceId},
 };
 
 pub fn router() -> Router<AppState> {
@@ -33,6 +33,18 @@ pub fn router() -> Router<AppState> {
         .route(
             "/api/workflows/{workflow_id}",
             get(get_one).put(update).delete(delete),
+        )
+        .route(
+            "/api/workspaces/{workspace_id}/workflow-folders",
+            get(list_folders).post(create_folder),
+        )
+        .route(
+            "/api/workspaces/{workspace_id}/workflow-folders/{folder_id}",
+            axum::routing::put(rename_folder).delete(delete_folder),
+        )
+        .route(
+            "/api/workflows/{workflow_id}/folder",
+            axum::routing::put(move_to_folder),
         )
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(axum::middleware::from_fn(
@@ -53,6 +65,7 @@ struct UpdateWorkflowRequest {
     name: String,
     description: Option<String>,
     revision: i64,
+    inputs: Option<crate::modules::workflow::domain::input_contract::InputContract>,
 }
 
 #[derive(Deserialize)]
@@ -69,9 +82,50 @@ struct WorkflowQuery {
     limit: Option<u32>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateFolderRequest {
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MoveFolderRequest {
+    #[serde(deserialize_with = "Option::deserialize")]
+    folder_id: Option<WorkflowFolderId>,
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use super::MoveFolderRequest;
+    use crate::shared::types::id::WorkflowFolderId;
+    use serde_json::{from_value, json};
+
+    #[test]
+    fn move_folder_requires_an_explicit_assignment() {
+        let id = WorkflowFolderId::new();
+        let assignment: MoveFolderRequest = from_value(json!({"folder_id": id})).unwrap();
+        assert_eq!(assignment.folder_id, Some(id));
+        let unassigned: MoveFolderRequest = from_value(json!({"folder_id": null})).unwrap();
+        assert_eq!(unassigned.folder_id, None);
+        assert!(from_value::<MoveFolderRequest>(json!({})).is_err());
+        assert!(from_value::<MoveFolderRequest>(json!({"folder_id": "invalid"})).is_err());
+    }
+}
+
 impl From<WorkflowRepositoryError> for ApiError {
     fn from(error: WorkflowRepositoryError) -> Self {
         match error {
+            WorkflowRepositoryError::FolderNotFound => Self::new(
+                StatusCode::NOT_FOUND,
+                "WORKFLOW_FOLDER_NOT_FOUND",
+                "Folder not found in this workspace",
+            ),
+            WorkflowRepositoryError::FolderNameTaken => Self::new(
+                StatusCode::CONFLICT,
+                "WORKFLOW_FOLDER_NAME_TAKEN",
+                "A folder with that name already exists",
+            ),
             WorkflowRepositoryError::AlreadyPublished => Self::new(
                 StatusCode::CONFLICT,
                 "WORKFLOW_ALREADY_PUBLISHED",
@@ -237,6 +291,102 @@ async fn list(
     .into_response())
 }
 
+async fn list_folders(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(value): Path<String>,
+    query: Result<Query<WorkflowQuery>, axum::extract::rejection::QueryRejection>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    let Query(query) = query.map_err(|_| WorkflowRepositoryError::InvalidInput)?;
+    let limit = query.limit.unwrap_or(100);
+    if !(1..=100).contains(&limit) {
+        return Err(WorkflowRepositoryError::InvalidInput.into());
+    }
+    let after = query
+        .after
+        .as_deref()
+        .map(str::parse)
+        .transpose()
+        .map_err(|_| WorkflowRepositoryError::InvalidInput)?;
+    let folders = WorkflowService::list_folders(
+        &s.workflow_service(),
+        workspace_id(&value)?,
+        actor,
+        after,
+        limit,
+    )
+    .await?;
+    Ok(success(folders).into_response())
+}
+
+async fn create_folder(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(value): Path<String>,
+    ApiJson(body): ApiJson<CreateFolderRequest>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    let folder = WorkflowService::create_folder(
+        &s.workflow_service(),
+        workspace_id(&value)?,
+        actor,
+        body.name,
+    )
+    .await?;
+    Ok((StatusCode::CREATED, success(folder)).into_response())
+}
+
+async fn rename_folder(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path((workspace, folder)): Path<(String, String)>,
+    ApiJson(body): ApiJson<CreateFolderRequest>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    let workspace = workspace_id(&workspace)?;
+    let folder = folder
+        .parse()
+        .map_err(|_| WorkflowRepositoryError::InvalidInput)?;
+    audit::target("workflow_folder", folder);
+    let updated =
+        WorkflowService::rename_folder(&s.workflow_service(), workspace, folder, actor, body.name)
+            .await?;
+    Ok(success(updated).into_response())
+}
+
+async fn delete_folder(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path((workspace, folder)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    let workspace = workspace_id(&workspace)?;
+    let folder = folder
+        .parse()
+        .map_err(|_| WorkflowRepositoryError::InvalidInput)?;
+    audit::target("workflow_folder", folder);
+    WorkflowService::delete_folder(&s.workflow_service(), workspace, folder, actor).await?;
+    Ok(message("Folder deleted").into_response())
+}
+
+async fn move_to_folder(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(value): Path<String>,
+    ApiJson(body): ApiJson<MoveFolderRequest>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    let workflow = WorkflowService::move_to_folder(
+        &s.workflow_service(),
+        workflow_id(&value)?,
+        actor,
+        body.folder_id,
+    )
+    .await?;
+    Ok(success(WorkflowResponse::from(workflow)).into_response())
+}
+
 async fn get_one(
     State(s): State<AppState>,
     headers: HeaderMap,
@@ -267,6 +417,7 @@ async fn update(
         body.revision,
         body.name,
         body.description,
+        body.inputs,
     )
     .await?;
     Ok(success(WorkflowResponse::from(workflow)).into_response())

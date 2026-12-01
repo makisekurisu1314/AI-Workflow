@@ -4,7 +4,14 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::shared::types::id::{EdgeId, NodeId, UserId, WorkflowId, WorkspaceId};
+use crate::shared::types::id::{EdgeId, NodeId, UserId, WorkflowFolderId, WorkflowId, WorkspaceId};
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct WorkflowFolder {
+    pub id: WorkflowFolderId,
+    pub workspace_id: WorkspaceId,
+    pub name: String,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Node {
@@ -55,10 +62,13 @@ pub struct Workflow {
     pub status: WorkflowStatus,
     pub revision: i64,
     pub published_version: Option<u32>,
+    pub folder_id: Option<WorkflowFolderId>,
     pub deleted: bool,
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
     pub variables: HashMap<String, Value>,
+    #[serde(default)]
+    pub inputs: super::input_contract::InputContract,
 
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -82,10 +92,12 @@ impl Workflow {
             status: WorkflowStatus::Draft,
             revision: 1,
             published_version: None,
+            folder_id: None,
             deleted: false,
             nodes: Vec::new(),
             edges: Vec::new(),
             variables: HashMap::new(),
+            inputs: Default::default(),
 
             created_at: now,
             updated_at: now,

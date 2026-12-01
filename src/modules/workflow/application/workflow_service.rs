@@ -4,15 +4,105 @@ use crate::{
             application::audit,
             domain::{AuditEvent, AuditOutcome, action},
         },
-        workflow::{application::workflow_repository::WorkflowRepositoryError, domain::Workflow},
+        workflow::{
+            application::workflow_repository::WorkflowRepositoryError,
+            domain::{Workflow, entities::WorkflowFolder},
+        },
         workspace::domain::WorkspacePermission,
     },
-    shared::types::id::{UserId, WorkflowId, WorkspaceId},
+    shared::types::id::{UserId, WorkflowFolderId, WorkflowId, WorkspaceId},
 };
 
 pub struct WorkflowService;
 
 impl WorkflowService {
+    pub async fn list_folders(
+        s: &WorkflowServiceDependencies,
+        workspace: WorkspaceId,
+        actor: UserId,
+        after: Option<WorkflowFolderId>,
+        limit: u32,
+    ) -> Result<Vec<WorkflowFolder>, WorkflowRepositoryError> {
+        Self::authorize(s, workspace, actor, WorkspacePermission::ReadWorkflows).await?;
+        s.workflow_repository
+            .list_folders(workspace, after, limit)
+            .await
+    }
+
+    pub async fn create_folder(
+        s: &WorkflowServiceDependencies,
+        workspace: WorkspaceId,
+        actor: UserId,
+        name: String,
+    ) -> Result<WorkflowFolder, WorkflowRepositoryError> {
+        Self::input(&name, None)?;
+        let folder = WorkflowFolder {
+            id: WorkflowFolderId::new(),
+            workspace_id: workspace,
+            name: name.trim().to_owned(),
+        };
+        let mut event = AuditEvent::new(action::WORKFLOW_FOLDER_CREATED, AuditOutcome::Success)
+            .target("workflow_folder", folder.id);
+        event.metadata.resource_name = Some(folder.name.clone());
+        event.workspace_id = Some(workspace.to_string());
+        s.workflow_repository
+            .create_folder(&folder, actor, audit::prepare(event))
+            .await?;
+        Ok(folder)
+    }
+
+    pub async fn rename_folder(
+        s: &WorkflowServiceDependencies,
+        workspace: WorkspaceId,
+        id: WorkflowFolderId,
+        actor: UserId,
+        name: String,
+    ) -> Result<WorkflowFolder, WorkflowRepositoryError> {
+        Self::input(&name, None)?;
+        let folder = WorkflowFolder {
+            id,
+            workspace_id: workspace,
+            name: name.trim().to_owned(),
+        };
+        let mut event = AuditEvent::new(action::WORKFLOW_FOLDER_RENAMED, AuditOutcome::Success)
+            .target("workflow_folder", id);
+        event.metadata.resource_name = Some(folder.name.clone());
+        event.workspace_id = Some(workspace.to_string());
+        event.metadata.changed_fields = vec!["name".to_owned()];
+        s.workflow_repository
+            .rename_folder(&folder, actor, audit::prepare(event))
+            .await?;
+        Ok(folder)
+    }
+
+    pub async fn delete_folder(
+        s: &WorkflowServiceDependencies,
+        workspace: WorkspaceId,
+        id: WorkflowFolderId,
+        actor: UserId,
+    ) -> Result<(), WorkflowRepositoryError> {
+        let mut event = AuditEvent::new(action::WORKFLOW_FOLDER_DELETED, AuditOutcome::Success)
+            .target("workflow_folder", id);
+        event.workspace_id = Some(workspace.to_string());
+        s.workflow_repository
+            .delete_folder(workspace, id, actor, audit::prepare(event))
+            .await
+    }
+
+    pub async fn move_to_folder(
+        s: &WorkflowServiceDependencies,
+        id: WorkflowId,
+        actor: UserId,
+        folder: Option<WorkflowFolderId>,
+    ) -> Result<Workflow, WorkflowRepositoryError> {
+        let workflow = Self::get(s, id, actor, WorkspacePermission::UpdateWorkflows).await?;
+        let mut event = Self::event(action::WORKFLOW_FOLDER_CHANGED, &workflow);
+        event.metadata.changed_fields = vec!["folder_id".to_owned()];
+        s.workflow_repository
+            .move_to_folder(&workflow, folder, actor, event)
+            .await
+    }
+
     fn input(name: &str, description: Option<&str>) -> Result<(), WorkflowRepositoryError> {
         if name.trim().is_empty()
             || name.trim().chars().count() > 100
@@ -44,6 +134,7 @@ impl WorkflowService {
     fn event(action: &str, workflow: &Workflow) -> AuditEvent {
         let mut event =
             AuditEvent::new(action, AuditOutcome::Success).target("workflow", workflow.id);
+        event.metadata.resource_name = Some(workflow.name.clone());
         event.workspace_id = Some(workflow.workspace_id.to_string());
         audit::prepare(event)
     }
@@ -105,6 +196,7 @@ impl WorkflowService {
         revision: i64,
         name: String,
         description: Option<String>,
+        inputs: Option<crate::modules::workflow::domain::input_contract::InputContract>,
     ) -> Result<Workflow, WorkflowRepositoryError> {
         let mut workflow = Self::get(s, id, actor, WorkspacePermission::UpdateWorkflows).await?;
         Self::input(&name, description.as_deref())?;
@@ -116,6 +208,22 @@ impl WorkflowService {
         }
         workflow.name = name.trim().to_owned();
         let mut event = Self::event(action::WORKFLOW_UPDATED, &workflow);
+        use super::workflow_repository::WorkflowWrite;
+        let write = if inputs.is_some() {
+            WorkflowWrite::Inputs
+        } else {
+            WorkflowWrite::Metadata
+        };
+        if let Some(inputs) = inputs {
+            if workflow.status != crate::modules::workflow::domain::WorkflowStatus::Draft {
+                return Err(WorkflowRepositoryError::NotDraft);
+            }
+            if !crate::modules::workflow::domain::input_contract::valid_contract(&inputs) {
+                return Err(WorkflowRepositoryError::InvalidInput);
+            }
+            workflow.inputs = inputs;
+            event.metadata.changed_fields.push("inputs".to_owned());
+        }
         event.metadata.changed_fields.push("name".to_owned());
         if let Some(description) = description {
             workflow.description = Some(description.trim().to_owned());
@@ -126,6 +234,7 @@ impl WorkflowService {
                 &workflow,
                 actor,
                 WorkspacePermission::UpdateWorkflows,
+                write,
                 event,
             )
             .await
@@ -152,6 +261,7 @@ impl WorkflowService {
                 &workflow,
                 actor,
                 WorkspacePermission::DeleteWorkflows,
+                super::workflow_repository::WorkflowWrite::Delete,
                 event,
             )
             .await?;

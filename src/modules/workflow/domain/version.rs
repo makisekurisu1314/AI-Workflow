@@ -27,6 +27,8 @@ pub struct WorkflowVersion {
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
     pub variables: std::collections::HashMap<String, serde_json::Value>,
+    #[serde(default)]
+    pub inputs: super::input_contract::InputContract,
 
     pub node_definitions: Vec<NodeType>,
     pub credential_ids: Vec<CredentialId>,

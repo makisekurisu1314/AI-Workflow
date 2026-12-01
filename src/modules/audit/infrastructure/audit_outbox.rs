@@ -6,7 +6,7 @@ use crate::modules::audit::{
     domain::{AuditEvent, AuditOutcome},
 };
 
-pub const SOURCES: [&str; 14] = [
+pub const SOURCES: [&str; 15] = [
     "ai_connections",
     "ai_usage",
     "notifications",
@@ -16,6 +16,7 @@ pub const SOURCES: [&str; 14] = [
     "users",
     "refresh_sessions",
     "workflows",
+    "workflow_folders",
     "workflow_triggers",
     "node_types",
     "credentials",

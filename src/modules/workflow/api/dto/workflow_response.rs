@@ -2,7 +2,7 @@ use serde::Serialize;
 
 use crate::{
     modules::workflow::domain::{Workflow, WorkflowStatus},
-    shared::types::id::{UserId, WorkflowId, WorkspaceId},
+    shared::types::id::{UserId, WorkflowFolderId, WorkflowId, WorkspaceId},
 };
 
 #[derive(Serialize)]
@@ -15,6 +15,7 @@ pub struct WorkflowResponse {
     status: WorkflowStatus,
     revision: i64,
     published_version: Option<u32>,
+    folder_id: Option<WorkflowFolderId>,
     created_at: chrono::DateTime<chrono::Utc>,
     updated_at: chrono::DateTime<chrono::Utc>,
 }
@@ -30,6 +31,7 @@ impl From<Workflow> for WorkflowResponse {
             status: workflow.status,
             revision: workflow.revision,
             published_version: workflow.published_version,
+            folder_id: workflow.folder_id,
             created_at: workflow.created_at,
             updated_at: workflow.updated_at,
         }

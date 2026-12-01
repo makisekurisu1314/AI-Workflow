@@ -30,6 +30,7 @@ pub struct CanvasEstimateRequest {
     pub edges: Vec<EstimateEdge>,
     #[serde(default)]
     pub variables: Map<String, Value>,
+    pub inputs: crate::modules::workflow::domain::input_contract::InputContract,
     #[serde(default)]
     pub input: Map<String, Value>,
 }
@@ -107,6 +108,7 @@ impl CanvasEstimateRequest {
             nodes: workflow.nodes,
             edges: workflow.edges,
             variables: workflow.variables,
+            inputs: workflow.inputs,
 
             node_definitions: types.to_vec(),
             credential_ids: vec![],
@@ -163,6 +165,7 @@ impl CanvasEstimateRequest {
                 })
                 .collect(),
             variables: snapshot.variables.clone().into_iter().collect(),
+            inputs: snapshot.inputs.clone(),
             input: input.clone(),
         }
     }
@@ -170,6 +173,7 @@ impl CanvasEstimateRequest {
     pub fn workflow(&self, workspace: WorkspaceId, actor: UserId, types: &[NodeType]) -> Workflow {
         let mut workflow = Workflow::new(workspace, actor, "Canvas estimate".into(), None);
         workflow.variables = self.variables.clone().into_iter().collect();
+        workflow.inputs = self.inputs.clone();
         workflow.nodes = self
             .nodes
             .clone()
@@ -221,6 +225,7 @@ impl CanvasEstimateRequest {
             && values_valid(&self.variables)
             && self.variables.values().all(Value::is_string)
             && values_valid(&self.input)
+            && crate::modules::workflow::domain::input_contract::valid_contract(&self.inputs)
             && self.nodes.iter().all(|node| {
                 ids.insert(node.id)
                     && crate::modules::node_catalog::domain::node_type::identifier(&node.node_type)
@@ -245,9 +250,14 @@ impl CanvasEstimateRequest {
         history: Option<&WorkflowEstimate>,
     ) -> CanvasEstimate {
         let mut workflow = self.workflow(workspace, actor, types);
-        workflow.variables.extend(self.input.clone());
         let graph_issue = WorkflowValidator::validate_draft(&workflow).err();
         let mut issues = validate_nodes(&workflow, types, true);
+        workflow.variables.extend(
+            crate::modules::workflow::domain::input_contract::with_defaults(
+                &self.inputs,
+                &self.input,
+            ),
+        );
         let mut nodes = Vec::new();
         for node in &workflow.nodes {
             let definition = types.iter().find(|definition| {

@@ -2,7 +2,6 @@ import { readLogoStyle } from '../utils/logoStyle'
 import { FormFeedback } from './FormFeedback'
 import { ConfirmationDialog } from './ConfirmationDialog'
 import React, { useState } from 'react'
-import { Icon } from './Icon'
 import { DialogShell } from './DialogShell'
 import { LogoColorPicker, logoColorPresets } from './LogoColorPicker'
 
@@ -149,21 +148,18 @@ export function MemberRoleDialog({ member, roles, busy, onClose, onSave }) {
         </p>
         <div className="member-role-field">
           <label htmlFor="member-role-select">Workspace role</label>
-          <div className="member-role-select-wrap select-with-icon">
-            <select
-              className="form-control"
-              id="member-role-select"
-              value={roleId}
-              onChange={(event) => setRoleId(event.target.value)}
-            >
-              {roles.map((role) => (
-                <option value={role.id} key={role.id}>
-                  {role.name}
-                </option>
-              ))}
-            </select>
-            <Icon name="chevron" size={14} />
-          </div>
+          <select
+            className="form-control"
+            id="member-role-select"
+            value={roleId}
+            onChange={(event) => setRoleId(event.target.value)}
+          >
+            {roles.map((role) => (
+              <option value={role.id} key={role.id}>
+                {role.name}
+              </option>
+            ))}
+          </select>
           <small>
             Changing the role updates this member’s workspace permissions.
           </small>

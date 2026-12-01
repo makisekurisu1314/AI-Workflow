@@ -209,6 +209,10 @@ fn request_action(method: &str, route: &str) -> Option<&'static str> {
             Some(action::WORKFLOW_ACCESS)
         }
         ("PUT", "/api/workflows/{workflow_id}") => Some(action::WORKFLOW_UPDATED),
+        ("POST", "/api/workspaces/{workspace_id}/workflow-folders") => Some(action::WORKFLOW_FOLDER_CREATED),
+        ("PUT", "/api/workspaces/{workspace_id}/workflow-folders/{folder_id}") => Some(action::WORKFLOW_FOLDER_RENAMED),
+        ("DELETE", "/api/workspaces/{workspace_id}/workflow-folders/{folder_id}") => Some(action::WORKFLOW_FOLDER_DELETED),
+        ("PUT", "/api/workflows/{workflow_id}/folder") => Some(action::WORKFLOW_FOLDER_CHANGED),
         ("DELETE", "/api/workflows/{workflow_id}") => Some(action::WORKFLOW_DELETED),
         ("GET", "/api/users/me/invitations") => Some(action::WORKSPACE_ACCESS),
         ("POST", "/api/invitations/{invitation_id}/accept") => Some(action::WORKSPACE_JOINED),

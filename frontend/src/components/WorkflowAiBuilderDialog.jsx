@@ -76,6 +76,7 @@ function usageSummary(usage) {
 
 export default function WorkflowAiBuilderDialog({
   workspaceId,
+  workspaceName,
   onClose,
   onCreated,
 }) {
@@ -289,6 +290,7 @@ export default function WorkflowAiBuilderDialog({
   return (
     <DialogShell
       title="AI workflow builder"
+      description={`Workspace: ${workspaceName}`}
       onClose={busy ? () => {} : onClose}
       dialogClassName="workflow-action-dialog ai-workflow-dialog"
     >

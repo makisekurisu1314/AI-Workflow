@@ -1,16 +1,48 @@
 import { FilterCheckbox } from '../components/FilterCheckbox'
 import { FormFeedback } from '../components/FormFeedback'
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { Icon } from '../components/Icon'
 import { DialogShell } from '../components/DialogShell'
 import { Pagination } from '../components/Pagination'
 import { PageHeader } from '../components/PageHeader'
 import { formatDate, formatTime, humanizeKind } from '../utils/format'
+import { activityDetail } from '../utils/activityDetails'
+
+const pageSize = 5
+const emptyWorkflows = []
+
+function fetchResource(cache, path, select) {
+  if (!cache.has(path)) {
+    cache.set(path, api(path).then(select).catch((error) => {
+      cache.delete(path)
+      throw error
+    }))
+  }
+  return cache.get(path)
+}
+
+async function notificationNames(item, workflows, cache, includeTaskWorkflow = false) {
+  const id = encodeURIComponent(item.resource_id)
+  let taskName = ''
+  let workflowId = item.resource_type === 'workflow' ? item.resource_id : ''
+  if (item.resource_type === 'task') {
+    const task = await fetchResource(cache, `/api/tasks/${id}`, (result) => ({
+      title: result?.title, workflow_id: result?.workflow_id,
+    }))
+    taskName = task?.title || ''
+    if (includeTaskWorkflow) workflowId = task?.workflow_id
+  } else if (item.resource_type === 'execution') {
+    workflowId = await fetchResource(cache, `/api/executions/${id}`, (execution) => execution?.workflow_id)
+  }
+  const workflowName = workflowId && (workflows.find((entry) => entry.id === workflowId)?.name
+    || await fetchResource(cache, `/api/workflows/${encodeURIComponent(workflowId)}`, (workflow) => workflow?.name).catch(() => ''))
+  return { taskName, workflowName: workflowName || '' }
+}
 
 export function NotificationsPage({
   notifications,
-  workflows = [],
+  workflows = emptyWorkflows,
   workspaces = [],
   showHeader = false,
   reload,
@@ -22,6 +54,10 @@ export function NotificationsPage({
   const [page, setPage] = useState(1)
   const [selectedNotification, setSelectedNotification] = useState(null)
   const [selectedWorkflowName, setSelectedWorkflowName] = useState('')
+  const [selectedTaskName, setSelectedTaskName] = useState('')
+  const detailRequest = useRef(null)
+  const resourceRequests = useRef(new Map())
+  const [listNames, setListNames] = useState({})
   const [workflowNameLoading, setWorkflowNameLoading] = useState(false)
   const [detailError, setDetailError] = useState('')
   const [deleting, setDeleting] = useState(false)
@@ -32,7 +68,7 @@ export function NotificationsPage({
     .sort((left, right) =>
       humanizeKind(left).localeCompare(humanizeKind(right)),
     )
-  const items = notifications.filter((item) => {
+  const items = useMemo(() => notifications.filter((item) => {
     if (typeFilter !== 'all' && item.kind !== typeFilter) return false
     if (readFilter === 'unread' && item.read_at) return false
     if (readFilter === 'read' && !item.read_at) return false
@@ -41,10 +77,23 @@ export function NotificationsPage({
       timeFilter
     ]
     return !cutoff || age <= cutoff
-  })
-  const pageSize = 5
+  }), [notifications, typeFilter, readFilter, timeFilter])
   const pageCount = Math.max(1, Math.ceil(items.length / pageSize))
-  const visibleItems = items.slice((page - 1) * pageSize, page * pageSize)
+  const visibleItems = useMemo(() => items.slice((page - 1) * pageSize, page * pageSize), [items, page])
+  useEffect(() => {
+    let active = true
+    for (const item of visibleItems) {
+      if (!['task', 'execution'].includes(item.resource_type)) continue
+      notificationNames(item, workflows, resourceRequests.current)
+        .then(({ taskName, workflowName }) => {
+          if (!active) return
+          const name = taskName || workflowName
+          if (name) setListNames((current) => current[item.id] === name ? current : { ...current, [item.id]: name })
+        })
+        .catch(() => {})
+    }
+    return () => { active = false }
+  }, [visibleItems, workflows])
   useEffect(() => {
     setPage(1)
     setSelectedIds(new Set())
@@ -60,46 +109,46 @@ export function NotificationsPage({
     await reload()
   }
   async function openDetails(item) {
+    const request = {}
+    detailRequest.current = request
     setSelectedNotification(item)
     setDetailError('')
     setSelectedWorkflowName('')
+    setSelectedTaskName('')
     setWorkflowNameLoading(true)
     try {
       const detail = await api(
         `/api/notifications/${encodeURIComponent(item.id)}`,
       )
+      if (detailRequest.current !== request) return
       setSelectedNotification(detail)
-      let workflowId = item.resource_type === 'workflow' ? item.resource_id : ''
-      if (item.resource_type === 'execution') {
-        const execution = await api(
-          `/api/executions/${encodeURIComponent(item.resource_id)}`,
-        )
-        workflowId = execution?.workflow_id || ''
-      } else if (item.resource_type === 'task') {
-        const task = await api(
-          `/api/tasks/${encodeURIComponent(item.resource_id)}`,
-        )
-        workflowId = task?.workflow_id || ''
+      const { taskName, workflowName } = await notificationNames(item, workflows, resourceRequests.current, true)
+      if (detailRequest.current === request) {
+        setSelectedTaskName(taskName)
+        setSelectedWorkflowName(workflowName)
       }
-      let workflow = workflows.find((entry) => entry.id === workflowId)
-      if (!workflow && workflowId) {
-        workflow = await api(`/api/workflows/${encodeURIComponent(workflowId)}`)
-      }
-      setSelectedWorkflowName(workflow?.name || '')
     } catch (error) {
-      setSelectedWorkflowName('')
-      setDetailError(error.message || 'Could not load notification details.')
+      if (detailRequest.current === request && ![403, 404].includes(error.status)) {
+        setDetailError(error.message || 'Could not load notification details.')
+      }
     } finally {
-      setWorkflowNameLoading(false)
+      if (detailRequest.current === request) setWorkflowNameLoading(false)
     }
     if (!item.read_at) {
       try {
         await markRead(item.id)
-        setSelectedNotification({ ...item, read_at: new Date().toISOString() })
+        if (detailRequest.current === request) {
+          setSelectedNotification((current) => current && ({ ...current, read_at: new Date().toISOString() }))
+        }
       } catch {
         // Keep the detail view available even if marking it read fails.
       }
     }
+  }
+
+  function closeDetails() {
+    detailRequest.current = null
+    setSelectedNotification(null)
   }
 
   async function deleteSelected() {
@@ -111,7 +160,7 @@ export function NotificationsPage({
         `/api/notifications/${encodeURIComponent(selectedNotification.id)}`,
         { method: 'DELETE' },
       )
-      setSelectedNotification(null)
+      closeDetails()
       await reload()
     } catch (error) {
       setDetailError(error.message)
@@ -242,8 +291,10 @@ export function NotificationsPage({
           </button>
         </div>
       </div>
-      <div className="notification-list">
-        {visibleItems.map((item) => (
+      <div className={`notification-list${pageCount > 1 ? ' is-paginated' : ''}`} style={{ '--notification-page-size': pageSize }}>
+        {visibleItems.map((item) => {
+          const detail = listNames[item.id] || activityDetail(item, { workflows, workspace: workspaces.find((workspace) => workspace.id === item.workspace_id) })
+          return (
           <article
             className={`notification-row ${item.read_at ? '' : 'unread'}`}
             key={item.id}
@@ -275,11 +326,9 @@ export function NotificationsPage({
                 }
               />
             </span>
-            <div>
+            <div className="notification-row-copy">
               <strong>{humanizeKind(item.kind)}</strong>
-              <p>
-                {item.resource_type.replaceAll('_', ' ')} · {item.resource_id}
-              </p>
+              <p title={detail}>{detail}</p>
               {showHeader && (
                 <small className="notification-workspace-name">
                   {workspaces.find(
@@ -294,7 +343,8 @@ export function NotificationsPage({
             </div>
             {!item.read_at && <span className="unread-dot" />}
           </article>
-        ))}
+          )
+        })}
         {!items.length && (
           <div className="reference-empty">
             You're all caught up. New notifications will appear here.
@@ -314,35 +364,23 @@ export function NotificationsPage({
       {selectedNotification && (
         <DialogShell
           title={humanizeKind(selectedNotification.kind)}
-          onClose={() => setSelectedNotification(null)}
+          onClose={closeDetails}
         >
           <div className="notification-detail">
             <FormFeedback error={detailError} />
             <dl>
               <div>
-                <dt>Type</dt>
-                <dd>{humanizeKind(selectedNotification.kind)}</dd>
-              </div>
-              <div>
-                <dt>Resource</dt>
+                <dt>{selectedTaskName ? 'Task' : 'Resource'}</dt>
                 <dd>
-                  {selectedNotification.resource_type.replaceAll('_', ' ')}
+                  {selectedTaskName || humanizeKind(selectedNotification.resource_type)}
                 </dd>
               </div>
-              <div>
-                <dt>Workflow</dt>
-                <dd>
-                  {workflowNameLoading
-                    ? 'Loading…'
-                    : selectedWorkflowName || '-'}
-                </dd>
-              </div>
-              <div>
-                <dt>Resource ID</dt>
-                <dd>
-                  <code>{selectedNotification.resource_id}</code>
-                </dd>
-              </div>
+              {(selectedWorkflowName || (workflowNameLoading && ['task', 'execution', 'workflow'].includes(selectedNotification.resource_type))) && (
+                <div>
+                  <dt>Workflow</dt>
+                  <dd>{selectedWorkflowName || 'Loading…'}</dd>
+                </div>
+              )}
               <div>
                 <dt>Workspace</dt>
                 <dd>
@@ -350,12 +388,6 @@ export function NotificationsPage({
                     (workspace) =>
                       workspace.id === selectedNotification.workspace_id,
                   )?.name || 'Unavailable'}
-                </dd>
-              </div>
-              <div>
-                <dt>Workspace ID</dt>
-                <dd>
-                  <code>{selectedNotification.workspace_id}</code>
                 </dd>
               </div>
               <div>
@@ -370,6 +402,13 @@ export function NotificationsPage({
                 <dd>{selectedNotification.read_at ? 'Read' : 'Unread'}</dd>
               </div>
             </dl>
+            <details>
+              <summary>Reference IDs</summary>
+              <dl>
+                <div><dt>Resource ID</dt><dd><code>{selectedNotification.resource_id}</code></dd></div>
+                <div><dt>Workspace ID</dt><dd><code>{selectedNotification.workspace_id}</code></dd></div>
+              </dl>
+            </details>
             <div className="modal-actions">
               <button
                 className="button button-danger button-compact"

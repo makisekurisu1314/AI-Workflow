@@ -3,12 +3,125 @@ import test from 'node:test'
 import { parseJsonObject } from '../src/utils/json.js'
 import { createRequestKey } from '../src/utils/requestKey.js'
 import { formatDate, formatDateTime, formatDuration, titleCase, toLocalDateTime } from '../src/utils/format.js'
-import { getTriggerNodes, layoutWorkflowPreview, roundCoordinateUp, edgeIdentity } from '../src/utils/workflowGraph.js'
+import { applyPublishedVersion, getTriggerNodes, layoutWorkflowPreview, roundCoordinateUp, edgeIdentity } from '../src/utils/workflowGraph.js'
 import { workflowReportHtml } from '../src/utils/workflowAnalytics.js'
+import { activityDetail } from '../src/utils/activityDetails.js'
 import { readLogoStyle, writeLogoStyle } from '../src/utils/logoStyle.js'
 import { downloadBlob } from '../src/utils/download.js'
-import { fetchExecutionMetrics, cancelExecution, retryExecution } from '../src/services/executions.js'
+import { fetchExecutionMetrics, cancelExecution, pollExecutionUpdates, retryExecution } from '../src/services/executions.js'
 import { mount, nodes, text, field, button } from './helpers/component-harness.mjs'
+
+test('activity uses recorded and current names and falls back to resource types', () => {
+  const folders = [{ id: 'f', name: 'Current folder' }]
+  const workflows = [{ id: 'w', name: 'Invoice follow-up' }]
+  assert.equal(activityDetail({ resource_type: 'workflow_folder', resource_id: 'f', resource_name: 'Original folder' }, { folders }), 'Original folder')
+  assert.equal(activityDetail({ resource_type: 'workflow_folder', resource_id: 'f' }, { folders }), 'Current folder')
+  assert.equal(activityDetail({ resource_type: 'execution', resource_id: 'e', workflow_id: 'w' }, { workflows }), 'Invoice follow-up')
+  assert.equal(activityDetail({ resource_type: 'task', resource_id: 'internal-id' }), 'Task')
+})
+
+test('shared pagination uses the same controls on every page and can jump', async () => {
+  const props = { page: 1, pageCount: 19, onPageChange: (page) => { props.page = page } }
+  const view = await mount('components/Pagination.jsx', 'Pagination', props)
+  const controls = () => nodes(view.render(), (node) => node.type === 'button')
+  assert.equal(controls().length, 3)
+  for (let count = 0; count < 9; count += 1) controls()[2].props.onClick()
+  assert.equal(controls().length, 3)
+  assert.equal(text(controls()[1]), 'Page 10 of 19')
+  controls()[1].props.onClick()
+  const jumpInput = () => nodes(view.render(), (node) => node.type === 'input')[0]
+  assert.equal(jumpInput().props.type, 'text')
+  assert.equal(jumpInput().props.inputMode, 'numeric')
+  jumpInput().props.onChange({ target: { value: '999' } })
+  assert.equal(jumpInput().props.value, '19')
+  assert.equal(controls().length, 2)
+  const input = jumpInput().props
+  input.onKeyDown({ key: 'Enter', nativeEvent: {}, preventDefault() {}, currentTarget: { blur: input.onBlur } })
+  assert.equal(text(controls()[1]), 'Page 19 of 19')
+  assert.equal(controls()[2].props.disabled, true)
+  controls()[1].props.onClick()
+  jumpInput().props.onBlur()
+  assert.equal(text(controls()[1]), 'Page 19 of 19')
+  controls()[1].props.onClick()
+  jumpInput().props.onChange({ target: { value: '6' } })
+  jumpInput().props.onBlur()
+  assert.equal(text(controls()[1]), 'Page 6 of 19')
+  view.dispose()
+})
+
+test('the first publication updates the workflow used by controls without replacing newer draft metadata', () => {
+  const workflow = { id: 'invoice', status: 'draft', revision: 3, published_version: null }
+  const version = { workflow_id: 'invoice', version: 1, published_revision: 4 }
+  assert.deepEqual(applyPublishedVersion(workflow, version), { ...workflow, revision: 4, published_version: 1 })
+  assert.equal(applyPublishedVersion({ ...workflow, revision: 5 }, version).revision, 5)
+  const unrelated = { ...workflow, id: 'other' }
+  assert.equal(applyPublishedVersion(unrelated, version), unrelated)
+})
+
+test('execution polling refreshes serially and stops on a terminal result', async () => {
+  let calls = 0
+  let signal
+  let finish
+  const completed = new Promise((resolve) => { finish = resolve })
+  const stop = pollExecutionUpdates(async (currentSignal) => {
+    signal = currentSignal
+    calls += 1
+    if (calls === 2) {
+      finish()
+      return false
+    }
+    return true
+  }, 1)
+  try {
+    await completed
+    await new Promise((resolve) => setTimeout(resolve, 15))
+    assert.equal(calls, 2)
+  } finally {
+    stop()
+  }
+  assert.equal(signal.aborted, true)
+})
+
+test('workflow history keeps the run list visible when opening execution details', async () => {
+  const runs = [
+    { id: '01AAAAAAAAAAAAAAAAAAAAAAAA', status: 'completed', version: 1 },
+    { id: '01BBBBBBBBBBBBBBBBBBBBBBBB', status: 'failed', version: 1 },
+  ]
+  const view = await mount('components/WorkflowExecutionsDialog.jsx', 'WorkflowExecutionsDialog', {
+    workflow: { id: 'workflow', name: 'Invoice follow-up', published_version: 2 },
+  }, async (path) => {
+    if (path.endsWith('/executions?limit=20')) return runs
+    if (path === '/api/workflows/workflow/versions/2') return { nodes: [{ id: 'node-a', name: 'New name' }] }
+    if (path === '/api/workflows/workflow/versions/1') return {
+      nodes: [
+        { id: 'node-a', name: 'Notify', node_type: 'email_send', node_type_version: 1 },
+        { id: 'node-b', name: 'Notify', node_type: 'discord_send_message', node_type_version: 1 },
+      ],
+      node_definitions: [
+        { node_type: 'email_send', version: 1, name: 'Email' },
+        { node_type: 'discord_send_message', version: 1, name: 'Discord' },
+      ],
+    }
+    if (path === `/api/executions/${runs[0].id}`) return { ...runs[0], nodes: [
+      { node_id: 'node-a', status: 'completed' }, { node_id: 'node-b', status: 'completed' },
+    ] }
+    return []
+  })
+  try {
+    const runRows = (tree) => nodes(tree, (item) => item.props?.className === 'workflow-execution-history-row')
+    const panel = await view.flush()
+    assert.equal(runRows(panel).length, 2)
+    runRows(panel)[0].props.onClick()
+    const selected = await view.flush()
+    assert.deepEqual(runRows(selected).map((item) => item.props['aria-pressed']), [true, false])
+    assert.equal(nodes(selected, (item) => item.props?.['aria-label'] === 'Execution details').length, 1)
+    const summaries = nodes(selected, (item) => item.type === 'summary').map(text)
+    assert.deepEqual(summaries, ['Notify · Email · completed', 'Notify · Discord · completed'])
+    assert.equal(nodes(selected, (item) => item.type === 'code' && text(item) === 'node-a').length, 1)
+  } finally {
+    view.dispose()
+  }
+})
 
 test('execution JSON accepts empty input and objects, rejecting non-object payloads', () => {
   for (const value of ['', '   ', '{}']) assert.deepEqual(parseJsonObject(value), {})
@@ -144,6 +257,27 @@ test('empty notification pages can still toggle select all', async () => {
   assert.equal(field(view.render(), 'Select all on page').props.checked, false)
 })
 
+test('notification rows resolve task and workflow names before opening details', async () => {
+  const notifications = [
+    { id: 'n1', kind: 'task_assigned', resource_type: 'task', resource_id: 'task-1', created_at: '2026-11-22T00:00:00Z' },
+    { id: 'n2', kind: 'execution_failed', resource_type: 'execution', resource_id: 'execution-1', created_at: '2026-11-22T00:00:00Z' },
+  ]
+  const requests = []
+  const view = await mount('pages/NotificationsPage.jsx', 'NotificationsPage', { notifications }, async (path) => {
+    requests.push(path)
+    if (path === '/api/tasks/task-1') return { title: 'Review invoice' }
+    if (path === '/api/executions/execution-1') return { workflow_id: 'w1' }
+    if (path === '/api/workflows/w1') return { name: 'Invoice follow-up' }
+    throw new Error('Unexpected request')
+  })
+  const content = text(await view.flush())
+  assert.match(content, /Review invoice/)
+  assert.match(content, /Invoice follow-up/)
+  assert.doesNotMatch(content, /task-1|execution-1/)
+  assert.equal(requests.length, 3)
+  view.dispose()
+})
+
 test('notification select all stays scoped to the page and tracks individual selections', async () => {
   const notifications = Array.from({ length: 6 }, (_, index) => ({ id: `n${index}`, kind: 'task_assigned', resource_type: 'task', resource_id: `t${index}`, created_at: '2026-11-22T00:00:00Z' }))
   const view = await mount('pages/NotificationsPage.jsx', 'NotificationsPage', { notifications })
@@ -154,7 +288,8 @@ test('notification select all stays scoped to the page and tracks individual sel
   selection.props.onChange()
   assert.equal(field(view.render(), 'Select all on page').props.checked, false)
   assert.ok(button(view.render(), 'Delete selected (4)'))
-  nodes(view.render(), (node) => node.type === 'pagination')[0].props.onPageChange(2)
+  const pagination = nodes(view.render(), (node) => node.type === 'pagination')[0]
+  pagination.props.onPageChange(2)
   assert.equal(field(view.render(), 'Select all on page').props.checked, false)
   field(view.render(), 'Select all on page').props.onChange({ target: { checked: true } })
   assert.ok(button(view.render(), 'Delete selected (5)'))
@@ -179,13 +314,129 @@ test('confirmation dialogs prevent repeated requests while pending and show reje
 
 test('shared execution detail keeps warnings, partial metrics, node errors, and outputs visible', async () => {
   const view = await mount('components/ExecutionDetails.jsx', 'ExecutionDetails', {
-    execution: { nodes: [{ node_id: 'n', status: 'failed', error_code: 'NODE_FAILED', outputs: { message: 'kept' } }] },
+    execution: { nodes: [{ node_id: 'n', status: 'failed', error_code: 'NODE_FAILED', output: { message: 'kept' } }] },
     progress: { completed_nodes: 1, total_nodes: 2, warnings: ['Partial estimate'] }, analysis: null,
   })
   assert.ok(text(view.render()).includes('1 / 2 completed'))
   assert.ok(text(view.render()).includes('Partial estimate'))
   assert.ok(text(view.render()).includes('NODE_FAILED'))
   assert.ok(text(view.render()).includes('kept'))
+})
+
+test('the draft test panel explains failure, opens the affected node and keeps diagnostics collapsed', async () => {
+  let openedNode
+  const props = {
+    execution: {
+      id: 'run',
+      status: 'failed',
+      nodes: [
+        { node_id: 'start', status: 'completed', output: {} },
+        { node_id: 'send', status: 'failed', error_code: 'EMAIL_DELIVERY_FAILED', output: {} },
+      ],
+    },
+    canvas: { nodes: [{ id: 'start', name: 'Manual Trigger' }, { id: 'send', name: 'Send email' }], edges: [] },
+    onClose() {},
+    onOpenNode(nodeId) { openedNode = nodeId },
+  }
+  const result = await mount('components/WorkflowTestResult.jsx', 'WorkflowTestResult', props)
+  const sections = nodes(result.render(), (item) => item.type === 'details')
+  assert.equal(sections.length, 2)
+  assert.ok(sections.every((item) => item.props.open === undefined))
+  const failure = nodes(result.render(), (item) => item.props?.['data-test-failed'])[0]
+  assert.match(text(failure), /Failed at Send email/)
+  assert.match(text(failure), /Check the mail connection/)
+  assert.ok(sections.some((section) => text(section).includes('EMAIL_DELIVERY_FAILED')))
+  button(result.render(), 'Open node settings').props.onClick()
+  assert.equal(openedNode, 'send')
+
+  props.collapsed = true
+  assert.equal(nodes(result.render(), (item) => item.type === 'details').length, 0)
+  assert.match(text(result.render()), /Draft test: failed/)
+  props.collapsed = false
+  const panel = await mount('components/WorkflowTestResult.jsx', 'WorkflowDraftTestPanel', props)
+  const calls = []
+  panel.render().props.ref.current = {
+    querySelector(selector) {
+      return {
+        focus: () => calls.push(`focus ${selector}`),
+        scrollIntoView: () => calls.push(`scroll ${selector}`),
+      }
+    },
+  }
+  await panel.flush()
+  assert.deepEqual(calls.slice(-2), ['focus [data-test-failed]', 'scroll [data-test-failed]'])
+  panel.dispose()
+  result.dispose()
+})
+
+test('draft test preflight groups repeated missing input errors into one action', async () => {
+  const summary = await mount('components/WorkflowConfigurationError.jsx', 'draftTestBlocker', {
+    canvas: { nodes: [
+      { id: 'status', setting: { variable: 'payment_status' } },
+      { id: 'summary', bindings: { input: { source: 'template', parts: [
+        { source: 'input', field: 'invoice_no' },
+        { source: 'input', field: 'customer_name' },
+      ] } } },
+    ] },
+    issues: [
+      { node_id: 'status', field: 'variable', code: 'UNDECLARED_CONDITION_INPUT' },
+      { node_id: 'summary', field: 'bindings.input', code: 'UNDECLARED_WORKFLOW_INPUT' },
+      { node_id: 'summary', field: 'bindings.input', code: 'UNDECLARED_WORKFLOW_INPUT' },
+    ],
+  })
+  assert.deepEqual(summary.render(), {
+    message: 'Add these workflow inputs before testing: payment_status, invoice_no, customer_name.',
+    editInputs: true,
+    missingFields: ['payment_status', 'invoice_no', 'customer_name'],
+  })
+  summary.dispose()
+})
+
+test('workflow inputs shows compact rows and saves values from collapsed fields', async () => {
+  const saves = []
+  const view = await mount('components/WorkflowInputContractDialog.jsx', 'WorkflowInputContractDialog', {
+    inputs: { invoice_no: { label: 'Invoice number', kind: 'string', required: true } },
+    suggested: {
+      payment_status: { label: 'Payment status', kind: 'string', required: true, suggestedChoices: ['paid', 'overdue'] },
+    },
+    continueToTest: true,
+    onSave: (inputs) => saves.push(inputs),
+  })
+  try {
+    const rows = () => nodes(view.render(), (item) => item.props?.className === 'workflow-input-contract-summary')
+    assert.equal(rows().length, 2)
+    assert.ok(rows().every((item) => !item.props['aria-expanded']))
+    assert.equal(nodes(view.render(), (item) => item.type === 'input').length, 0)
+    rows()[0].props.onClick()
+    button(view.render(), 'Use suggested choices').props.onClick()
+    rows()[1].props.onClick()
+    assert.deepEqual(rows().map((item) => item.props['aria-expanded']), [false, true])
+    await nodes(view.render(), (item) => item.type === 'form')[0].props.onSubmit({ preventDefault() {} })
+    assert.deepEqual(saves[0].payment_status.choices, ['paid', 'overdue'])
+    assert.equal(saves[0].invoice_no.label, 'Invoice number')
+  } finally {
+    view.dispose()
+  }
+})
+
+test('the run form marks required inputs and omits editing controls when no inputs exist', async () => {
+  const props = {
+    fields: [
+      { name: 'invoice_no', label: 'Invoice number', kind: 'string', required: true },
+      { name: 'amount', label: 'Amount', kind: 'number', required: true, default: 10 },
+    ],
+    input: { mode: 'fields', values: {} },
+  }
+  const view = await mount('components/WorkflowRunInputFields.jsx', 'WorkflowRunInputFields', props)
+  try {
+    assert.equal(field(view.render(), 'Invoice number').props['aria-required'], true)
+    assert.equal(field(view.render(), 'Amount').props['aria-required'], undefined)
+    assert.ok(button(view.render(), 'Edit as JSON'))
+    props.fields = []
+    assert.equal(view.render(), null)
+  } finally {
+    view.dispose()
+  }
 })
 
 test('analytics loads published snapshot definitions and resets version/entry when changing mode', async () => {
@@ -210,6 +461,17 @@ test('analytics loads published snapshot definitions and resets version/entry wh
   const reportRequest = requests.filter((url) => url.includes('/report?')).at(-1)
   assert.equal(new URLSearchParams(reportRequest.split('?')[1]).get('mode'), 'draft')
   assert.equal(new URLSearchParams(reportRequest.split('?')[1]).has('version'), false)
+  const button = (label) => nodes(view.render(), (node) => node.type === 'button' && text(node).includes(label))[0]
+  await button('Export PDF').props.onClick()
+  const preview = nodes(view.render(), (node) => node.type === 'iframe')[0]
+  assert.match(preview.props.srcDoc, /Workflow analytics/)
+  assert.equal(button('Print / Save as PDF').props.disabled, true)
+  let printed = false
+  preview.props.ref.current = { contentWindow: { focus() {}, print() { printed = true } } }
+  preview.props.onLoad()
+  assert.equal(button('Print / Save as PDF').props.disabled, false)
+  button('Print / Save as PDF').props.onClick()
+  assert.equal(printed, true)
   view.dispose()
 })
 

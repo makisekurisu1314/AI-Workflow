@@ -159,7 +159,7 @@ test('execution history supports pagination and opens results', async () => {
   const rows = Array.from({ length: 20 }, (_, index) => ({ id: `run-${index}`, status: 'completed', created_at: '2026-11-09T00:00:00Z' }))
   const view = await mount('components/TaskDetailsTools.jsx', 'TaskDetailsTools', { task, canManage: false, userId: 'u', selectedAttachments: [] }, async (path) => {
     requests.push(path)
-    return path.startsWith('/api/executions/') ? { status: 'completed', nodes: [{ node_id: 'n', status: 'completed', outputs: { message: 'sent' } }] } : rows
+    return path.startsWith('/api/executions/') ? { status: 'completed', nodes: [{ node_id: 'n', status: 'completed', output: { message: 'sent' } }] } : rows
   })
   await view.flush()
   assert.equal(nodes(view.render(), (node) => node.type === 'button' && text(node) === 'Edit task').length, 0)

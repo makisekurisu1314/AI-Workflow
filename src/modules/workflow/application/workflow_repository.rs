@@ -2,14 +2,47 @@ use async_trait::async_trait;
 
 use crate::{
     modules::{
-        audit::domain::AuditEvent, workflow::domain::Workflow,
+        audit::domain::AuditEvent,
+        workflow::domain::{Workflow, entities::WorkflowFolder},
         workspace::domain::WorkspacePermission,
     },
-    shared::types::id::{UserId, WorkflowId, WorkspaceId},
+    shared::types::id::{UserId, WorkflowFolderId, WorkflowId, WorkspaceId},
 };
 
 #[async_trait]
 pub trait WorkflowRepository: Send + Sync {
+    async fn list_folders(
+        &self,
+        workspace: WorkspaceId,
+        after: Option<WorkflowFolderId>,
+        limit: u32,
+    ) -> Result<Vec<WorkflowFolder>, WorkflowRepositoryError>;
+    async fn create_folder(
+        &self,
+        folder: &WorkflowFolder,
+        actor: UserId,
+        event: AuditEvent,
+    ) -> Result<(), WorkflowRepositoryError>;
+    async fn rename_folder(
+        &self,
+        folder: &WorkflowFolder,
+        actor: UserId,
+        event: AuditEvent,
+    ) -> Result<(), WorkflowRepositoryError>;
+    async fn delete_folder(
+        &self,
+        workspace: WorkspaceId,
+        folder: WorkflowFolderId,
+        actor: UserId,
+        event: AuditEvent,
+    ) -> Result<(), WorkflowRepositoryError>;
+    async fn move_to_folder(
+        &self,
+        workflow: &Workflow,
+        folder: Option<WorkflowFolderId>,
+        actor: UserId,
+        event: AuditEvent,
+    ) -> Result<Workflow, WorkflowRepositoryError>;
     async fn publish(
         &self,
         workflow: WorkflowId,
@@ -55,8 +88,19 @@ pub trait WorkflowRepository: Send + Sync {
         workflow: &Workflow,
         actor: UserId,
         permission: WorkspacePermission,
+        write: WorkflowWrite,
         event: AuditEvent,
     ) -> Result<Workflow, WorkflowRepositoryError>;
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum WorkflowWrite {
+    Create,
+    Metadata,
+    Delete,
+    Inputs,
+    Canvas,
+    Restore,
 }
 
 #[derive(Debug)]
@@ -64,6 +108,8 @@ pub enum WorkflowRepositoryError {
     AlreadyPublished,
     VersionNotFound,
     VersionCapacity,
+    FolderNotFound,
+    FolderNameTaken,
     Storage,
     NotFound,
     Forbidden,

@@ -49,11 +49,12 @@ GET node-types 会返回 duration_hint。基础模型只描述节点本身的执
   ],
   "edges": [],
   "variables": {},
+  "inputs": {},
   "input": {}
 }
 ```
 
-这是完整画布快照，不是增量 patch。客户端为未保存节点生成稳定的 ULID，在编辑期间保留 ID；节点不需要名称或坐标。setting、bindings、edges、variables、input 可省略。输入覆盖同名 variables。variables/input 目前只接受字符串值。
+这是完整画布快照。客户端为未保存节点生成稳定的 ULID，在编辑期间保留 ID。节点不需要名称或坐标。setting、bindings、edges、variables、input 可省略。`inputs` 必须携带与当前画布一致的输入契约，无输入时传 `{}`。`input` 是可选的预估样本，覆盖同名 variables，并补上契约中声明的默认值。variables 仅接受字符串。
 
 上述节点尚未配置连接、频道及消息，但仍可返回基础耗时。节点部分 data 内容如下；最终 total 还会根据当前队列调整，完整字段见 OpenAPI：
 
@@ -180,6 +181,7 @@ $body = @{
         setting = @{}
     })
     edges = @()
+    inputs = @{}
 } | ConvertTo-Json -Depth 20 -Compress
 $result = Invoke-RestMethod "$base/api/workspaces/$workspaceId/canvas/estimate" -Method Post -Headers $headers -ContentType "application/json" -Body $body
 $result.data | ConvertTo-Json -Depth 20

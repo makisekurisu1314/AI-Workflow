@@ -2,7 +2,8 @@ import { AnalyticsScopeFields } from './AnalyticsScopeFields'
 import { WorkflowRecommendations } from './WorkflowRecommendations'
 import { getTriggerNodes } from '../utils/workflowGraph'
 import { FormFeedback } from './FormFeedback'
-import React, { useEffect, useState } from 'react'
+import { DialogShell } from './DialogShell'
+import React, { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { Icon } from './Icon'
 import { ExecutionTrendChart } from './ExecutionTrendChart'
@@ -24,6 +25,10 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
   const [analyticsError, setAnalyticsError] = useState('')
   const [analyticsLoading, setAnalyticsLoading] = useState(false)
   const [analyticsReportBusy, setAnalyticsReportBusy] = useState(false)
+  const [reportPreview, setReportPreview] = useState('')
+  const [reportPreviewReady, setReportPreviewReady] = useState(false)
+  const [printError, setPrintError] = useState('')
+  const reportFrame = useRef(null)
   const [recommendationType, setRecommendationType] = useState('performance')
   const [recommendations, setRecommendations] = useState(null)
   const [recommendationBusy, setRecommendationBusy] = useState(false)
@@ -140,16 +145,6 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
 
   async function downloadAnalyticsReport() {
     if (!analyticsWorkflow || analyticsReportBusy) return
-    const printFrame = document.createElement('iframe')
-    printFrame.setAttribute('aria-hidden', 'true')
-    printFrame.title = 'Workflow analytics PDF print view'
-    printFrame.style.position = 'fixed'
-    printFrame.style.width = '0'
-    printFrame.style.height = '0'
-    printFrame.style.border = '0'
-    printFrame.style.right = '0'
-    printFrame.style.bottom = '0'
-    document.body.appendChild(printFrame)
     setAnalyticsReportBusy(true)
     setAnalyticsError('')
     try {
@@ -158,23 +153,24 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
         { responseType: 'blob' },
       )
       const report = JSON.parse(await blob.text())
-      const frameWindow = printFrame.contentWindow
-      frameWindow.document.open()
-      frameWindow.document.write(
-        workflowReportHtml(report, analyticsWorkflow.name),
-      )
-      frameWindow.document.close()
-      const cleanup = () => window.setTimeout(() => printFrame.remove(), 1000)
-      frameWindow.addEventListener('afterprint', cleanup, { once: true })
-      window.setTimeout(() => {
-        frameWindow.focus()
-        frameWindow.print()
-      }, 350)
+      setReportPreviewReady(false)
+      setPrintError('')
+      setReportPreview(workflowReportHtml(report, analyticsWorkflow.name))
     } catch (error) {
-      printFrame.remove()
-      setAnalyticsError(error.message)
+      setAnalyticsError(error.message || 'Could not prepare the PDF report.')
     } finally {
       setAnalyticsReportBusy(false)
+    }
+  }
+
+  function printAnalyticsReport() {
+    setPrintError('')
+    try {
+      const frameWindow = reportFrame.current.contentWindow
+      frameWindow.focus()
+      frameWindow.print()
+    } catch {
+      setPrintError('Could not open the print dialog. Please try again.')
     }
   }
 
@@ -376,6 +372,24 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
               <p className="muted">No node execution data for this period.</p>
             )}
       </section>
+      {reportPreview && (
+        <DialogShell
+          title="Analytics report"
+          description="Choose Save as PDF in your browser’s print dialog."
+          dialogClassName="workspace-action-dialog workflow-report-dialog"
+          onClose={() => setReportPreview('')}
+        >
+          <iframe ref={reportFrame} className="workflow-report-preview" title="Analytics report preview"
+            srcDoc={reportPreview} onLoad={() => setReportPreviewReady(true)} />
+          <div className="workflow-report-actions">
+            <FormFeedback error={printError} />
+            <button className="button button-primary" type="button" disabled={!reportPreviewReady}
+              onClick={printAnalyticsReport}>
+              Print / Save as PDF
+            </button>
+          </div>
+        </DialogShell>
+      )}
     </div>
   )
 }

@@ -14,6 +14,16 @@ export function getTriggerNodes(canvas, definitions = canvas?.node_definitions |
   )
 }
 
+export function applyPublishedVersion(workflow, version) {
+  if (workflow?.id !== version.workflow_id || workflow.published_version > version.version)
+    return workflow
+  return {
+    ...workflow,
+    published_version: version.version,
+    revision: Math.max(workflow.revision, version.published_revision),
+  }
+}
+
 export function edgeIdentity(edge) {
   return [edge.source_node_id, edge.source_port, edge.target_node_id, edge.target_port].join('|')
 }

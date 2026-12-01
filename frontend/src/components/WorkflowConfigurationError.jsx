@@ -1,5 +1,39 @@
 import React from 'react'
 
+export function draftTestBlocker({ canvas, issues = [], graphErrors = [] }) {
+  const inputIssues = new Set(['UNDECLARED_WORKFLOW_INPUT', 'UNDECLARED_CONDITION_INPUT', 'OPTIONAL_WORKFLOW_INPUT'])
+  if (issues.some((issue) => inputIssues.has(issue.code))) {
+    const declared = canvas?.inputs || {}
+    const missing = new Set()
+    for (const issue of issues) {
+      if (!inputIssues.has(issue.code)) continue
+      const node = canvas?.nodes?.find((item) => item.id === issue.node_id)
+      const binding = node?.bindings?.[issue.field?.replace(/^bindings\./, '')]
+      const fields = issue.code === 'UNDECLARED_CONDITION_INPUT'
+        ? [node?.setting?.variable]
+        : (binding?.source === 'template' ? binding.parts : [binding])
+            .filter((part) => part?.source === 'input').map((part) => part.field)
+      for (const field of fields) {
+        if (field && !Object.hasOwn(declared, field)) missing.add(field)
+      }
+    }
+    return {
+      message: missing.size
+        ? `Add these workflow inputs before testing: ${[...missing].join(', ')}.`
+        : 'Check the required fields, types, and defaults in Workflow inputs before testing.',
+      editInputs: true,
+      missingFields: [...missing],
+    }
+  }
+  const issue = issues[0]
+  const node = canvas?.nodes?.find((item) => item.id === issue?.node_id)
+  return {
+    message: node ? `Check ${node.name || node.node_type} before testing. ${issue.message || ''}`.trim()
+      : graphErrors[0] || 'Check the draft configuration before testing.',
+    nodeId: node?.id,
+  }
+}
+
 export function workflowErrorMessage(
   error,
   canvas,

@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { Icon } from './Icon'
 import { DialogShell } from './DialogShell'
 import { formatDate, formatTime, humanizeKind } from '../utils/format'
+import { activityDetail } from '../utils/activityDetails'
 
 export function WorkspaceActivityDialog({
   items = [],
@@ -51,13 +52,7 @@ export function WorkspaceActivityDialog({
           </p>
         )}
         <div className="home-activity-list">
-          {visibleItems.map((item) => {
-            const detail =
-              item.operation ||
-              [item.resource_type?.replaceAll('_', ' '), item.resource_id]
-                .filter(Boolean)
-                .join(' · ')
-            return (
+          {visibleItems.map((item) => (
               <article
                 className="home-activity-row"
                 key={`${item.workspace_id}:${item.id}`}
@@ -82,7 +77,7 @@ export function WorkspaceActivityDialog({
                       {item.outcome || 'success'}
                     </span>
                   </div>
-                  <p>{detail || 'Workspace activity'}</p>
+                  <p>{activityDetail(item)}</p>
                   <small>
                     {item.actor_name || 'Unknown'} ·{' '}
                     {item.workspace_name || 'Workspace'} ·{' '}
@@ -91,8 +86,7 @@ export function WorkspaceActivityDialog({
                   </small>
                 </div>
               </article>
-            )
-          })}
+          ))}
           {!visibleItems.length && (
             <div className="reference-empty">
               {loading

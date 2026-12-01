@@ -46,6 +46,7 @@ pub enum ExecutionError {
     Forbidden,
     Conflict,
     InvalidInput,
+    InputContract(String),
     Capacity,
     Unsupported,
 }

@@ -186,6 +186,11 @@ impl From<Error> for ApiError {
                 "Execution details have been archived",
             ),
             Error::Validation(error) => return error.into(),
+            Error::InputContract(message) => return Self::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "EXECUTION_INPUT_CONTRACT",
+                "Workflow input does not match its contract",
+            ).with_details(serde_json::json!({ "message": message })),
             Error::InvalidInput => (
                 StatusCode::BAD_REQUEST,
                 "INVALID_EXECUTION_INPUT",

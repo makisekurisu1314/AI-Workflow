@@ -1,7 +1,7 @@
 import { useDismissableLayer } from '../hooks/useDismissableLayer'
 import { readSiteAppearance } from '../utils/appearance'
 import { SignOutDialog } from '../components/SignOutDialog'
-import { WorkflowTestResult } from '../components/WorkflowTestResult'
+import { WorkflowDraftTestPanel } from '../components/WorkflowTestResult'
 import { LoadingState } from '../components/LoadingState'
 import { createRequestKey } from '../utils/requestKey'
 import { ConfirmationDialog } from '../components/ConfirmationDialog'
@@ -14,10 +14,15 @@ import React, {
   useState,
 } from 'react'
 import { api, apiStream, refreshAccessToken } from '../api'
-import { workflowErrorMessage } from '../components/WorkflowConfigurationError'
+import { draftTestBlocker, workflowErrorMessage } from '../components/WorkflowConfigurationError'
 import { useAuth } from '../auth/AuthContext'
 import { CreateModal } from '../components/CreateModal'
 import { DialogShell } from '../components/DialogShell'
+import { FormFeedback } from '../components/FormFeedback'
+import { WorkflowRunInputFields } from '../components/WorkflowRunInputFields'
+import { WorkflowInputContractDialog } from '../components/WorkflowInputContractDialog'
+import { buildWorkflowInput, declaredWorkflowInputs, suggestMissingWorkflowInputs } from '../utils/workflowRunInputs'
+import { applyPublishedVersion, getTriggerNodes } from '../utils/workflowGraph'
 import { WorkspaceActivityDialog } from '../components/WorkspaceActivityDialog'
 import WorkflowAiBuilderDialog from '../components/WorkflowAiBuilderDialog'
 import WorkflowAiEditDialog from '../components/WorkflowAiEditDialog'
@@ -125,6 +130,18 @@ function routePath(
   return '/'
 }
 
+async function listById(path, signal) {
+  const items = []
+  const limit = 100
+  let page = await api(`${path}?limit=${limit}`, { signal })
+  while (page?.length) {
+    items.push(...page)
+    if (page.length < limit) break
+    page = await api(`${path}?limit=${limit}&after=${encodeURIComponent(page.at(-1).id)}`, { signal })
+  }
+  return items
+}
+
 export default function AppShell({ session }) {
   const { signOut, signOutAll, updateProfile, changePassword } = useAuth()
   const user = session?.user || {}
@@ -158,24 +175,23 @@ export default function AppShell({ session }) {
   const [, setWorkflowLogoRevision] = useState(0)
   const [workflowLogoDialogOpen, setWorkflowLogoDialogOpen] = useState(false)
   const [workflowTriggerStatuses, setWorkflowTriggerStatuses] = useState({})
-  const [workflowOrganization, setWorkflowOrganization] = useState({
-    folders: [],
-    assignments: {},
-  })
+  const [workflowFolderData, setWorkflowFolderData] = useState(null)
   const [workflowFolderFilter, setWorkflowFolderFilter] = useState('all')
   const [workflowPage, setWorkflowPage] = useState(1)
   const [membersPage, setMembersPage] = useState(1)
   const [workflowColumns, setWorkflowColumns] = useState(1)
   const workflowGridRef = useRef(null)
-  const [createFolderOpen, setCreateFolderOpen] = useState(false)
+  const [folderNameDialog, setFolderNameDialog] = useState(null)
+  const [folderToDelete, setFolderToDelete] = useState(null)
   const [newFolderName, setNewFolderName] = useState('')
+  const [folderSaving, setFolderSaving] = useState(false)
+  const [folderError, setFolderError] = useState('')
   const [notifications, setNotifications] = useState([])
   const [unreadNotificationCount, setUnreadNotificationCount] = useState(0)
   const [homeActivity, setHomeActivity] = useState([])
   const [homeActivityLoading, setHomeActivityLoading] = useState(false)
   const [homeActivityError, setHomeActivityError] = useState(false)
   const [homeActivityOpen, setHomeActivityOpen] = useState(false)
-  const [workspaceActivity, setWorkspaceActivity] = useState([])
   const [workspaceAuditActivity, setWorkspaceAuditActivity] = useState([])
   const [members, setMembers] = useState([])
   const [workspaceRoles, setWorkspaceRoles] = useState([])
@@ -222,6 +238,16 @@ export default function AppShell({ session }) {
   const [confirmRestoreVersion, setConfirmRestoreVersion] = useState(false)
   const [testingWorkflow, setTestingWorkflow] = useState(false)
   const [testRun, setTestRun] = useState(null)
+  const [testPanel, setTestPanel] = useState('collapsed')
+  const testStatusButton = useRef(null)
+  const draftTest = !routeWorkflowVersion && testRun?.workflow_id === routeWorkflowId ? testRun : null
+  const showTestStatus = Boolean(draftTest && testPanel === 'hidden')
+  const [testInputDialog, setTestInputDialog] = useState(null)
+  const [inputContractDraft, setInputContractDraft] = useState(null)
+  const [testInput, setTestInput] = useState({ mode: 'fields', values: {} })
+  const [testEntry, setTestEntry] = useState('')
+  const [testInputError, setTestInputError] = useState('')
+  const [testBlocker, setTestBlocker] = useState(null)
   const [workflowAnalyticsOpen, setWorkflowAnalyticsOpen] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -243,7 +269,9 @@ export default function AppShell({ session }) {
     setWorkspaceSettingsBackgroundColor,
   ] = useState(logoColorPresets[0].background)
   const [workflowModal, setWorkflowModal] = useState(false)
-  const [workflowAiBuilderOpen, setWorkflowAiBuilderOpen] = useState(false)
+  const [aiBuilderWorkspace, setAiBuilderWorkspace] = useState(null)
+  const [aiWorkspaceOptions, setAiWorkspaceOptions] = useState(null)
+  const [checkingAiWorkspaces, setCheckingAiWorkspaces] = useState(false)
   const [workflowAiEditOpen, setWorkflowAiEditOpen] = useState(false)
   const [editingWorkspace, setEditingWorkspace] = useState(null)
   const [deletingWorkspace, setDeletingWorkspace] = useState(null)
@@ -279,6 +307,13 @@ export default function AppShell({ session }) {
   const workspace = workspaceId
     ? workspaces.find((item) => item.id === workspaceId)
     : workspaces[0]
+  const aiBuilderWorkspaceKey = `ai-workflow-builder-workspace:${user.id || user.user_id}`
+  const lastAiBuilderWorkspaceId = aiWorkspaceOptions
+    ? localStorage.getItem(aiBuilderWorkspaceKey)
+    : null
+  const defaultAiBuilderWorkspace = aiWorkspaceOptions?.find((item) => item.id === lastAiBuilderWorkspaceId)
+    || aiWorkspaceOptions?.find((item) => item.id === workspaceId)
+    || aiWorkspaceOptions?.[0]
   const workspacePrefs = workspace
     ? readLogoStyle('workspace', workspace.id)
     : {}
@@ -477,11 +512,11 @@ export default function AppShell({ session }) {
   async function loadWorkspaces() {
     setWorkspacesLoading(true)
     try {
-      const items = await api('/api/workspaces?limit=100')
-      setWorkspaces(items || [])
+      const items = await listById('/api/workspaces')
+      setWorkspaces(items)
       setWorkspaceId((current) => {
         const selected =
-          items?.find((item) => item.id === current) || items?.[0]
+          items.find((item) => item.id === current) || items[0]
         if (selected) localStorage.setItem('ai-workflow-workspace', selected.id)
         return selected?.id || ''
       })
@@ -502,11 +537,8 @@ export default function AppShell({ session }) {
       setWorkflows([])
       return []
     }
-    const items =
-      (await api(
-        `/api/workspaces/${encodeURIComponent(id)}/workflows?limit=100`,
-      )) || []
-    setWorkflows(items)
+    const items = await listById(`/api/workspaces/${encodeURIComponent(id)}/workflows`)
+    if (routeStateRef.current.workspaceId === id) setWorkflows(items)
     return items
   }
 
@@ -721,10 +753,8 @@ export default function AppShell({ session }) {
           setWorkflows([])
           return
         }
-        const items = await api(
-          `/api/workspaces/${encodeURIComponent(workspaceId)}/workflows?limit=100`,
-        )
-        if (active) setWorkflows(items || [])
+        const items = await listById(`/api/workspaces/${encodeURIComponent(workspaceId)}/workflows`)
+        if (active) setWorkflows(items)
       })
       .catch((err) => {
         if (!active) return
@@ -748,35 +778,28 @@ export default function AppShell({ session }) {
   }, [workspaceId, page])
 
   useEffect(() => {
-    if (!workspaceId) return
-    try {
-      const saved = JSON.parse(
-        localStorage.getItem(`workflow-organization:${workspaceId}`) || 'null',
-      )
-      setWorkflowOrganization({
-        folders: saved?.folders || [],
-        assignments: saved?.assignments || {},
-      })
-    } catch {
-      setWorkflowOrganization({ folders: [], assignments: {} })
-    }
     setWorkflowFolderFilter('all')
+    setFolderNameDialog(null)
+    setFolderToDelete(null)
   }, [workspaceId])
+
+  const canReadWorkflowFolders = workspaceMembership?.workspace_id === workspaceId &&
+    (workspaceMembership?.is_owner || workspaceMembership?.permissions?.includes('workflows.read'))
   useEffect(() => {
-    if (!workspaceId) {
-      setWorkspaceActivity([])
-      return
-    }
-    try {
-      setWorkspaceActivity(
-        JSON.parse(
-          localStorage.getItem(`workspace-activity:${workspaceId}`) || '[]',
-        ),
-      )
-    } catch {
-      setWorkspaceActivity([])
-    }
-  }, [workspaceId])
+    if (!canReadWorkflowFolders) return undefined
+    setWorkflowFolderData(null)
+    const controller = new AbortController()
+    listById(`/api/workspaces/${encodeURIComponent(workspaceId)}/workflow-folders`, controller.signal)
+      .then((items) => {
+        if (!controller.signal.aborted) setWorkflowFolderData({ workspaceId, items })
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) setError(err.message || 'Could not load workflow folders.')
+      })
+    return () => controller.abort()
+  }, [workspaceId, canReadWorkflowFolders])
+  const workflowFoldersReady = canReadWorkflowFolders && workflowFolderData?.workspaceId === workspaceId
+  const workflowFolders = workflowFoldersReady ? workflowFolderData.items : []
   useEffect(() => {
     if (!workspaceId || page !== 'workspace' || tab !== 'activity') {
       setWorkspaceAuditActivity([])
@@ -914,7 +937,19 @@ export default function AppShell({ session }) {
 
   useEffect(() => {
     setTestRun(null)
+    setTestPanel('collapsed')
+    setTestInputDialog(null)
+    setTestBlocker(null)
+    setInputContractDraft(null)
   }, [routeWorkflowId, routeWorkflowVersion])
+
+  useEffect(() => {
+    if (draftTest?.status === 'failed') setTestPanel('expanded')
+  }, [draftTest?.id, draftTest?.status])
+
+  useEffect(() => {
+    if (testPanel === 'hidden') testStatusButton.current?.focus()
+  }, [testPanel])
 
   useEffect(() => {
     if (page !== 'editor' || !routeWorkflowId) return
@@ -942,6 +977,7 @@ export default function AppShell({ session }) {
                   nodes: result.nodes || [],
                   edges: result.edges || [],
                   variables: result.variables || {},
+                  inputs: result.inputs || {},
                   node_definitions: result.node_definitions || [],
                 }
               : result,
@@ -990,12 +1026,6 @@ export default function AppShell({ session }) {
           ? items
           : [...items, created],
       )
-      recordWorkspaceActivity(
-        'workspace.created',
-        `Created workspace "${created.name}"`,
-        created.id,
-        created.id,
-      )
       setWorkspaceId(created.id)
       localStorage.setItem('ai-workflow-workspace', created.id)
       writeLogoStyle('workspace', created.id, {
@@ -1026,34 +1056,65 @@ export default function AppShell({ session }) {
     )
     setWorkflows((items) => [created, ...items])
     writeLogoStyle('workflow', created.id, logoColors)
-    recordWorkspaceActivity(
-      'workflow.created',
-      `Created workflow "${created.name || name}"`,
-      created.id,
-    )
-    if (
-      workflowFolderFilter !== 'all' &&
-      workflowOrganization.folders.some(
-        (folder) => folder.id === workflowFolderFilter,
-      )
-    ) {
-      updateWorkflowOrganization((current) => ({
-        ...current,
-        assignments: {
-          ...current.assignments,
-          [created.id]: workflowFolderFilter,
-        },
+    if (workflowFolders.some((folder) => folder.id === workflowFolderFilter)) {
+      try {
+        await moveWorkflowToFolder(created, workflowFolderFilter)
+      } catch (err) {
+        if (routeStateRef.current.workspaceId === workspaceId) {
+          setWorkflowFolderFilter('all')
+          setError(`Workflow created, but it could not be moved into the folder. ${err.message}`)
+        }
+      }
+    }
+  }
+
+  function openAiBuilder(target) {
+    if (!target) return
+    localStorage.setItem(aiBuilderWorkspaceKey, target.id)
+    setAiWorkspaceOptions(null)
+    setAiBuilderWorkspace(target)
+  }
+
+  async function openHomeAiBuilder() {
+    if (!workspaces.length) {
+      setPage('create')
+      return
+    }
+    setCheckingAiWorkspaces(true)
+    setError('')
+    try {
+      const eligible = await Promise.all(workspaces.map(async (item) => {
+        try {
+          const membership = await api(`/api/workspaces/${encodeURIComponent(item.id)}/members/me`)
+          const permissions = membership?.permissions || []
+          return membership?.is_owner ||
+            (permissions.includes('workflows.read') && permissions.includes('workflows.create'))
+            ? item
+            : null
+        } catch (err) {
+          if (err.status === 403 || err.status === 404) return null
+          throw err
+        }
       }))
+      const options = eligible.filter(Boolean)
+      if (options.length === 1) openAiBuilder(options[0])
+      else setAiWorkspaceOptions(options)
+    } catch {
+      setError('Could not check workspace permissions. Try opening AI Builder again.')
+    } finally {
+      setCheckingAiWorkspaces(false)
     }
   }
 
   function handleAiWorkflowCreated(workflow) {
+    const targetId = aiBuilderWorkspace.id
     setWorkflows((items) => [
       workflow,
-      ...items.filter((item) => item.id !== workflow.id),
+      ...(targetId === workspaceId ? items.filter((item) => item.id !== workflow.id) : []),
     ])
-    setWorkflowAiBuilderOpen(false)
-    navigate('editor', 'workflows', workspaceId, workflow.id, true)
+    setAiBuilderWorkspace(null)
+    setWorkspaceId(targetId)
+    navigate('editor', 'workflows', targetId, workflow.id, true)
   }
 
   async function openWorkflow(item) {
@@ -1151,7 +1212,6 @@ export default function AppShell({ session }) {
       const currentCanvas = await api(
         `/api/workflows/${encodeURIComponent(draft.id)}/canvas`,
       )
-      setCanvas(currentCanvas)
       const version = await api(
         `/api/workflows/${encodeURIComponent(draft.id)}/publish`,
         {
@@ -1159,11 +1219,11 @@ export default function AppShell({ session }) {
           body: JSON.stringify({ revision: currentCanvas.workflow.revision }),
         },
       )
-      const updatedWorkflows = await loadWorkflows(workspaceId)
-      setSelectedWorkflow(
-        updatedWorkflows.find((item) => item.id === draft.id) ||
-          currentCanvas.workflow,
-      )
+      setCanvas((current) => current?.workflow?.id === draft.id
+        ? { ...current, workflow: applyPublishedVersion(current.workflow, version) }
+        : current)
+      setSelectedWorkflow((current) => applyPublishedVersion(current, version))
+      setWorkflows((items) => items.map((item) => applyPublishedVersion(item, version)))
       let notice = `Published version ${version.version}.`
       try {
         const activation = await api(
@@ -1185,34 +1245,119 @@ export default function AppShell({ session }) {
     }
   }
 
-  async function runWorkflowTest() {
-    const draft = canvas?.workflow || selectedWorkflow
-    if (!draft?.id || testingWorkflow) return
+  async function loadDraftTest(draftId) {
+    setTestingWorkflow(true)
+    setError('')
+    setTestBlocker(null)
+    try {
+      const path = `/api/workflows/${encodeURIComponent(draftId)}`
+      const [currentCanvas, definitions, validation] = await Promise.all([
+        api(`${path}/canvas`), api(`${path}/node-types`),
+        api(`${path}/validate`, { method: 'POST' }),
+      ])
+      if (validation.revision !== currentCanvas.workflow.revision) {
+        setTestBlocker({ message: 'The draft changed during the check. Choose Test Workflow again.' })
+        return
+      }
+      if (!validation.valid) {
+        setTestBlocker(draftTestBlocker({ canvas: currentCanvas, issues: validation.node_errors, graphErrors: validation.errors }))
+        return
+      }
+      const entries = getTriggerNodes(currentCanvas, definitions)
+      setTestInput({ mode: 'fields', values: {} })
+      setTestInputError('')
+      setTestEntry(entries.length === 1 ? entries[0].id : '')
+      setTestInputDialog({ canvas: { ...currentCanvas, node_definitions: definitions }, entries })
+    } catch (err) {
+      if (Array.isArray(err.details)) setTestBlocker(draftTestBlocker({ canvas, issues: err.details }))
+      else setTestBlocker({ message: err.message || 'Could not check the draft for testing.' })
+    } finally {
+      setTestingWorkflow(false)
+    }
+  }
+
+  async function prepareWorkflowTest() {
+    if (!canvas?.workflow?.id || testingWorkflow) return
+    setTestingWorkflow(true)
+    try {
+      if (!await workflowBuilderRef.current?.saveChanges()) {
+        setTestBlocker({ message: 'Save the draft before starting a test.' })
+        return
+      }
+      await loadDraftTest(canvas.workflow.id)
+    } catch (err) {
+      setTestBlocker({ message: err.message || 'Could not save the draft before testing.' })
+    } finally {
+      setTestingWorkflow(false)
+    }
+  }
+
+  async function openInputContract(resumeTest = false) {
+    if (!canvas?.workflow?.id) return
+    try {
+      if (!await workflowBuilderRef.current?.saveChanges()) return
+      const path = `/api/workflows/${encodeURIComponent(canvas.workflow.id)}`
+      const [draft, definitions] = await Promise.all([
+        api(`${path}/canvas`),
+        resumeTest ? api(`${path}/node-types`) : [],
+      ])
+      const suggested = resumeTest
+        ? suggestMissingWorkflowInputs({ ...draft, node_definitions: definitions }, testBlocker.missingFields || [])
+        : {}
+      setInputContractDraft({ ...draft, resumeTest, suggested })
+    } catch (err) {
+      setError(workflowErrorMessage(err, canvas))
+    }
+  }
+
+  async function saveInputContract(inputs) {
+    const draft = inputContractDraft.workflow
+    const updated = await api(`/api/workflows/${encodeURIComponent(draft.id)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ name: draft.name, revision: draft.revision, inputs }),
+    })
+    setCanvas((current) => current?.workflow?.id === draft.id
+      ? { ...current, workflow: updated, inputs }
+      : current)
+    setSelectedWorkflow(updated)
+    setWorkflows((items) => items.map((item) => item.id === updated.id ? updated : item))
+    setInputContractDraft(null)
+    setTestBlocker(null)
+    if (inputContractDraft.resumeTest) await loadDraftTest(updated.id)
+  }
+
+  async function runWorkflowTest(event) {
+    event.preventDefault()
+    const draft = testInputDialog?.canvas.workflow
+    if (!draft?.id || testingWorkflow || !testInputDialog) return
+    let input
+    try {
+      input = buildWorkflowInput(declaredWorkflowInputs(testInputDialog.canvas), testInput)
+    } catch (err) {
+      setTestInputError(err.message)
+      return
+    }
     setTestingWorkflow(true)
     setTestRun(null)
+    setTestPanel('collapsed')
     setError('')
     setNotice('')
+    let started = false
     try {
-      const saved = await workflowBuilderRef.current?.saveChanges()
-      if (!saved)
-        throw new Error(
-          'Could not save the workflow changes. Fix the save error and try again.',
-        )
-      const currentCanvas = await api(
-        `/api/workflows/${encodeURIComponent(draft.id)}/canvas`,
-      )
-      setCanvas(currentCanvas)
       const run = await api(
         `/api/workflows/${encodeURIComponent(draft.id)}/test-runs`,
         {
           method: 'POST',
           body: JSON.stringify({
-            revision: currentCanvas.workflow.revision,
+            revision: testInputDialog.canvas.workflow.revision,
             request_key: createRequestKey(),
-            input: {},
+            input,
+            entry_node_id: testEntry || null,
           }),
         },
       )
+      started = true
+      setTestInputDialog(null)
       setTestRun(run)
       setNotice(`Test run ${run.status}.`)
 
@@ -1233,95 +1378,74 @@ export default function AppShell({ session }) {
           : `Test run is still ${latestRun.status}.`,
       )
     } catch (err) {
-      setError(workflowErrorMessage(err, canvas))
+      if (!started && err.code === 'EXECUTION_INPUT_CONTRACT') {
+        setTestInputError(err.details?.message || err.message)
+      } else {
+        setTestInputDialog(null)
+        setTestBlocker(Array.isArray(err.details)
+          ? draftTestBlocker({ canvas: testInputDialog.canvas, issues: err.details })
+          : { message: started ? 'The test started, but its latest status could not be loaded.' : err.message })
+      }
     } finally {
       setTestingWorkflow(false)
     }
   }
 
-  function updateWorkflowOrganization(update) {
-    setWorkflowOrganization((current) => {
-      const next = typeof update === 'function' ? update(current) : update
-      if (workspaceId) {
-        localStorage.setItem(
-          `workflow-organization:${workspaceId}`,
-          JSON.stringify(next),
-        )
-      }
-      return next
+  async function createWorkflowFolder(name) {
+    const folder = await api(`/api/workspaces/${encodeURIComponent(workspaceId)}/workflow-folders`, {
+      method: 'POST',
+      body: JSON.stringify({ name }),
     })
-  }
-
-  function recordWorkspaceActivity(
-    kind,
-    details,
-    resourceId,
-    targetWorkspaceId = workspaceId,
-  ) {
-    if (!targetWorkspaceId) return
-    const entry = {
-      id: crypto.randomUUID(),
-      workspace_id: targetWorkspaceId,
-      kind,
-      details,
-      actor_id: user.id || user.user_id || '',
-      actor_name: user.name || user.email || 'You',
-      resource_type: kind.startsWith('workflow.') ? 'workflow' : 'workspace',
-      resource_id: resourceId || '',
-      created_at: new Date().toISOString(),
-    }
-    const storageKey = `workspace-activity:${targetWorkspaceId}`
-    let previous = []
-    try {
-      previous = JSON.parse(localStorage.getItem(storageKey) || '[]')
-    } catch {
-      previous = []
-    }
-    const next = [entry, ...previous].slice(0, 200)
-    localStorage.setItem(storageKey, JSON.stringify(next))
-    if (targetWorkspaceId === workspaceId) setWorkspaceActivity(next)
-  }
-
-  function createWorkflowFolder(name) {
-    const trimmed = name.trim()
-    if (!trimmed) throw new Error('Enter a folder name.')
-    if (
-      workflowOrganization.folders.some(
-        (folder) => folder.name.toLowerCase() === trimmed.toLowerCase(),
-      )
-    ) {
-      throw new Error('A folder with that name already exists.')
-    }
-    const folder = { id: crypto.randomUUID(), name: trimmed }
-    updateWorkflowOrganization((current) => ({
-      ...current,
-      folders: [...current.folders, folder],
-    }))
-    recordWorkspaceActivity(
-      'workspace.folder_created',
-      `Created workflow folder "${trimmed}"`,
-      folder.id,
-    )
+    setWorkflowFolderData((current) => current?.workspaceId === folder.workspace_id
+      ? { ...current, items: [...current.items, folder] }
+      : current)
     return folder.id
   }
 
-  function moveWorkflowToFolder(item, folderId) {
-    updateWorkflowOrganization((current) => {
-      const assignments = { ...current.assignments }
-      if (folderId) assignments[item.id] = folderId
-      else delete assignments[item.id]
-      return { ...current, assignments }
+  function openFolderNameDialog(folder = null) {
+    setNewFolderName(folder?.name || '')
+    setFolderError('')
+    setFolderNameDialog({ folder })
+  }
+
+  async function renameWorkflowFolder(folder, name) {
+    const path = `/api/workspaces/${encodeURIComponent(workspaceId)}/workflow-folders/${encodeURIComponent(folder.id)}`
+    const updated = await api(path, { method: 'PUT', body: JSON.stringify({ name }) })
+    setWorkflowFolderData((current) => current?.workspaceId === updated.workspace_id
+      ? { ...current, items: current.items.map((item) => item.id === updated.id ? updated : item) }
+      : current)
+  }
+
+  async function deleteWorkflowFolder(folder) {
+    const path = `/api/workspaces/${encodeURIComponent(workspaceId)}/workflow-folders/${encodeURIComponent(folder.id)}`
+    await api(path, { method: 'DELETE' })
+    setWorkflowFolderData((current) => current?.workspaceId === workspaceId
+      ? { ...current, items: current.items.filter((item) => item.id !== folder.id) }
+      : current)
+    setWorkflows((items) => items.map((item) => item.folder_id === folder.id ? { ...item, folder_id: null } : item))
+    setSelectedWorkflow((current) => current?.folder_id === folder.id ? { ...current, folder_id: null } : current)
+    setCanvas((current) => current?.workflow?.folder_id === folder.id
+      ? { ...current, workflow: { ...current.workflow, folder_id: null } }
+      : current)
+    setWorkflowFolderFilter((current) => current === folder.id ? 'all' : current)
+    setFolderToDelete(null)
+    setNotice('Folder deleted. Its workflows are in All workflows.')
+  }
+
+  async function moveWorkflowToFolder(item, folderId) {
+    const updated = await api(`/api/workflows/${encodeURIComponent(item.id)}/folder`, {
+      method: 'PUT',
+      body: JSON.stringify({ folder_id: folderId || null }),
     })
-    const folderName = workflowOrganization.folders.find(
-      (folder) => folder.id === folderId,
-    )?.name
-    recordWorkspaceActivity(
-      'workflow.folder_changed',
-      folderName
-        ? `Added "${item.name}" to the "${folderName}" folder`
-        : `Removed "${item.name}" from its folder`,
-      item.id,
-    )
+    const applyFolder = (workflow) => workflow?.id === updated.id
+      ? { ...workflow, folder_id: updated.folder_id }
+      : workflow
+    setWorkflows((items) => items.map(applyFolder))
+    setSelectedWorkflow(applyFolder)
+    setCanvas((current) => current?.workflow?.id === updated.id
+      ? { ...current, workflow: applyFolder(current.workflow) }
+      : current)
+    return updated
   }
 
   async function toggleWorkflow(item, enabled) {
@@ -1351,11 +1475,6 @@ export default function AppShell({ session }) {
       ...current,
       [item.id]: Boolean(updated.enabled),
     }))
-    recordWorkspaceActivity(
-      enabled ? 'workflow.enabled' : 'workflow.disabled',
-      `${enabled ? 'Enabled' : 'Disabled'} workflow "${item.name}"`,
-      item.id,
-    )
     return updated
   }
 
@@ -1383,11 +1502,6 @@ export default function AppShell({ session }) {
     setWorkflows((items) =>
       items.map((item) => (item.id === updated.id ? updated : item)),
     )
-    recordWorkspaceActivity(
-      'workflow.updated',
-      `Updated workflow details for "${updated.name}"`,
-      updated.id,
-    )
   }
 
   async function updateWorkflowDetails(item, name, description) {
@@ -1399,11 +1513,6 @@ export default function AppShell({ session }) {
       items.map((entry) => (entry.id === updated.id ? updated : entry)),
     )
     if (selectedWorkflow?.id === updated.id) setSelectedWorkflow(updated)
-    recordWorkspaceActivity(
-      'workflow.updated',
-      `Updated workflow details for "${updated.name}"`,
-      updated.id,
-    )
   }
 
   async function duplicateWorkflow(item) {
@@ -1411,10 +1520,10 @@ export default function AppShell({ session }) {
       `/api/workflows/${encodeURIComponent(item.id)}/duplicate`,
       {
         method: 'POST',
-        body: JSON.stringify({ name: `Copy of ${item.name}`.slice(0, 100) }),
+        body: JSON.stringify({}),
       },
     )
-    await loadWorkflows(workspaceId)
+    setWorkflows((items) => [copied.workflow, ...items.filter((workflow) => workflow.id !== copied.workflow.id)])
     setNotice(`Created a copy of "${item.name}".`)
     return copied
   }
@@ -1432,11 +1541,6 @@ export default function AppShell({ session }) {
         revision: workflow.revision,
       }),
     })
-    recordWorkspaceActivity(
-      'workflow.deleted',
-      `Deleted workflow "${workflow.name}"`,
-      workflow.id,
-    )
     setWorkflows((items) => items.filter((item) => item.id !== workflow.id))
     setSelectedWorkflow(null)
     setCanvas(null)
@@ -1448,20 +1552,7 @@ export default function AppShell({ session }) {
       method: 'DELETE',
       body: JSON.stringify({ confirmation: 'DELETE', revision: item.revision }),
     })
-    recordWorkspaceActivity(
-      'workflow.deleted',
-      `Deleted workflow "${item.name}"`,
-      item.id,
-    )
     setWorkflows((items) => items.filter((entry) => entry.id !== item.id))
-    updateWorkflowOrganization((current) => {
-      const assignments = { ...current.assignments }
-      delete assignments[item.id]
-      return {
-        ...current,
-        assignments,
-      }
-    })
   }
 
   async function markAllRead() {
@@ -1490,11 +1581,6 @@ export default function AppShell({ session }) {
           method: 'POST',
           body: JSON.stringify({ email: inviteEmail.trim(), role_id: role.id }),
         },
-      )
-      recordWorkspaceActivity(
-        'workspace.invitation_created',
-        `Invited ${inviteEmail.trim()}`,
-        workspaceId,
       )
       setNotice('Invitation email queued.')
       setInviteEmail('')
@@ -1527,11 +1613,6 @@ export default function AppShell({ session }) {
         borderColor: workspaceSettingsBorderColor,
         backgroundColor: workspaceSettingsBackgroundColor,
       })
-      recordWorkspaceActivity(
-        'workspace.updated',
-        `Updated workspace "${updated.name}"`,
-        updated.id,
-      )
       setNotice('Workspace settings saved.')
     } catch (err) {
       setError(err.message)
@@ -1564,11 +1645,6 @@ export default function AppShell({ session }) {
         borderColor: changes.borderColor,
         backgroundColor: changes.backgroundColor,
       })
-      recordWorkspaceActivity(
-        'workspace.updated',
-        `Updated workspace "${updated.name}"`,
-        updated.id,
-      )
       if (workspaceId === item.id) {
         setWorkspaceForm({
           name: updated.name,
@@ -1622,7 +1698,7 @@ export default function AppShell({ session }) {
     const matchesFolder =
       workflowFolderFilter === 'all'
         ? true
-        : workflowOrganization.assignments[item.id] === workflowFolderFilter
+        : item.folder_id === workflowFolderFilter
     return matchesSearch && matchesFolder
   })
   const workflowPageSize = workflowColumns * 3
@@ -1634,9 +1710,9 @@ export default function AppShell({ session }) {
     (workflowPage - 1) * workflowPageSize,
     workflowPage * workflowPageSize,
   )
-  const visiblePublishedWorkflowIds = visibleWorkflows
+  const visiblePublishedWorkflows = visibleWorkflows
     .filter((item) => item.published_version)
-    .map((item) => item.id)
+    .map((item) => `${item.id}:${item.published_version}`)
     .join(',')
   const memberRows = members
   const membersPageSize = 10
@@ -1704,7 +1780,7 @@ export default function AppShell({ session }) {
     workspaceMembership?.workspace_id === workspaceId &&
     (workspaceMembership?.is_owner ||
       workspaceMembership?.permissions?.includes('workflows.publish'))
-  const workflowMembershipReady =
+  const workspaceMembershipReady =
     workspaceMembership?.workspace_id === workspaceId
   const canExecuteWorkflow =
     workspaceMembership?.workspace_id === workspaceId &&
@@ -1714,48 +1790,55 @@ export default function AppShell({ session }) {
     if (
       page !== 'workspace' ||
       tab !== 'workflows' ||
-      !workflowMembershipReady ||
-      !visiblePublishedWorkflowIds
+      !workspaceMembershipReady ||
+      !visiblePublishedWorkflows
     )
       return undefined
-    const workflowIds = visiblePublishedWorkflowIds.split(',')
+    const versions = visiblePublishedWorkflows.split(',').map((item) => item.split(':'))
     let active = true
     const controllers = []
     setWorkflowTriggerStatuses((current) => ({
       ...current,
-      ...Object.fromEntries(workflowIds.map((id) => [id, 'checking'])),
+      ...Object.fromEntries(versions.map(([id]) => [id, 'checking'])),
     }))
-    if (!canPublishWorkflow) {
-      setWorkflowTriggerStatuses((current) => ({
-        ...current,
-        ...Object.fromEntries(workflowIds.map((id) => [id, 'no_access'])),
-      }))
-      return undefined
-    }
-    async function loadTriggerStatus(id) {
+    async function loadTriggerStatus([id, version]) {
+      const path = `/api/workflows/${encodeURIComponent(id)}`
+      const updateStatus = (status) => {
+        if (active) setWorkflowTriggerStatuses((current) => ({ ...current, [id]: status }))
+      }
+      let snapshotLoaded = false
       for (let attempt = 0; attempt < 3; attempt += 1) {
         if (!active) return
         const controller = new AbortController()
         controllers.push(controller)
         const timeout = window.setTimeout(() => controller.abort(), 5000)
         try {
-          const activation = await api(
-            `/api/workflows/${encodeURIComponent(id)}/triggers`,
-            { signal: controller.signal },
-          )
-          if (active)
-            setWorkflowTriggerStatuses((current) => ({
-              ...current,
-              [id]: Boolean(activation.enabled),
-            }))
+          const options = { signal: controller.signal }
+          if (!snapshotLoaded) {
+            const snapshot = await api(`${path}/versions/${encodeURIComponent(version)}`, options)
+            if (!active) return
+            const triggers = getTriggerNodes(snapshot)
+            const definitions = snapshot.node_definitions || []
+            if (triggers.length && triggers.every((node) => definitions.some((definition) =>
+              definition.node_type === node.node_type && definition.version === node.node_type_version
+              && definition.execution?.trigger === 'manual',
+            ))) {
+              updateStatus('manual_only')
+              return
+            }
+            snapshotLoaded = true
+          }
+          if (!canPublishWorkflow) {
+            updateStatus('no_access')
+            return
+          }
+          const activation = await api(`${path}/triggers`, options)
+          updateStatus(Boolean(activation.enabled))
           return
         } catch (err) {
           if (!active) return
           if (err.status === 404) {
-            setWorkflowTriggerStatuses((current) => ({
-              ...current,
-              [id]: false,
-            }))
+            updateStatus(snapshotLoaded ? false : 'unavailable')
             return
           }
           if (err.status === 403) {
@@ -1787,14 +1870,13 @@ export default function AppShell({ session }) {
         }
       }
     }
-    const queue = [...workflowIds]
+    const queue = [...versions]
     async function loadWorker() {
       while (active && queue.length) {
-        const id = queue.shift()
-        await loadTriggerStatus(id)
+        await loadTriggerStatus(queue.shift())
       }
     }
-    const workerCount = Math.min(3, workflowIds.length)
+    const workerCount = Math.min(3, versions.length)
     for (let index = 0; index < workerCount; index += 1) {
       void loadWorker()
     }
@@ -1806,9 +1888,9 @@ export default function AppShell({ session }) {
     page,
     tab,
     workspaceId,
-    workflowMembershipReady,
+    workspaceMembershipReady,
     canPublishWorkflow,
-    visiblePublishedWorkflowIds,
+    visiblePublishedWorkflows,
   ])
   const canUpdateWorkspace =
     workspaceMembership?.workspace_id === workspaceId &&
@@ -1840,11 +1922,12 @@ export default function AppShell({ session }) {
     hasWorkspacePermission('workflows.read') &&
     hasWorkspacePermission('workflows.create')
 
+  const tabAllowed = tabs.includes(tab)
   useEffect(() => {
-    if (page === 'workspace' && !tabs.includes(tab)) {
-      setTab(tabs[0] || 'dashboard')
-    }
-  }, [workspaceMembership, workspaceId, page, tab])
+    if (page !== 'workspace' || !workspaceMembershipReady || tabAllowed) return
+    window.history.replaceState(window.history.state, '', routePath('workspace', workspaceId))
+    setTabState('dashboard')
+  }, [page, workspaceId, workspaceMembershipReady, tabAllowed])
 
   return (
     <div
@@ -2074,13 +2157,10 @@ export default function AppShell({ session }) {
                     <>
                       <button
                         className="button button-outline"
-                        onClick={() => {
-                          if (workspace)
-                            (setTab('workflows'), setPage('workspace'))
-                          else setPage('create')
-                        }}
+                        disabled={workspacesLoading || checkingAiWorkspaces}
+                        onClick={openHomeAiBuilder}
                       >
-                        <Icon name="spark" /> Use AI Builder
+                        <Icon name="spark" /> {checkingAiWorkspaces ? 'Checking workspaces…' : 'Use AI Builder'}
                       </button>
                       <button
                         className="button button-outline"
@@ -2426,8 +2506,7 @@ export default function AppShell({ session }) {
                     workspaceId={workspaceId}
                     onImported={() => loadWorkflows(workspaceId)}
                     workflows={workflows}
-                    folders={workflowOrganization.folders}
-                    assignments={workflowOrganization.assignments}
+                    folders={workflowFolders}
                     folderFilter={workflowFolderFilter}
                     onFolderFilterChange={(value) => {
                       setWorkflowFolderFilter(value)
@@ -2440,7 +2519,7 @@ export default function AppShell({ session }) {
                     }}
                     canCreateWorkflow={canCreateWorkflow}
                     onCreateWorkflow={() => setWorkflowModal(true)}
-                    onOpenAiBuilder={() => setWorkflowAiBuilderOpen(true)}
+                    onOpenAiBuilder={() => openAiBuilder(workspace)}
                     matchedWorkflows={matchedWorkflows}
                     visibleWorkflows={visibleWorkflows}
                     workflowGridRef={workflowGridRef}
@@ -2448,7 +2527,7 @@ export default function AppShell({ session }) {
                     onTriggerStatusChange={(id, enabled) =>
                       setWorkflowTriggerStatuses((current) => ({
                         ...current,
-                        [id]: enabled,
+                        [id]: current[id] === 'manual_only' ? 'manual_only' : enabled,
                       }))
                     }
                     onOpenWorkflow={openWorkflow}
@@ -2461,17 +2540,16 @@ export default function AppShell({ session }) {
                       'workflows.execute',
                     )}
                     onToggle={toggleWorkflow}
-                    onMoveToFolder={moveWorkflowToFolder}
-                    onCreateFolder={createWorkflowFolder}
+                    onMoveToFolder={canEditWorkflow && workflowFoldersReady ? moveWorkflowToFolder : undefined}
+                    onCreateFolder={canCreateWorkflow && workflowFoldersReady ? createWorkflowFolder : undefined}
                     notifications={notifications}
                     page={workflowPage}
                     pageCount={workflowPageCount}
                     pageSize={workflowPageSize}
                     onPageChange={setWorkflowPage}
-                    onAddFolder={() => {
-                      setNewFolderName('')
-                      setCreateFolderOpen(true)
-                    }}
+                    onAddFolder={canCreateWorkflow && workflowFoldersReady ? () => openFolderNameDialog() : undefined}
+                    onRenameFolder={canEditWorkflow && workflowFoldersReady ? openFolderNameDialog : undefined}
+                    onDeleteFolder={canEditWorkflow && workflowFoldersReady ? setFolderToDelete : undefined}
                   />
                 )}
                 {tab === 'tasks' && (
@@ -2518,16 +2596,9 @@ export default function AppShell({ session }) {
                     notifications={notifications.filter(
                       (item) => item.workspace_id === workspace.id,
                     )}
-                    activity={[
-                      ...workspaceAuditActivity,
-                      ...workspaceActivity.filter((item) =>
-                        [
-                          'workspace.folder_created',
-                          'workflow.folder_changed',
-                        ].includes(item.kind),
-                      ),
-                    ]}
+                    activity={workspaceAuditActivity}
                     workflows={workflows}
+                    folders={workflowFolders}
                     workspace={workspace}
                     members={members}
                     currentUser={user}
@@ -2654,7 +2725,6 @@ export default function AppShell({ session }) {
                     navigate('workspace', 'tasks', workspaceId)
                     return
                   }
-                  setPage('workspace')
                   setTab(routeWorkflowVersion ? 'activity' : 'workflows')
                 }}
               >
@@ -2696,6 +2766,9 @@ export default function AppShell({ session }) {
                 </div>
                 {canEditWorkflow && !routeWorkflowVersion && (
                   <div className="editor-actions">
+                    <button className="button button-outline button-compact" type="button"
+                      onClick={() => openInputContract()} disabled={!canvas || testingWorkflow}
+                    >Workflow inputs</button>
                     <button
                       className="button button-outline button-compact"
                       type="button"
@@ -2709,16 +2782,23 @@ export default function AppShell({ session }) {
                       <Icon name="spark" size={14} /> AI Edit
                     </button>
                     <button
+                      ref={testStatusButton}
                       className="button button-outline button-compact"
-                      onClick={runWorkflowTest}
-                      disabled={testingWorkflow || !canExecuteWorkflow}
+                      type="button"
+                      onClick={showTestStatus ? () => setTestPanel('expanded') : prepareWorkflowTest}
+                      disabled={!showTestStatus && (testingWorkflow || !canExecuteWorkflow)}
+                      aria-expanded={showTestStatus ? false : undefined}
                       title={
-                        !canExecuteWorkflow
+                        showTestStatus
+                          ? 'Open draft test results'
+                          : !canExecuteWorkflow
                           ? 'You need workflows.execute permission.'
                           : 'Runs the current draft and can make real external API calls.'
                       }
                     >
-                      {testingWorkflow ? 'Running test' : 'Test Workflow'}
+                      {showTestStatus
+                        ? `Test ${draftTest.status === 'completed' ? 'passed' : draftTest.status}`
+                        : testingWorkflow && !draftTest ? 'Preparing test…' : 'Test Workflow'}
                     </button>
                     <button
                       className="button button-outline button-compact"
@@ -2751,14 +2831,9 @@ export default function AppShell({ session }) {
                       }
                       canExecuteWorkflow={canExecuteWorkflow}
                       onToggle={toggleWorkflow}
-                      onFolder={moveWorkflowToFolder}
-                      onCreateFolder={createWorkflowFolder}
-                      folders={workflowOrganization.folders}
-                      folderId={
-                        workflowOrganization.assignments[
-                          (canvas?.workflow || selectedWorkflow)?.id
-                        ] || ''
-                      }
+                      onFolder={canEditWorkflow && workflowFoldersReady ? moveWorkflowToFolder : undefined}
+                      onCreateFolder={canCreateWorkflow && workflowFoldersReady ? createWorkflowFolder : undefined}
+                      folders={workflowFolders}
                       activity={notifications
                         .filter(
                           (entry) =>
@@ -2804,12 +2879,40 @@ export default function AppShell({ session }) {
                   testRun={testRun}
                 />
               )}
-              <WorkflowTestResult execution={testRun} canvas={canvas} />
+              {testBlocker && (
+                <div className="workflow-test-blocker" role="alert">
+                  <span>{testBlocker.message}</span>
+                  {testBlocker.editInputs && (
+                    <button className="workflow-test-recovery-link" type="button" onClick={() => openInputContract(true)}>
+                      Open Workflow inputs
+                    </button>
+                  )}
+                  {testBlocker.nodeId && (
+                    <button className="workflow-test-recovery-link" type="button"
+                      onClick={() => workflowBuilderRef.current?.openNode(testBlocker.nodeId)}
+                    >Open node settings</button>
+                  )}
+                </div>
+              )}
+              {draftTest && testPanel !== 'hidden' && (
+                <WorkflowDraftTestPanel
+                  execution={draftTest}
+                  canvas={canvas}
+                  collapsed={testPanel === 'collapsed'}
+                  onToggle={() => setTestPanel((current) => current === 'expanded' ? 'collapsed' : 'expanded')}
+                  onClose={() => setTestPanel('hidden')}
+                  onOpenNode={(nodeId) => {
+                    setTestPanel('collapsed')
+                    workflowBuilderRef.current?.openNode(nodeId)
+                  }}
+                />
+              )}
               <WorkflowBuilder
                 ref={workflowBuilderRef}
                 workflowId={routeWorkflowId || selectedWorkflow?.id}
                 workspaceId={workspaceId}
                 canvas={canvas}
+                testRun={draftTest}
                 canvasLoading={canvasLoading}
                 canvasLoadError={canvasLoadError}
                 onRetryCanvasLoad={() =>
@@ -2823,17 +2926,6 @@ export default function AppShell({ session }) {
                 onDirtyChange={(dirty) => {
                   workflowDirtyRef.current = dirty
                   setWorkflowDirty(dirty)
-                }}
-                onSaved={(savedCanvas) => {
-                  const workflowName =
-                    savedCanvas.workflow?.name ||
-                    selectedWorkflow?.name ||
-                    'Workflow'
-                  recordWorkspaceActivity(
-                    'workflow.canvas_saved',
-                    `Saved changes to "${workflowName}"`,
-                    savedCanvas.workflow?.id || routeWorkflowId,
-                  )
                 }}
               />
             </section>
@@ -2900,10 +2992,41 @@ export default function AppShell({ session }) {
           }}
         />
       )}
-      {workflowAiBuilderOpen && (
+      {aiWorkspaceOptions && (
+        <DialogShell
+          title={aiWorkspaceOptions.length ? 'Choose a workspace' : 'AI workflow builder'}
+          onClose={() => setAiWorkspaceOptions(null)}
+        >
+          {aiWorkspaceOptions.length ? (
+            <form className="workspace-action-form" onSubmit={(event) => {
+              event.preventDefault()
+              const id = new FormData(event.currentTarget).get('workspace')
+              openAiBuilder(aiWorkspaceOptions.find((item) => item.id === id))
+            }}>
+              <label className="member-role-field">
+                Workspace
+                <select className="form-control" name="workspace" defaultValue={defaultAiBuilderWorkspace.id}>
+                  {aiWorkspaceOptions.map((item) => (
+                    <option key={item.id} value={item.id}>{item.name}</option>
+                  ))}
+                </select>
+              </label>
+              <div className="modal-actions">
+                <button className="button button-primary" type="submit">Continue</button>
+              </div>
+            </form>
+          ) : (
+            <div className="workspace-action-form">
+              <p>You need permission to create workflows in a workspace to use AI Builder.</p>
+            </div>
+          )}
+        </DialogShell>
+      )}
+      {aiBuilderWorkspace && (
         <WorkflowAiBuilderDialog
-          workspaceId={workspaceId}
-          onClose={() => setWorkflowAiBuilderOpen(false)}
+          workspaceId={aiBuilderWorkspace.id}
+          workspaceName={aiBuilderWorkspace.name}
+          onClose={() => setAiBuilderWorkspace(null)}
           onCreated={handleAiWorkflowCreated}
         />
       )}
@@ -2915,24 +3038,76 @@ export default function AppShell({ session }) {
           onApplied={(updated) => setCanvas(updated)}
         />
       )}
-      {createFolderOpen && (
+      {inputContractDraft && (
+        <WorkflowInputContractDialog inputs={inputContractDraft.inputs}
+          suggested={inputContractDraft.suggested} continueToTest={inputContractDraft.resumeTest}
+          onSave={saveInputContract} onClose={() => setInputContractDraft(null)} />
+      )}
+      {testInputDialog && (
+        <DialogShell title="Test workflow" dialogClassName="workflow-input-dialog"
+          closeDisabled={testingWorkflow} onClose={() => setTestInputDialog(null)}
+        >
+          <form className="workflow-input-form" onSubmit={runWorkflowTest}>
+            <div className="workflow-input-scroll workflow-test-input-scroll">
+              {testInputDialog.entries.length > 1 && (
+                <label className="form-field">
+                  <span>Start from</span>
+                  <select className="form-control form-control-compact" required value={testEntry}
+                    onChange={(event) => setTestEntry(event.target.value)}
+                  >
+                    <option value="">Choose an entry trigger</option>
+                    {testInputDialog.entries.map((item) => (
+                      <option key={item.id} value={item.id}>{item.name || item.node_type}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {(testInputDialog.entries.length <= 1 || testEntry) && (
+                <WorkflowRunInputFields
+                  fields={declaredWorkflowInputs(testInputDialog.canvas)}
+                  input={testInput}
+                  onChange={setTestInput}
+                />
+              )}
+            </div>
+            <div className="workflow-input-footer">
+              {testInputError && <p role="alert">{testInputError}</p>}
+              <div className="modal-actions workflow-test-input-actions">
+                <small>This test may call connected services.</small>
+                <button className="button button-primary button-compact" type="submit"
+                  disabled={testingWorkflow || (testInputDialog.entries.length > 1 && !testEntry)}
+                >Run test</button>
+              </div>
+            </div>
+          </form>
+        </DialogShell>
+      )}
+      {folderNameDialog && (
         <DialogShell
-          title="Create workflow folder"
-          onClose={() => setCreateFolderOpen(false)}
+          title={folderNameDialog.folder ? 'Rename workflow folder' : 'Create workflow folder'}
+          closeDisabled={folderSaving}
+          onClose={() => setFolderNameDialog(null)}
           backdropClassName="workflow-dialog-backdrop"
           dialogClassName="workspace-action-dialog workflow-action-dialog"
         >
           <form
             className="modal-form workspace-action-form"
-            onSubmit={(event) => {
+            onSubmit={async (event) => {
               event.preventDefault()
+              if (folderSaving) return
+              setFolderSaving(true)
+              setFolderError('')
               try {
-                createWorkflowFolder(newFolderName)
+                const name = newFolderName.trim()
+                if (folderNameDialog.folder) await renameWorkflowFolder(folderNameDialog.folder, name)
+                else await createWorkflowFolder(name)
                 setNewFolderName('')
-                setCreateFolderOpen(false)
-                setNotice('Folder created.')
+                setFolderNameDialog(null)
+                setNotice(folderNameDialog.folder ? 'Folder renamed.' : 'Folder created.')
               } catch (err) {
-                setError(err.message)
+                setFolderError(err.message || 'Could not save the folder.')
+              } finally {
+                setFolderSaving(false)
               }
             }}
           >
@@ -2942,25 +3117,41 @@ export default function AppShell({ session }) {
                 className="form-control"
                 autoFocus
                 required
-                maxLength={80}
+                maxLength={100}
+                disabled={folderSaving}
                 value={newFolderName}
                 onChange={(event) => setNewFolderName(event.target.value)}
               />
             </label>
+            <FormFeedback error={folderError} />
             <div className="modal-actions">
               <button
                 className="button button-subtle button-compact"
                 type="button"
-                onClick={() => setCreateFolderOpen(false)}
+                onClick={() => setFolderNameDialog(null)}
+                disabled={folderSaving}
               >
                 Cancel
               </button>
-              <button className="button button-primary button-compact">
-                Create folder
+              <button className="button button-primary button-compact" disabled={folderSaving || !newFolderName.trim()}>
+                {folderSaving ? 'Saving…' : folderNameDialog.folder ? 'Save name' : 'Create folder'}
               </button>
             </div>
           </form>
         </DialogShell>
+      )}
+      {folderToDelete && (
+        <ConfirmationDialog
+          title="Delete workflow folder?"
+          confirmLabel="Delete folder"
+          busyLabel="Deleting…"
+          onClose={() => setFolderToDelete(null)}
+          onConfirm={() => deleteWorkflowFolder(folderToDelete)}
+          backdropClassName="workflow-dialog-backdrop"
+          dialogClassName="workspace-action-dialog workflow-action-dialog"
+        >
+          <p>Workflows in <strong>{folderToDelete.name}</strong> will be kept in All workflows.</p>
+        </ConfirmationDialog>
       )}
       {editingWorkspace && (
         <WorkspaceRenameDialog

@@ -6,7 +6,7 @@ use crate::{
         },
         node_catalog::{
             application::node_type_service::NodeTypeService,
-            domain::node_type::{DefinitionStatus, ExecutionDefinition, NodeType},
+            domain::node_type::{DefinitionStatus, ExecutionDefinition, NodeIssue, NodeType},
         },
         workflow::{
             application::{
@@ -56,6 +56,8 @@ pub struct WorkflowPackageContent {
     pub description: Option<String>,
     #[serde(default)]
     pub variables: BTreeMap<String, Value>,
+    #[serde(default)]
+    pub inputs: crate::modules::workflow::domain::input_contract::InputContract,
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
 }
@@ -125,6 +127,7 @@ pub async fn export(
         name: workflow.name,
         description: workflow.description,
         variables: workflow.variables.into_iter().collect(),
+        inputs: workflow.inputs,
         nodes: workflow.nodes,
         edges: workflow.edges,
     };
@@ -205,6 +208,7 @@ pub async fn duplicate(
 
     let mut workflow = Workflow::new(source.workspace_id, actor, name, source.description.clone());
     workflow.variables = source.variables;
+    workflow.inputs = source.inputs;
     workflow.nodes = source.nodes;
     workflow.edges = source.edges;
     let ids = workflow
@@ -228,6 +232,14 @@ pub async fn duplicate(
     WorkflowValidator::validate_draft(&workflow).map_err(Error::InvalidGraph)?;
     let definitions =
         NodeTypeService::list(&s.node_type_service(), workflow.workspace_id, actor).await?;
+    let connection_issue = |node_id: NodeId, code, message| {
+        Error::NodeSettings(vec![NodeIssue {
+            node_id: node_id.to_string(),
+            field: "connection".to_owned(),
+            code,
+            message,
+        }])
+    };
     let connection_ids = workflow
         .nodes
         .iter()
@@ -238,29 +250,45 @@ pub async fn duplicate(
                     definition.node_type == node.node_type
                         && definition.version == node.node_type_version
                 })
-                .filter(|definition| protected_fields(definition).contains(&"connection"))
+                .filter(|definition| matches!(
+                    definition.execution,
+                    Some(ExecutionDefinition::AiText | ExecutionDefinition::AiStructured)
+                ))
                 .and_then(|_| node.setting.get("connection"))
                 .and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+                .map(|value| (node.id, value))
         })
-        .map(|value| {
+        .map(|(node_id, value)| {
             value
                 .parse::<crate::shared::types::id::AiConnectionId>()
-                .map_err(|_| Error::InvalidInput)
+                .map(|id| (node_id, id))
+                .map_err(|_| connection_issue(node_id, "INVALID_AI_CONNECTION", "Choose a valid AI service in the source workflow and save it before copying."))
         })
-        .collect::<Result<HashSet<_>, _>>()?;
-    if !connection_ids.is_empty() {
-        let ai = s.ai_service.as_ref().ok_or(Error::InvalidInput)?;
+        .collect::<Result<Vec<_>, _>>()?;
+    if let Some((node_id, _)) = connection_ids.first() {
+        let ai = s.ai_service.as_ref().ok_or_else(|| {
+            connection_issue(
+                *node_id,
+                "AI_UNAVAILABLE",
+                "AI services are unavailable. Try again when the AI service is available.",
+            )
+        })?;
         let connections = ai
             .store
             .connections(workflow.workspace_id, actor)
             .await
             .map_err(|_| Error::Storage)?;
-        if connection_ids.iter().any(|id| {
+        if let Some((node_id, _)) = connection_ids.iter().find(|(_, id)| {
             !connections
                 .iter()
                 .any(|item| item.id == *id && item.enabled)
         }) {
-            return Err(Error::InvalidInput);
+            return Err(connection_issue(
+                *node_id,
+                "AI_CONNECTION_UNAVAILABLE",
+                "An AI service used by the source workflow is unavailable. Update the AI service in the source workflow and save before copying.",
+            ));
         }
     }
     let issues =
@@ -302,6 +330,9 @@ pub async fn preview(
     .await?;
     if package.format != FORMAT
         || package.format_version != VERSION
+        || !crate::modules::workflow::domain::input_contract::valid_contract(
+            &package.workflow.inputs,
+        )
         || package.reconfigure_required.len()
             > crate::modules::workflow::domain::validator::MAX_NODES
         || package.node_definitions.len() > 200
@@ -330,6 +361,7 @@ pub async fn preview(
             .map(|value| value.trim().to_owned()),
     );
     workflow.variables = package.workflow.variables.clone().into_iter().collect();
+    workflow.inputs = package.workflow.inputs.clone();
     workflow.nodes = package.workflow.nodes.clone();
     workflow.edges = package.workflow.edges.clone();
     if workflow.nodes.is_empty()
@@ -619,6 +651,9 @@ pub async fn import(
     .await?;
     if package.format != FORMAT
         || package.format_version != VERSION
+        || !crate::modules::workflow::domain::input_contract::valid_contract(
+            &package.workflow.inputs,
+        )
         || package.reconfigure_required.len()
             > crate::modules::workflow::domain::validator::MAX_NODES
         || package.node_definitions.len() > 200
@@ -646,6 +681,7 @@ pub async fn import(
             .map(|value| value.trim().to_owned()),
     );
     workflow.variables = package.workflow.variables.into_iter().collect();
+    workflow.inputs = package.workflow.inputs;
     workflow.nodes = package.workflow.nodes;
     workflow.edges = package.workflow.edges;
     if workflow.nodes.is_empty()

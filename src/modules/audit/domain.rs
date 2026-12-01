@@ -61,6 +61,8 @@ pub struct AuditContext {
 #[serde(default)]
 pub struct AuditMetadata {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub resource_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub retry_of: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entry_node_id: Option<String>,
@@ -195,6 +197,10 @@ pub mod action {
     pub const EMAIL_DELIVERY: &str = "email.delivery";
     pub const WORKFLOW_CANVAS_UPDATED: &str = "workflow.canvas_updated";
     pub const WORKFLOW_UPDATED: &str = "workflow.updated";
+    pub const WORKFLOW_FOLDER_CREATED: &str = "workspace.folder_created";
+    pub const WORKFLOW_FOLDER_RENAMED: &str = "workspace.folder_renamed";
+    pub const WORKFLOW_FOLDER_DELETED: &str = "workspace.folder_deleted";
+    pub const WORKFLOW_FOLDER_CHANGED: &str = "workflow.folder_changed";
     pub const WORKFLOW_DELETED: &str = "workflow.deleted";
     pub const WORKFLOW_ACCESS: &str = "workflow.access";
     pub const NODE_TYPE_CREATED: &str = "node_type.created";

@@ -219,6 +219,7 @@ impl MongoExecutionRepository {
             nodes: canvas.nodes,
             edges: canvas.edges,
             variables: canvas.variables,
+            inputs: canvas.inputs,
 
             node_definitions: types.to_vec(),
             credential_ids: vec![],

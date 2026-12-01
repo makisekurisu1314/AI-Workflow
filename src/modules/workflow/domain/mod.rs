@@ -1,6 +1,7 @@
 //! Domain rules and entities for workflow definitions.
 
 pub mod entry;
+pub mod input_contract;
 
 pub mod entities;
 pub mod graph;

@@ -168,7 +168,7 @@ impl MongoWorkflowRepository {
             .collection::<WorkflowVersionDocument>("workflow_versions");
         if let Some(version) = workflow.published_version {
             let last = self.database.collection::<WorkflowVersionSummaryDocument>("workflow_versions").find_one(doc! {"workflow_id": id.to_string(), "version": i64::from(version)})
-                .projection(doc! {"nodes": 0, "edges": 0, "variables": 0, "trigger": 0, "node_definitions": 0, "credential_ids": 0})
+                .projection(doc! {"nodes": 0, "edges": 0, "variables": 0, "inputs": 0, "trigger": 0, "node_definitions": 0, "credential_ids": 0})
                 .session(&mut *session).await.map_err(storage)?.ok_or(Error::Storage)?;
             if last.published_revision == revision {
                 return Err(Error::AlreadyPublished);
@@ -203,6 +203,7 @@ impl MongoWorkflowRepository {
             nodes: workflow.nodes,
             edges: workflow.edges,
             variables: workflow.variables,
+            inputs: workflow.inputs,
 
             node_definitions: definitions,
             credential_ids: credentials

@@ -46,6 +46,7 @@ pub struct VersionResponse {
     nodes: Vec<Node>,
     edges: Vec<Edge>,
     variables: std::collections::HashMap<String, serde_json::Value>,
+    inputs: crate::modules::workflow::domain::input_contract::InputContract,
 
     node_definitions: Vec<NodeTypeResponse>,
     credential_ids: Vec<CredentialId>,
@@ -58,6 +59,7 @@ impl From<WorkflowVersion> for VersionResponse {
             nodes: value.nodes,
             edges: value.edges,
             variables: value.variables,
+            inputs: value.inputs,
 
             node_definitions: value.node_definitions.into_iter().map(Into::into).collect(),
             credential_ids: value.credential_ids,
@@ -73,8 +75,8 @@ pub struct RestoredDraftResponse {
 }
 
 impl From<crate::modules::workflow::domain::Workflow> for RestoredDraftResponse {
-    fn from(mut workflow: crate::modules::workflow::domain::Workflow) -> Self {
-        let variables = std::mem::take(&mut workflow.variables);
+    fn from(workflow: crate::modules::workflow::domain::Workflow) -> Self {
+        let variables = workflow.variables.clone();
         Self {
             canvas: workflow.into(),
             variables,

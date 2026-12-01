@@ -65,9 +65,25 @@
 }
 
 .notification-list {
+  --notification-row-height: 88px;
   display: grid;
   gap: 8px;
   margin-top: 12px;
+}
+
+.notification-list.is-paginated {
+  grid-auto-rows: var(--notification-row-height);
+  min-height: calc(var(--notification-page-size) * var(--notification-row-height) + (var(--notification-page-size) - 1) * 8px);
+}
+
+.notification-row-copy {
+  min-width: 0;
+}
+
+.notification-row-copy p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .notification-pagination {
@@ -222,6 +238,26 @@
   border-bottom: 1px solid #edf0f3;
   color: #9aa4b2;
   font-size: 11px;
+}
+
+.activity-table-body {
+  --activity-row-height: 56px;
+  min-height: calc(var(--activity-row-count) * var(--activity-row-height));
+}
+
+.activity-table-body .activity-table-row {
+  height: var(--activity-row-height);
+  padding-block: 8px;
+  overflow: hidden;
+}
+
+.activity-table-body .activity-table-row > :is(strong, span:not(.activity-member-cell)) {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .activity-table-row {

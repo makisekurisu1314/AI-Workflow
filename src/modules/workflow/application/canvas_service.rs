@@ -140,6 +140,7 @@ impl CanvasService {
                 &workflow,
                 actor,
                 WorkspacePermission::UpdateWorkflows,
+                super::workflow_repository::WorkflowWrite::Canvas,
                 audit::prepare(event),
             )
             .await

@@ -80,7 +80,7 @@ pub struct NodeRunResponse {
     finished_at: Option<chrono::DateTime<chrono::Utc>>,
     node_id: NodeId,
     status: NodeStatus,
-    outputs: serde_json::Map<String, serde_json::Value>,
+    output: serde_json::Map<String, serde_json::Value>,
     selected_ports: Vec<String>,
     error_code: Option<String>,
 }
@@ -92,7 +92,7 @@ impl From<NodeRun> for NodeRunResponse {
             finished_at: value.finished_at,
             node_id: value.node_id,
             status: value.status,
-            outputs: value.outputs,
+            output: value.outputs,
             selected_ports: value.selected_ports,
             error_code: value.error_code,
         }

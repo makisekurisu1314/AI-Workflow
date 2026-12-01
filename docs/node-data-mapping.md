@@ -60,6 +60,12 @@ bindings 支持 source=input，field 是执行 input 中的完整键名，不是
 
 ## 嵌套字段、数组与字符串模板
 
+执行详情以 `{ "status": "...", "output": { ... } }` 显示节点结果。节点自己声明 `output` 中的字段名与类型。执行 API 使用 `output` 字段。
+
+在 Workflow inputs 声明运行输入的标签、类型、必填、默认值和文字选项。发布版本固定这份契约，正式运行和试运行入队前校验缺失、未知和不符合类型或选项的字段。契约在整个 Workflow 共享。引用的输入必须有默认值或为必填，条件也可以读取已定义的 Workflow 文字变量。发布会拒绝引用可能在到达目标节点的路径上被跳过的上游输出。
+
+在文字字段输入 `${` 会打开并筛选 Available data 树。直接上游排在前面，点击对象或数组可逐层选择字段，同一棵树也显示近期执行样本。编辑器优先使用声明的结构，如 AI 提取节点的 JSON Schema。如果没有可用样本，还可以手动输入路径。`${result}` 可直接引用输出，也可以显式写成 `${output.result}`。例如 `${output.response#/customer/name}` 读取 `response` 中的客户名称。
+
 字段 `field` 仍表示完整顶层键名。可选 `pointer` 相对于该字段值，省略或空字符串表示整个值。例如 `field=payload,pointer=/issues/0/title` 取第一条 issue 的标题；`~1` 表示键名中的 `/`，`~0` 表示 `~`。路径最多 512 UTF-8 字节、32 段；不支持通配符、负数下标、JSONPath 或表达式。
 
 HTTP 节点可以声明 object/array 类型的 data_outputs，用已有 response JSON pointer 映射整个对象或数组。setting fields 也支持这两种顶层类型，可用于 HTTP JSON body；不支持内部字段级 Schema 校验，字符串和数字专用约束不能用于 object/array。既有输入、输出、setting 和 bindings 容量限制继续生效。

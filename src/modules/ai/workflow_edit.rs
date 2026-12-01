@@ -235,6 +235,7 @@ pub async fn confirm(
             &base,
             actor,
             WorkspacePermission::UpdateWorkflows,
+            crate::modules::workflow::application::workflow_repository::WorkflowWrite::Canvas,
             audit::prepare(event),
         )
         .await

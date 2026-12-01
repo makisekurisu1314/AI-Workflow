@@ -6,6 +6,16 @@ import { Icon } from './Icon'
 import { NodeIcon } from './NodeIcon'
 import { requiredSettingIssues } from '../utils/workflowNodeValidation'
 import { getSchedulePreview } from '../utils/schedulePreview'
+import { WorkflowTextEditor } from './WorkflowTextEditor'
+import { WorkflowDataPreview } from './WorkflowDataPreview'
+import { outputMayBeUnavailable } from '../utils/workflowRunInputs'
+import { matchesDataReference } from '../utils/workflowTextReferences'
+import { useDismissableLayer } from '../hooks/useDismissableLayer'
+
+function isMessageField(nodeType, field) {
+  return ['body', 'message', 'subject', 'title', 'description', 'prompt', 'instruction'].includes(field) ||
+    (field === 'input' && ['format_text', 'ai_extract_data', 'ai_generate_text'].includes(nodeType))
+}
 
 function initialValues(node, definition) {
   const settings = { ...(node.setting || {}) }
@@ -120,10 +130,13 @@ function ScheduleCronEditor({ value, timezone, disabled, onChange }) {
 export function WorkflowNodeInspector({
   node,
   definition,
+  workflowId,
   workspaceId,
   nodes = [],
   edges = [],
   nodeDefinitions = [],
+  testRun,
+  workflowInputs = {},
   collapsed,
   saving,
   readOnly = false,
@@ -146,9 +159,42 @@ export function WorkflowNodeInspector({
   const [aiDefaults, setAiDefaults] = useState(null)
   const [platformAiDefault, setPlatformAiDefault] = useState(null)
   const [bindingChanges, setBindingChanges] = useState({})
+  const [activeDataField, setActiveDataField] = useState(null)
+  const [dataPicker, setDataPicker] = useState(null)
+  const [showVariableGuide, setShowVariableGuide] = useState(false)
+  const inspector = useRef(null)
+  const variablesButton = useRef(null)
+  const activeEditor = useRef(null)
+  const dataTree = useRef(null)
+  const insertData = useRef(null)
   const autoSaveTimer = useRef(null)
   const latestSave = useRef(null)
   const formRef = useRef(null)
+
+  useDismissableLayer({
+    open: Boolean(dataPicker),
+    refs: [dataTree, variablesButton, activeEditor],
+    onDismiss: () => setDataPicker(null),
+  })
+
+  function pickerPosition() {
+    const element = inspector.current
+    const pane = element?.getBoundingClientRect()
+    const canvas = element?.offsetParent?.getBoundingClientRect()
+    const field = activeEditor.current?.getBoundingClientRect()
+    if (!pane || !canvas || !field) return undefined
+    const height = 106
+    const below = Math.min(pane.bottom, canvas.bottom) - field.bottom - 8
+    const above = field.top - Math.max(pane.top, canvas.top) - 8
+    const openBelow = below >= height || below >= above
+    const maxHeight = Math.min(height, openBelow ? below : above)
+    return {
+      left: field.left - canvas.left,
+      top: (openBelow ? field.bottom + 4 : field.top - maxHeight - 4) - canvas.top,
+      width: Math.min(240, pane.right - field.left - 8),
+      maxHeight,
+    }
+  }
 
   useEffect(() => () => clearTimeout(autoSaveTimer.current), [])
 
@@ -294,25 +340,34 @@ export function WorkflowNodeInspector({
       }
     }
   }
-  const upstreamStringOutputs = nodes
+  const upstreamOutputs = nodes
     .filter(
       (sourceNode) =>
         sourceNode.id !== node?.id && upstreamIds.has(sourceNode.id),
     )
     .flatMap((sourceNode) => {
+      const mayBeUnavailable = outputMayBeUnavailable(nodes, edges, sourceNode.id, node.id)
       const sourceDefinition = nodeDefinitions.find(
         (item) =>
           item.node_type === sourceNode.node_type &&
           item.version === sourceNode.node_type_version,
       )
       return (sourceDefinition?.data_outputs || [])
-        .filter((output) => output.kind === 'string')
         .map((output) => ({
           value: JSON.stringify([sourceNode.id, output.key]),
           label: `${sourceNode.name || sourceDefinition?.name || sourceNode.node_type} → ${output.label || output.key}`,
+          kind: output.kind,
+          nullable: output.nullable,
+          mayBeUnavailable,
+          schema: sourceNode.node_type === 'ai_extract_data' && output.key === 'data'
+            ? sourceNode.setting?.schema
+            : sourceDefinition?.output_schema?.properties?.[output.key],
+          nodeName: sourceNode.name || sourceDefinition?.name || sourceNode.node_type,
+          direct: edges.some((edge) =>
+            edge.target_node_id === node?.id && edge.source_node_id === sourceNode.id,
+          ),
         }))
     })
-
   useEffect(() => {
     if (!node) return
     setName(node.name || '')
@@ -326,24 +381,49 @@ export function WorkflowNodeInspector({
     node?.position?.x,
     node?.position?.y,
     node?.setting,
+    node?.bindings,
     definition,
   ])
 
   useEffect(() => {
     setActiveTab('parameters')
+    setActiveDataField(null)
+    setDataPicker(null)
+    setShowVariableGuide(false)
+    activeEditor.current = null
+    insertData.current = null
   }, [node?.id])
+
+  function canBindField(field) {
+    return !field.choices?.length &&
+      field.key !== credentialField &&
+      !node.node_type.endsWith('_trigger') &&
+      !(aiConnectionField && ['connection', 'model', 'schema'].includes(field.key))
+  }
+
+  function usesTextEditorFor(field) {
+    return field.kind === 'string' && (canBindField(field) || Boolean(bindingFor(field.key)))
+  }
 
   function changeValue(key, value) {
     setValues((current) => ({ ...current, [key]: value }))
   }
 
-  function outputBindingFor(fieldKey) {
-    if (Object.prototype.hasOwnProperty.call(bindingChanges, fieldKey))
-      return bindingChanges[fieldKey]
-    const binding = node?.bindings?.[fieldKey]
+  function bindingFor(fieldKey) {
+    return Object.hasOwn(bindingChanges, fieldKey)
+      ? bindingChanges[fieldKey]
+      : node?.bindings?.[fieldKey]
+  }
+
+  function outputBindingFor(binding) {
     return binding?.source === 'node_output'
       ? JSON.stringify([binding.node_id, binding.field])
       : ''
+  }
+
+  function changeBinding(fieldKey, binding) {
+    setBindingChanges((current) => ({ ...current, [fieldKey]: binding }))
+    scheduleAutoSave()
   }
 
   async function save(event) {
@@ -354,7 +434,13 @@ export function WorkflowNodeInspector({
     setError('')
     try {
       const setting = { ...(node.setting || {}) }
+      const bindings = { ...(node.bindings || {}) }
+      for (const [fieldKey, binding] of Object.entries(bindingChanges)) {
+        if (binding) bindings[fieldKey] = binding
+        else delete bindings[fieldKey]
+      }
       for (const field of definition?.fields || []) {
+        if (Object.hasOwn(bindings, field.key)) continue
         const value = values[field.key]
         // Missing parameters are valid in a draft; publication checks completeness.
         if (
@@ -368,18 +454,27 @@ export function WorkflowNodeInspector({
           setting[field.key] = value
         }
       }
-      const bindings = { ...(node.bindings || {}) }
-      for (const [fieldKey, selection] of Object.entries(bindingChanges)) {
-        if (!selection) {
-          delete bindings[fieldKey]
-          continue
-        }
-        const [nodeId, outputField] = JSON.parse(selection)
-        bindings[fieldKey] = {
-          source: 'node_output',
-          node_id: nodeId,
-          field: outputField,
-          pointer: '',
+      for (const [fieldKey, binding] of Object.entries(bindings)) {
+        if (binding.source === 'template') {
+          if (binding.parts.length > 64) {
+            setError('A text template can contain up to 64 parts. Remove a variable to continue.')
+            return
+          }
+          const incomplete = binding.parts.some((part) => {
+            if (part.source === 'literal') return false
+            if (!part.field?.trim()) return true
+            if (part.source !== 'node_output') return false
+            const output = upstreamOutputs.find(
+              (item) => item.value === outputBindingFor(part),
+            )
+            return !part.node_id ||
+              (['object', 'array'].includes(output?.kind) && !part.pointer)
+          })
+          if (incomplete) {
+            const label = definition?.fields?.find((field) => field.key === fieldKey)?.label
+            setError(`${label || fieldKey}: complete each template reference, including paths for nested output values.`)
+            return
+          }
         }
         delete setting[fieldKey]
       }
@@ -407,392 +502,488 @@ export function WorkflowNodeInspector({
   if (!node || collapsed) return null
 
   return (
-    <aside className="workflow-float-panel workflow-node-inspector">
-      <div className="workflow-inspector-heading">
-        <span
-          className={`workflow-inspector-icon category-${definition?.category || 'other'}`}
-        >
-          <NodeIcon
-            icon={definition?.presentation?.icon}
-            category={definition?.category}
-            size={19}
-          />
-        </span>
-        <div>
-          <strong>{definition?.name || node.name || node.node_type}</strong>
-          <small>Node settings</small>
+    <>
+      <aside className="workflow-float-panel workflow-node-inspector" ref={inspector}>
+        <div className="workflow-inspector-heading">
+          <span
+            className={`workflow-inspector-icon category-${definition?.category || 'other'}`}
+          >
+            <NodeIcon
+              icon={definition?.presentation?.icon}
+              category={definition?.category}
+              size={19}
+            />
+          </span>
+          <div>
+            <strong>{definition?.name || node.name || node.node_type}</strong>
+            <small>Node settings</small>
+          </div>
+          <button
+            className="workflow-panel-toggle"
+            type="button"
+            aria-label="Collapse settings panel"
+            title="Collapse panel"
+            onClick={onToggle}
+          >
+            <Icon name="chevron" size={15} />
+          </button>
+          <button
+            className="workflow-panel-close"
+            type="button"
+            aria-label="Close settings panel"
+            title="Close settings panel"
+            onClick={onClose}
+          >
+            <Icon name="close" size={14} />
+          </button>
         </div>
-        <button
-          className="workflow-panel-toggle"
-          type="button"
-          aria-label="Collapse settings panel"
-          title="Collapse panel"
-          onClick={onToggle}
-        >
-          <Icon name="chevron" size={15} />
-        </button>
-        <button
-          className="workflow-panel-close"
-          type="button"
-          aria-label="Close settings panel"
-          title="Close settings panel"
-          onClick={onClose}
-        >
-          <Icon name="close" size={14} />
-        </button>
-      </div>
-      {!!requiredIssues.length && (
-        <div className="workflow-inspector-incomplete" role="status">
-          <strong>
-            {requiredIssues.length} setting
-            {requiredIssues.length === 1 ? '' : 's'} need attention
-          </strong>
-          <small>
-            This draft can be saved now. Complete these settings before
-            publishing.
-          </small>
+        {!!requiredIssues.length && (
+          <div className="workflow-inspector-incomplete" role="status">
+            <strong>
+              {requiredIssues.length} setting
+              {requiredIssues.length === 1 ? '' : 's'} need attention
+            </strong>
+            <small>
+              This draft can be saved now. Complete these settings before
+              publishing.
+            </small>
+          </div>
+        )}
+        <div className="workflow-inspector-tabs">
+          <div className="workflow-inspector-tablist" role="tablist">
+            <button
+              className={activeTab === 'parameters' ? 'selected' : ''}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'parameters'}
+              onClick={() => setActiveTab('parameters')}
+            >
+              Parameters
+            </button>
+            <button
+              className={activeTab === 'settings' ? 'selected' : ''}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'settings'}
+              onClick={() => {
+                setActiveTab('settings')
+                setDataPicker(null)
+                setShowVariableGuide(false)
+                activeEditor.current = null
+                insertData.current = null
+                setActiveDataField(null)
+              }}
+            >
+              Settings
+            </button>
+          </div>
+          {!readOnly && activeTab === 'parameters' && definition?.fields?.some(usesTextEditorFor) && (
+            <button type="button" className="workflow-variable-help-toggle" ref={variablesButton}
+              aria-expanded={showVariableGuide}
+              onPointerDown={(event) => { if (activeEditor.current) event.preventDefault() }}
+              onClick={() => {
+                setDataPicker(null)
+                setShowVariableGuide((current) => !current)
+              }}
+            >
+              <code>{'${}'}</code> Help
+            </button>
+          )}
         </div>
-      )}
-      <div className="workflow-inspector-tabs" role="tablist">
-        <button
-          className={activeTab === 'parameters' ? 'selected' : ''}
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'parameters'}
-          onClick={() => setActiveTab('parameters')}
+        {showVariableGuide && (
+          <p className="workflow-variable-guide">
+            Click a text field and choose a variable, or type <code>{'${'}</code> to search by name.
+          </p>
+        )}
+        <form
+          ref={formRef}
+          className="workflow-inspector-form"
+          noValidate
+          inert={saving || undefined}
+          onSubmit={save}
+          onChange={scheduleAutoSave}
+          onBlur={(event) => {
+            if (
+              !event.currentTarget.contains(event.relatedTarget) &&
+              !dataTree.current?.contains(event.relatedTarget) &&
+              autoSaveTimer.current
+            ) {
+              latestSave.current?.()
+            }
+          }}
         >
-          Parameters
-        </button>
-        <button
-          className={activeTab === 'settings' ? 'selected' : ''}
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'settings'}
-          onClick={() => setActiveTab('settings')}
-        >
-          Settings
-        </button>
-      </div>
-      <form
-        ref={formRef}
-        className="workflow-inspector-form"
-        noValidate
-        inert={saving || undefined}
-        onSubmit={save}
-        onChange={scheduleAutoSave}
-        onBlur={(event) => {
-          if (
-            !event.currentTarget.contains(event.relatedTarget) &&
-            autoSaveTimer.current
-          ) {
-            latestSave.current?.()
-          }
-        }}
-      >
-        {activeTab === 'parameters' && (
-          <div className="workflow-inspector-fields">
-            {definition?.fields?.length ? (
-              definition.fields.map((field) => (
-                <label
-                  className={
-                    'form-field ' +
-                    `workflow-setting-field${requiredIssueKeys.has(field.key) ? ' is-missing' : ''}`
-                  }
-                  key={field.key}
-                >
-                  <span>
-                    {field.label}
-                    {field.required && <b> *</b>}
-                  </span>
-                  {node.node_type === 'schedule_trigger' &&
-                  field.key === 'cron' ? (
-                    <ScheduleCronEditor
-                      key={node.id}
-                      value={values.cron ?? field.default}
-                      timezone={values.timezone ?? 'Asia/Kuala_Lumpur'}
-                      disabled={readOnly}
-                      onChange={(value) => changeValue('cron', value)}
-                    />
-                  ) : field.kind === 'boolean' ? (
-                    <input
-                      type="checkbox"
-                      disabled={readOnly}
-                      checked={Boolean(values[field.key])}
-                      onChange={(event) =>
-                        changeValue(field.key, event.target.checked)
-                      }
-                    />
-                  ) : field.choices?.length ? (
-                    <select
-                      className="form-control form-control-compact"
-                      required={field.required}
-                      disabled={readOnly}
-                      value={values[field.key] ?? ''}
-                      onChange={(event) =>
-                        changeValue(field.key, event.target.value)
-                      }
-                    >
-                      <option value="">Not set</option>
-                      {field.choices.map((choice) => (
-                        <option value={choice} key={choice}>
-                          {field.choice_labels?.[choice] || choice}
-                        </option>
-                      ))}
-                    </select>
-                  ) : field.key === 'connection' && aiConnectionField ? (
-                    <select
-                      className="form-control form-control-compact"
-                      required={field.required}
-                      disabled={
-                        readOnly ||
-                        Boolean(aiConnectionsError) ||
-                        (!activeAiConnections.length && !defaultAiAvailable)
-                      }
-                      value={values[field.key] ?? ''}
-                      onChange={(event) =>
-                        changeValue(field.key, event.target.value)
-                      }
-                    >
-                      <option value="">
-                        {aiConnectionsError
-                          ? 'Could not load connections'
-                          : defaultAiAvailable
-                            ? defaultAiLabel
-                            : activeAiConnections.length
-                              ? 'Choose an AI connection'
-                              : 'No AI connections'}
-                      </option>
-                      {activeAiConnections.map((connection) => (
-                        <option value={connection.id} key={connection.id}>
-                          {connection.name} ({connection.model})
-                        </option>
-                      ))}
-                    </select>
-                  ) : field.key === credentialField && !credentialsError ? (
-                    <select
-                      className="form-control form-control-compact"
-                      required={field.required}
-                      disabled={readOnly || matchingCredentials.length === 0}
-                      value={values[field.key] ?? ''}
-                      onChange={(event) =>
-                        changeValue(field.key, event.target.value)
-                      }
-                    >
-                      <option value="">
-                        {matchingCredentials.length
-                          ? 'Choose a saved connection'
-                          : 'No saved connections'}
-                      </option>
-                      {matchingCredentials.map((credential) => (
-                        <option value={credential.id} key={credential.id}>
-                          {credential.name}
-                        </option>
-                      ))}
-                    </select>
-                  ) : field.kind === 'object' || field.kind === 'array' ? (
-                    <textarea
-                      className="form-control form-control-compact"
-                      required={field.required}
-                      disabled={readOnly}
-                      rows={5}
-                      value={values[field.key] ?? ''}
-                      onChange={(event) =>
-                        changeValue(field.key, event.target.value)
-                      }
-                      spellCheck={false}
-                    />
-                  ) : (
-                    <input
-                      className="form-control form-control-compact"
-                      type={field.kind === 'integer' ? 'number' : 'text'}
-                      disabled={readOnly}
-                      required={field.required && !outputBindingFor(field.key)}
-                      min={field.minimum ?? undefined}
-                      max={field.maximum ?? undefined}
-                      minLength={field.min_length ?? undefined}
-                      maxLength={field.max_length ?? undefined}
-                      value={values[field.key] ?? ''}
-                      onChange={(event) =>
-                        changeValue(
-                          field.key,
-                          field.kind === 'integer' && event.target.value !== ''
-                            ? Number(event.target.value)
-                            : event.target.value,
-                        )
-                      }
-                    />
-                  )}
-                  {field.description && <small>{field.description}</small>}
-                  {requiredIssueKeys.has(field.key) && (
-                    <small className="workflow-setting-missing-hint">
-                      Complete this setting before publishing.
-                    </small>
-                  )}
-                  {field.kind === 'string' &&
-                    field.key !== credentialField &&
-                    !(
-                      aiConnectionField &&
-                      ['connection', 'model', 'schema'].includes(field.key)
-                    ) &&
-                    upstreamStringOutputs.length > 0 && (
-                      <>
-                        <small>Or use text from an upstream step:</small>
+          {activeTab === 'parameters' && (
+            <>
+              <div className="workflow-inspector-fields" onScroll={() => { if (dataPicker) setDataPicker(null) }}>
+              {definition?.fields?.length ? (
+                definition.fields.map((field) => {
+                  const binding = bindingFor(field.key)
+                  const usesTextEditor = usesTextEditorFor(field)
+                  const canBindTyped = canBindField(field) && ['integer', 'boolean', 'object', 'array'].includes(field.kind)
+                  const matchingOutputs = canBindTyped
+                    ? upstreamOutputs.filter((output) =>
+                        output.direct && output.kind === field.kind &&
+                        (!output.nullable || field.nullable),
+                      )
+                    : []
+                  const boundOutput = outputBindingFor(binding)
+                  const currentOutput = upstreamOutputs.find((output) => output.value === boundOutput)
+                  const selectedSource = boundOutput || (binding ? 'existing' : '')
+                  return (
+                    <div className="workflow-parameter" key={field.key}>
+                      <label
+                        className={
+                          'form-field ' +
+                          `workflow-setting-field${requiredIssueKeys.has(field.key) ? ' is-missing' : ''}`
+                        }
+                      >
+                        <span>
+                          {field.label}
+                          {field.required && <b> *</b>}
+                        </span>
+                        {usesTextEditor || (canBindTyped && binding) ? null : node.node_type === 'schedule_trigger' &&
+                        field.key === 'cron' ? (
+                          <ScheduleCronEditor
+                            key={node.id}
+                            value={values.cron ?? field.default}
+                            timezone={values.timezone ?? 'Asia/Kuala_Lumpur'}
+                            disabled={readOnly}
+                            onChange={(value) => changeValue('cron', value)}
+                          />
+                        ) : field.kind === 'boolean' ? (
+                          <input
+                            type="checkbox"
+                            disabled={readOnly}
+                            checked={Boolean(values[field.key])}
+                            onChange={(event) =>
+                              changeValue(field.key, event.target.checked)
+                            }
+                          />
+                        ) : field.choices?.length ? (
+                          <select
+                            className="form-control form-control-compact"
+                            required={field.required}
+                            disabled={readOnly}
+                            value={values[field.key] ?? ''}
+                            onChange={(event) =>
+                              changeValue(field.key, event.target.value)
+                            }
+                          >
+                            <option value="">Not set</option>
+                            {field.choices.map((choice) => (
+                              <option value={choice} key={choice}>
+                                {field.choice_labels?.[choice] || choice}
+                              </option>
+                            ))}
+                          </select>
+                        ) : field.key === 'connection' && aiConnectionField ? (
+                          <select
+                            className="form-control form-control-compact"
+                            required={field.required}
+                            disabled={
+                              readOnly ||
+                              Boolean(aiConnectionsError) ||
+                              (!activeAiConnections.length && !defaultAiAvailable)
+                            }
+                            value={values[field.key] ?? ''}
+                            onChange={(event) =>
+                              changeValue(field.key, event.target.value)
+                            }
+                          >
+                            <option value="">
+                              {aiConnectionsError
+                                ? 'Could not load connections'
+                                : defaultAiAvailable
+                                  ? defaultAiLabel
+                                  : activeAiConnections.length
+                                    ? 'Choose an AI connection'
+                                    : 'No AI connections'}
+                            </option>
+                            {activeAiConnections.map((connection) => (
+                              <option value={connection.id} key={connection.id}>
+                                {connection.name} ({connection.model})
+                              </option>
+                            ))}
+                          </select>
+                        ) : field.key === credentialField && !credentialsError ? (
+                          <select
+                            className="form-control form-control-compact"
+                            required={field.required}
+                            disabled={readOnly || matchingCredentials.length === 0}
+                            value={values[field.key] ?? ''}
+                            onChange={(event) =>
+                              changeValue(field.key, event.target.value)
+                            }
+                          >
+                            <option value="">
+                              {matchingCredentials.length
+                                ? 'Choose a saved connection'
+                                : 'No saved connections'}
+                            </option>
+                            {matchingCredentials.map((credential) => (
+                              <option value={credential.id} key={credential.id}>
+                                {credential.name}
+                              </option>
+                            ))}
+                          </select>
+                        ) : field.kind === 'object' || field.kind === 'array' ? (
+                          <textarea
+                            className="form-control form-control-compact"
+                            required={field.required}
+                            disabled={readOnly}
+                            rows={5}
+                            value={values[field.key] ?? ''}
+                            onChange={(event) =>
+                              changeValue(field.key, event.target.value)
+                            }
+                            spellCheck={false}
+                          />
+                        ) : (
+                          <input
+                            className="form-control form-control-compact"
+                            type={field.kind === 'integer' ? 'number' : 'text'}
+                            disabled={readOnly}
+                            required={field.required && !binding}
+                            min={field.minimum ?? undefined}
+                            max={field.maximum ?? undefined}
+                            minLength={field.min_length ?? undefined}
+                            maxLength={field.max_length ?? undefined}
+                            value={values[field.key] ?? ''}
+                            onChange={(event) =>
+                              changeValue(
+                                field.key,
+                                field.kind === 'integer' && event.target.value !== ''
+                                  ? Number(event.target.value)
+                                  : event.target.value,
+                              )
+                            }
+                          />
+                        )}
+                        {field.description && <small>{field.description}</small>}
+                        {requiredIssueKeys.has(field.key) && (
+                          <small className="workflow-setting-missing-hint">
+                            Complete this setting before publishing.
+                          </small>
+                        )}
+                        {field.key === 'connection' &&
+                          aiConnectionField &&
+                          aiConnectionsError && (
+                            <small>
+                              Could not load AI connections: {aiConnectionsError}. Add
+                              one in the workspace Credentials tab.
+                            </small>
+                          )}
+                        {field.key === 'connection' &&
+                          aiConnectionField &&
+                          !aiConnectionsError &&
+                          activeAiConnections.length === 0 &&
+                          !defaultAiAvailable && (
+                            <small>
+                              Add or enable an AI connection, or enable the platform
+                              default in the workspace Credentials tab.
+                            </small>
+                          )}
+                        {field.key === credentialField && credentialsError && (
+                          <small>
+                            Could not load saved connections: {credentialsError}. Add
+                            one in the workspace Credentials tab.
+                          </small>
+                        )}
+                        {field.key === credentialField &&
+                          !credentialsError &&
+                          credentials.length === 0 && (
+                            <small>
+                              Add a connection in the workspace Credentials tab first.
+                            </small>
+                          )}
+                      </label>
+                      {usesTextEditor && (
+                        <WorkflowTextEditor
+                          key={node.id}
+                          label={field.label}
+                          value={values[field.key] ?? ''}
+                          binding={binding}
+                          outputs={upstreamOutputs}
+                          multiline={isMessageField(node.node_type, field.key)}
+                          readOnly={readOnly}
+                          onActivate={(insert, element, showPicker) => {
+                            insertData.current = insert
+                            activeEditor.current = element
+                            setActiveDataField(field.label)
+                            if (showPicker && (upstreamOutputs.length > 0 || Object.keys(workflowInputs).length > 0)) {
+                              setDataPicker({ position: pickerPosition() })
+                            }
+                          }}
+                          onSearch={(query) => {
+                            if (query?.plain && !upstreamOutputs.some((output) =>
+                              matchesDataReference(query, JSON.parse(output.value)[1], output.label, 'node_output'),
+                            ) && !Object.keys(workflowInputs).some((name) => matchesDataReference(query, name, '', 'input')))
+                              return false
+                            if (query) setDataPicker({ query, position: pickerPosition() })
+                            else setDataPicker((current) => current?.query ? null : current)
+                            return true
+                          }}
+                          onBrowse={() => {
+                            const item = dataTree.current?.querySelector('.workflow-data-tree :is(button, summary)')
+                            item?.focus()
+                            return Boolean(item)
+                          }}
+                          onChange={(value, nextBinding) => {
+                            changeValue(field.key, value)
+                            changeBinding(field.key, nextBinding)
+                          }}
+                        />
+                      )}
+                      {canBindTyped && (binding || (!readOnly && matchingOutputs.length > 0)) && (
                         <select
                           className="form-control form-control-compact"
-                          aria-label={`${field.label} data source`}
+                          aria-label={`${field.label} source`}
+                          value={selectedSource}
                           disabled={readOnly}
-                          value={outputBindingFor(field.key)}
-                          onChange={(event) =>
-                            setBindingChanges((current) => ({
-                              ...current,
-                              [field.key]: event.target.value,
-                            }))
-                          }
+                          onChange={(event) => {
+                            const selection = event.target.value
+                            if (selection === selectedSource) return
+                            const output = matchingOutputs.find((item) => item.value === selection)
+                            if (output) {
+                              const [node_id, outputField] = JSON.parse(output.value)
+                              changeBinding(field.key, { source: 'node_output', node_id, field: outputField })
+                            } else if (!selection) {
+                              changeBinding(field.key, null)
+                            }
+                          }}
                         >
-                          <option value="">Use the value above</option>
-                          {upstreamStringOutputs.map((output) => (
-                            <option value={output.value} key={output.value}>
-                              {output.label}
+                          <option value="">Enter a fixed value</option>
+                          {binding && !matchingOutputs.some((item) => item.value === selectedSource) && (
+                            <option value={selectedSource}>
+                              {currentOutput?.label || binding.field || 'Existing binding'}
+                              {binding.pointer && ` · ${binding.pointer}`}
+                            </option>
+                          )}
+                          {matchingOutputs.map((output) => (
+                            <option key={output.value} value={output.value}>
+                              {JSON.parse(output.value)[1]} · {output.kind} · {output.nodeName}
+                              {output.value === boundOutput && binding?.pointer && ` · ${binding.pointer}`}
                             </option>
                           ))}
                         </select>
-                        {outputBindingFor(field.key) && (
-                          <small>
-                            The selected output will be used instead of the
-                            value above.
-                          </small>
-                        )}
-                      </>
-                    )}
-                  {field.key === 'connection' &&
-                    aiConnectionField &&
-                    aiConnectionsError && (
-                      <small>
-                        Could not load AI connections: {aiConnectionsError}. Add
-                        one in the workspace Credentials tab.
-                      </small>
-                    )}
-                  {field.key === 'connection' &&
-                    aiConnectionField &&
-                    !aiConnectionsError &&
-                    activeAiConnections.length === 0 &&
-                    !defaultAiAvailable && (
-                      <small>
-                        Add or enable an AI connection, or enable the platform
-                        default in the workspace Credentials tab.
-                      </small>
-                    )}
-                  {field.key === credentialField && credentialsError && (
-                    <small>
-                      Could not load saved connections: {credentialsError}. Add
-                      one in the workspace Credentials tab.
-                    </small>
-                  )}
-                  {field.key === credentialField &&
-                    !credentialsError &&
-                    credentials.length === 0 && (
-                      <small>
-                        Add a connection in the workspace Credentials tab first.
-                      </small>
-                    )}
-                </label>
-              ))
-            ) : (
-              <p className="workflow-inspector-empty">
-                This node has no parameters.
-              </p>
-            )}
-          </div>
-        )}
-        {activeTab === 'settings' && (
-          <div className="workflow-inspector-fields">
-            <label className="workflow-setting-field form-field">
-              <span>Node name</span>
-              <input
-                className="form-control form-control-compact"
-                required
-                disabled={readOnly}
-                maxLength={100}
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-              />
-            </label>
-            <div className="workflow-position-fields">
-              <label className="workflow-setting-field form-field">
-                <span>Canvas X (px)</span>
-                <input
-                  className="form-control form-control-compact"
-                  type="number"
-                  disabled={readOnly}
-                  min="-1000000"
-                  max="1000000"
-                  step="0.01"
-                  value={roundCoordinateUp(position.x)}
-                  onBlur={() =>
-                    setPosition((current) => ({
-                      ...current,
-                      x: roundCoordinateUp(current.x),
-                    }))
-                  }
-                  onChange={(event) =>
-                    setPosition((current) => ({
-                      ...current,
-                      x: event.target.value,
-                    }))
-                  }
-                />
-              </label>
-              <label className="workflow-setting-field form-field">
-                <span>Canvas Y (px)</span>
-                <input
-                  className="form-control form-control-compact"
-                  type="number"
-                  disabled={readOnly}
-                  min="-1000000"
-                  max="1000000"
-                  step="0.01"
-                  value={roundCoordinateUp(position.y)}
-                  onBlur={() =>
-                    setPosition((current) => ({
-                      ...current,
-                      y: roundCoordinateUp(current.y),
-                    }))
-                  }
-                  onChange={(event) =>
-                    setPosition((current) => ({
-                      ...current,
-                      y: event.target.value,
-                    }))
-                  }
-                />
-              </label>
-            </div>
-            {!readOnly && (
-              <button
-                className="button button-danger workflow-node-delete"
-                type="button"
-                onClick={() => onDelete(node)}
-              >
-                <Icon name="trash" size={15} /> Delete node
-              </button>
-            )}
-          </div>
-        )}
-        <FormFeedback error={error} />
-        <div className="workflow-inspector-actions">
-          {readOnly ? (
-            <span>View-only access. You cannot edit this node.</span>
-          ) : (
-            <>
-              <span role="status">
-                {saving
-                  ? 'Saving...'
-                  : 'Fields update the draft automatically. Click Save in the workflow toolbar to save your changes.'}
-              </span>
+                      )}
+                    </div>
+                  )
+                })
+              ) : (
+                <p className="workflow-inspector-empty">
+                  This node has no parameters.
+                </p>
+              )}
+              </div>
             </>
           )}
-        </div>
-      </form>
-    </aside>
+          {activeTab === 'settings' && (
+            <div className="workflow-inspector-fields">
+              <label className="workflow-setting-field form-field">
+                <span>Node name</span>
+                <input
+                  className="form-control form-control-compact"
+                  required
+                  disabled={readOnly}
+                  maxLength={100}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                />
+              </label>
+              <div className="workflow-position-fields">
+                <label className="workflow-setting-field form-field">
+                  <span>Canvas X (px)</span>
+                  <input
+                    className="form-control form-control-compact"
+                    type="number"
+                    disabled={readOnly}
+                    min="-1000000"
+                    max="1000000"
+                    step="0.01"
+                    value={roundCoordinateUp(position.x)}
+                    onBlur={() =>
+                      setPosition((current) => ({
+                        ...current,
+                        x: roundCoordinateUp(current.x),
+                      }))
+                    }
+                    onChange={(event) =>
+                      setPosition((current) => ({
+                        ...current,
+                        x: event.target.value,
+                      }))
+                    }
+                  />
+                </label>
+                <label className="workflow-setting-field form-field">
+                  <span>Canvas Y (px)</span>
+                  <input
+                    className="form-control form-control-compact"
+                    type="number"
+                    disabled={readOnly}
+                    min="-1000000"
+                    max="1000000"
+                    step="0.01"
+                    value={roundCoordinateUp(position.y)}
+                    onBlur={() =>
+                      setPosition((current) => ({
+                        ...current,
+                        y: roundCoordinateUp(current.y),
+                      }))
+                    }
+                    onChange={(event) =>
+                      setPosition((current) => ({
+                        ...current,
+                        y: event.target.value,
+                      }))
+                    }
+                  />
+                </label>
+              </div>
+              {!readOnly && (
+                <button
+                  className="button button-danger workflow-node-delete"
+                  type="button"
+                  onClick={() => onDelete(node)}
+                >
+                  <Icon name="trash" size={15} /> Delete node
+                </button>
+              )}
+            </div>
+          )}
+          <FormFeedback error={error} />
+          <div className="workflow-inspector-actions">
+            {readOnly ? (
+              <span>View-only access. You cannot edit this node.</span>
+            ) : (
+              <>
+                <span role="status">
+                  {saving
+                    ? 'Saving...'
+                    : 'Fields update the draft automatically. Click Save in the workflow toolbar to save your changes.'}
+                </span>
+              </>
+            )}
+          </div>
+        </form>
+      </aside>
+      <WorkflowDataPreview
+        workflowId={workflowId}
+        outputs={upstreamOutputs}
+        inputs={workflowInputs}
+        testRun={testRun}
+        activeField={activeDataField}
+        query={dataPicker?.query}
+        open={Boolean(dataPicker)}
+        position={dataPicker?.position}
+        compact
+        treeRef={dataTree}
+        onPick={!readOnly && activeDataField ? (part) => {
+          setDataPicker(null)
+          insertData.current?.(part)
+        } : undefined}
+      />
+    </>
   )
 }

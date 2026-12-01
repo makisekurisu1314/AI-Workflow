@@ -54,6 +54,7 @@ impl WorkflowVersionService {
         .await?;
         let mut event = AuditEvent::new(action::WORKFLOW_PUBLISHED, AuditOutcome::Success)
             .target("workflow", id);
+        event.metadata.resource_name = Some(workflow.name.clone());
         event.workspace_id = Some(workflow.workspace_id.to_string());
         event.metadata.workflow_id = Some(id.to_string());
         event.metadata.changed_fields = vec!["published_version".into()];
@@ -103,6 +104,7 @@ impl WorkflowVersionService {
         workflow.name = snapshot.summary.name;
         workflow.description = snapshot.summary.description;
         workflow.nodes = snapshot.nodes;
+        workflow.inputs = snapshot.inputs;
         workflow.edges = snapshot.edges;
         workflow.variables = snapshot.variables;
         let mut event = AuditEvent::new(action::WORKFLOW_VERSION_RESTORED, AuditOutcome::Success)
@@ -124,6 +126,7 @@ impl WorkflowVersionService {
                 &workflow,
                 actor,
                 WorkspacePermission::UpdateWorkflows,
+                super::workflow_repository::WorkflowWrite::Restore,
                 audit::prepare(event),
             )
             .await
