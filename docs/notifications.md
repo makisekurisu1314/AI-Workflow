@@ -92,16 +92,9 @@ SMTP 与 MongoDB 不能原子提交；SMTP 成功但状态回写失败时重试�
 
 ## SSE 实时刷新
 
-GET /api/notifications/stream 使用 Bearer Authorization，返回 text/event-stream。立即发送 inbox 事件，此后每 5 秒读取数据库并推送一次，属于秒级刷新；多实例都读取同一份持久化收件箱，无需绑定实例。
+`GET /api/updates/stream` 使用 Bearer Authorization。连接就绪时发送 `ready`，之后通过 `update` 事件发送 `{"topic":"inbox"}` 等刷新提示。收件箱更新仅发送给通知收件人。可加 `workspace_id` 同时收到有权限的工作区更新。
 
-```text
-event: inbox
-data: {"unread_count":2,"refresh":true}
-```
-
-前端收到后刷新列表和徽标，可合并短时间刷新请求。这是刷新提示，不是逐条事件回放。每次连接都应加载当前收件箱；不提供 Last-Event-ID 恢复。每次发送前复查登录状态，令牌失效或 session 被撤销后发送 reauthenticate 并关闭；存储错误发送 unavailable 并关闭。正常连接约 5 分钟后关闭，客户端重新连接。网络或服务器繁忙时使用退避重连。
-
-浏览器原生 EventSource 无法设置 Authorization，请用 fetch 读取 SSE 流，勿将 access token 放入 URL。服务端设置 X-Accel-Buffering: no；代理也应允许流式响应。每个实例限制同时连接数，满额返回 429 NOTIFICATION_STREAM_LIMIT；连接关闭释放名额。
+浏览器使用 fetch 流读取 SSE。前端在短时间内合并同类更新，并重新查询当前可见的数据。连接关闭后重连并重新同步，断线期间使用定时刷新。服务端设置 X-Accel-Buffering: no，连接数用 NOTIFICATION_STREAM_MAX_CONNECTIONS 限制。
 
 ## 历史清理
 
@@ -157,9 +150,12 @@ Invoke-RestMethod "$base/api/notifications/read-all" -Method Put -Headers $heade
 Invoke-RestMethod "$base/api/notifications/preferences" -Headers $headers
 $preferences = @{ in_app = $true; email = $true; disabled_kinds = @("task_updated") } | ConvertTo-Json -Compress
 Invoke-RestMethod "$base/api/notifications/preferences" -Method Put -Headers $headers -ContentType "application/json" -Body $preferences
-curl.exe -N -H "Authorization: Bearer $accessToken" "$base/api/notifications/stream"
+curl.exe -N -H "Authorization: Bearer $accessToken" "$base/api/updates/stream"
 ```
 
 SSE 保持连接直到服务器关闭或按 Ctrl+C 中断。关闭通知邮件时，将完整偏好中的 email 改成 false 再 PUT。
 
 草稿试运行（execution.mode=draft）不生成业务执行通知；正式执行通知规则不变。
+# Inbox pagination
+
+`GET /api/notifications?page=1&limit=5` returns `data.items` and `data.total`. `workspace_id`, `kind`, `read` and `period` (`day`, `week`, `month`) narrow the inbox before counting and paging. Omit `page` to use the existing `before` cursor and array response.

@@ -1,7 +1,9 @@
 import { FilterCheckbox } from '../components/FilterCheckbox'
 import { FormFeedback } from '../components/FormFeedback'
+import { WorkflowRunInputFields } from '../components/WorkflowRunInputFields'
 import { createRequestKey } from '../utils/requestKey'
-import { parseJsonObject } from '../utils/json'
+import { buildWorkflowInput, declaredWorkflowInputs } from '../utils/workflowRunInputs'
+import { getTriggerNodes } from '../utils/workflowGraph'
 import { formatDateTime, formatDate, titleCase as label } from '../utils/format'
 import { ConfirmationDialog } from '../components/ConfirmationDialog'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
@@ -14,7 +16,7 @@ import { LoadingState } from '../components/LoadingState'
 import { useDelayedLoading } from '../hooks/useDelayedLoading'
 import { ToggleSwitch } from '../components/ToggleSwitch'
 
-const pageSize = 8
+const listPageSize = 8
 
 const displayDate = (value) => formatDate(value, 'No due date')
 const taskFilterDefaults = {
@@ -91,6 +93,8 @@ function writeTaskFilterCookie(workspaceId, filters) {
 
 export default function WorkspaceTasksPage({
   workspaceId,
+  liveRevision,
+  executionRevision,
   workflows,
   members,
   userId,
@@ -105,6 +109,7 @@ export default function WorkspaceTasksPage({
     initialFilters.current = readTaskFilterCookie(workspaceId)
   }
   const filterWorkspace = useRef(workspaceId)
+  const searchInput = useRef(null)
   const [tasks, setTasks] = useState([])
   const [roles, setRoles] = useState([])
   const [loading, setLoading] = useState(true)
@@ -146,17 +151,22 @@ export default function WorkspaceTasksPage({
   const [sortBy, setSortBy] = useState('due')
   const [groupBy, setGroupBy] = useState('status')
   const [viewMode, setViewMode] = useState('list')
+  const pageSize = viewMode === 'board' ? 100 : listPageSize
+  const listKey = JSON.stringify([workspaceId, userId, page, pageSize, sortBy, listScope, filter, search, priorityFilter, overdueOnly, assigneeFilter, quickFilter])
+  const currentListKey = useRef(listKey)
+  currentListKey.current = listKey
   const [selectedTaskIds, setSelectedTaskIds] = useState([])
   const [bulkPriority, setBulkPriority] = useState('')
   const [bulkAssignee, setBulkAssignee] = useState('')
   const [bulkBusy, setBulkBusy] = useState(false)
   const [bulkConfirmation, setBulkConfirmation] = useState('')
-  const [moreTasks, setMoreTasks] = useState(false)
+  const [totalTasks, setTotalTasks] = useState(0)
   const [selectedAttachments, setSelectedAttachments] = useState([])
   const [entryChoices, setEntryChoices] = useState([])
   const [entryChoice, setEntryChoice] = useState('')
   const [runTask, setRunTask] = useState(null)
-  const [runInput, setRunInput] = useState('{}')
+  const [runInput, setRunInput] = useState({ mode: 'fields', values: {} })
+  const [runFields, setRunFields] = useState([])
   const [result, setResult] = useState('')
   const [feedback, setFeedback] = useState('')
   const [createForm, setCreateForm] = useState({
@@ -190,13 +200,16 @@ export default function WorkspaceTasksPage({
     )
   })
 
-  async function loadTasks(more = false) {
-    more = more === true
+  async function loadTasks(background = false) {
+    if (currentListKey.current !== listKey) return
     const request = ++listRequest.current
-    setLoading(true)
-    setError('')
+    const isCurrent = () => request === listRequest.current && currentListKey.current === listKey
+    if (!background) {
+      setLoading(true)
+      setError('')
+    }
     try {
-      const query = new URLSearchParams({ limit: '100' })
+      const query = new URLSearchParams({ limit: String(pageSize), page: String(page), sort: sortBy })
       if (listScope !== 'workspace') {
         query.set('workspace_id', workspaceId)
         query.set('role', listScope)
@@ -205,26 +218,37 @@ export default function WorkspaceTasksPage({
       if (search.trim()) query.set('q', search.trim())
       if (priorityFilter) query.set('priority', priorityFilter)
       if (overdueOnly) query.set('overdue', 'true')
-      if (more && tasks.length) query.set('before', tasks.at(-1).id)
+      if (assigneeFilter) query.set('assigned_to', assigneeFilter)
+      if (quickFilter === 'assigned') query.set('assigned_to', userId)
+      if (quickFilter === 'due-soon') {
+        const start = new Date()
+        start.setHours(0, 0, 0, 0)
+        const end = new Date(start)
+        end.setDate(end.getDate() + 7)
+        query.set('due_after', start.toISOString())
+        query.set('due_before', end.toISOString())
+        query.set('active_only', 'true')
+      }
       const path =
         listScope === 'workspace'
           ? `/api/workspaces/${encodeURIComponent(workspaceId)}/tasks`
           : '/api/tasks/my'
-      const items = await api(`${path}?${query}`)
-      if (request !== listRequest.current) return
-      setTasks((current) =>
-        more ? [...current, ...(items || [])] : items || [],
-      )
-      setMoreTasks(items?.length === 100)
+      const result = quickFilter === 'assigned' && assigneeFilter && assigneeFilter !== userId
+        ? { items: [], total: 0 }
+        : await api(`${path}?${query}`)
+      if (!isCurrent()) return
+      setTasks(result.items)
+      setTotalTasks(result.total)
+      setPage((current) => Math.min(current, Math.max(1, Math.ceil(result.total / pageSize))))
     } catch (err) {
-      if (request !== listRequest.current) return
+      if (!isCurrent()) return
       setError(
         err.code === 'TASK_FORBIDDEN'
           ? 'Your role needs workflows.read and at least one task permission (tasks.manage, tasks.work, or tasks.review) to access this tab.'
           : err.message,
       )
     } finally {
-      if (request === listRequest.current) setLoading(false)
+      if (isCurrent()) setLoading(false)
     }
   }
 
@@ -235,12 +259,23 @@ export default function WorkspaceTasksPage({
     setCancelError('')
     setPage(1)
     setSelectedAttachments([])
+  }, [workspaceId, listScope, filter, search, priorityFilter, overdueOnly, assigneeFilter, quickFilter, sortBy, pageSize])
+
+  useEffect(() => {
+    setLoading(true)
     const timer = setTimeout(() => loadTasks(), 250)
     return () => {
       clearTimeout(timer)
       listRequest.current += 1
     }
-  }, [workspaceId, listScope, filter, search, priorityFilter, overdueOnly])
+  }, [listKey])
+
+  useEffect(() => {
+    if (!liveRevision) return
+    if (selectedId && !busy) void refreshSelectedTask()
+    const timer = setTimeout(() => loadTasks(true), 250)
+    return () => clearTimeout(timer)
+  }, [liveRevision])
 
   useEffect(() => {
     if (filterWorkspace.current !== workspaceId) {
@@ -309,45 +344,8 @@ export default function WorkspaceTasksPage({
     }
   }, [workspaceId, viewMode, sortBy, groupBy])
 
-  const filteredTasks = tasks
-    .filter((task) => filter === 'all' || task.status === filter)
-    .filter((task) => !assigneeFilter || task.assigned_to === assigneeFilter)
-    .filter((task) => {
-      if (quickFilter === 'assigned') return task.assigned_to === userId
-      if (quickFilter === 'due-soon') {
-        if (!task.due_at || ['completed', 'cancelled'].includes(task.status))
-          return false
-        const due = new Date(task.due_at)
-        const now = new Date()
-        return (
-          due >= new Date(now.setHours(0, 0, 0, 0)) &&
-          due <= new Date(now.setDate(now.getDate() + 7))
-        )
-      }
-      return true
-    })
-    .sort((left, right) => {
-      if (sortBy === 'priority') {
-        const order = { urgent: 0, high: 1, medium: 2, low: 3 }
-        return (order[left.priority] ?? 4) - (order[right.priority] ?? 4)
-      }
-      if (sortBy === 'created')
-        return new Date(right.created_at || 0) - new Date(left.created_at || 0)
-      if (sortBy === 'title') return left.title.localeCompare(right.title)
-      return (
-        (left.due_at ? new Date(left.due_at).getTime() : Infinity) -
-        (right.due_at ? new Date(right.due_at).getTime() : Infinity)
-      )
-    })
-  const pageCount = Math.max(1, Math.ceil(filteredTasks.length / pageSize))
-  const visibleTasks = filteredTasks.slice(
-    (page - 1) * pageSize,
-    page * pageSize,
-  )
-
-  useEffect(() => {
-    setPage((current) => Math.min(current, pageCount))
-  }, [pageCount])
+  const pageCount = Math.max(1, Math.ceil(totalTasks / pageSize))
+  const visibleTasks = tasks
 
   useEffect(() => {
     setSelectedTaskIds([])
@@ -380,11 +378,7 @@ export default function WorkspaceTasksPage({
         return
       if (event.key === '/' && !selectedId) {
         event.preventDefault()
-        document
-          .querySelector(
-            '.workspace-tasks-page input[aria-label="Search tasks"]',
-          )
-          ?.focus()
+        searchInput.current?.focus()
       }
       if (event.key.toLowerCase() === 'n' && canManage && !selectedId) {
         event.preventDefault()
@@ -653,20 +647,21 @@ export default function WorkspaceTasksPage({
 
   async function refreshSelectedTask() {
     if (!selectedId) return
-    setError('')
+    const request = ++detailRequest.current
     try {
       const detail = await api(`/api/tasks/${encodeURIComponent(selectedId)}`)
+      if (request !== detailRequest.current) return
       setSelectedTask(detail)
       if (detail.current_execution_id) {
         const execution = await api(
           `/api/executions/${encodeURIComponent(detail.current_execution_id)}`,
         )
-        setExecutionStatus(execution.status)
+        if (request === detailRequest.current) setExecutionStatus(execution.status)
       } else {
         setExecutionStatus('')
       }
-    } catch (err) {
-      setError(err.message)
+    } catch {
+      // Keep the displayed task if its background refresh fails.
     }
   }
 
@@ -681,19 +676,10 @@ export default function WorkspaceTasksPage({
       const version = await api(
         `/api/workflows/${encodeURIComponent(task.workflow_id)}/versions/${task.workflow_version}`,
       )
-      const definitions = new Map(
-        (version.node_definitions || []).map((definition) => [
-          `${definition.node_type}:${definition.version}`,
-          definition,
-        ]),
-      )
-      const triggers = (version.nodes || []).filter(
-        (node) =>
-          definitions.get(`${node.node_type}:${node.node_type_version}`)
-            ?.execution?.kind === 'trigger',
-      )
+      const triggers = getTriggerNodes(version)
       setRunTask(task)
-      setRunInput('{}')
+      setRunFields(declaredWorkflowInputs(version))
+      setRunInput({ mode: 'fields', values: {} })
       setEntryChoices(
         triggers.map((node) => ({
           id: node.id,
@@ -714,7 +700,7 @@ export default function WorkspaceTasksPage({
     setBusy(true)
     setError('')
     try {
-      const input = parseJsonObject(runInput)
+      const input = buildWorkflowInput(runFields, runInput)
       const execution = await api(
         `/api/tasks/${encodeURIComponent(runTask.id)}/executions`,
         {
@@ -1359,8 +1345,10 @@ export default function WorkspaceTasksPage({
           </label>
           <label className="workspace-task-search">
             <input
+              ref={searchInput}
               className="form-control form-control-compact"
               type="search"
+              aria-label="Search tasks"
               maxLength={100}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
@@ -1600,7 +1588,7 @@ export default function WorkspaceTasksPage({
             'completed',
             'cancelled',
           ].map((status) => {
-            const columnTasks = filteredTasks.filter(
+            const columnTasks = visibleTasks.filter(
               (task) => task.status === status,
             )
             return (
@@ -1626,7 +1614,7 @@ export default function WorkspaceTasksPage({
             </section>
           ))
         )}
-        {!loading && !filteredTasks.length && (
+        {!loading && !visibleTasks.length && (
           <div className="reference-empty">
             No tasks match these filters.{' '}
             <button
@@ -1682,14 +1670,6 @@ export default function WorkspaceTasksPage({
                   </span>
                 </div>
                 <div className="task-window-primary-actions">
-                  <button
-                    className="button button-outline button-compact"
-                    type="button"
-                    disabled={busy}
-                    onClick={refreshSelectedTask}
-                  >
-                    Refresh
-                  </button>
                   {canWork && selectedTask.assigned_to === userId && (
                     <button
                       className="button button-primary button-compact"
@@ -1803,6 +1783,7 @@ export default function WorkspaceTasksPage({
                   </dl>
                 </section>
                 <TaskDetailsTools
+                  executionRevision={executionRevision}
                   key={selectedTask.id}
                   activeTab={detailTab}
                   task={selectedTask}
@@ -1884,15 +1865,7 @@ export default function WorkspaceTasksPage({
                           </select>
                         </label>
                       )}
-                      <label className="form-field">
-                        Workflow input (JSON)
-                        <textarea
-                          className="form-control"
-                          rows={3}
-                          value={runInput}
-                          onChange={(event) => setRunInput(event.target.value)}
-                        />
-                      </label>
+                      <WorkflowRunInputFields fields={runFields} input={runInput} onChange={setRunInput} allowJson={false} disabled={busy} />
                       <button
                         className="button button-primary"
                         disabled={
@@ -1923,7 +1896,7 @@ export default function WorkspaceTasksPage({
                         {executionStatus && executionStatus !== 'completed' && (
                           <small>
                             Workflow execution is {label(executionStatus)}.
-                            Refresh task details when it completes.
+                            You can submit once it completes.
                           </small>
                         )}
                         <button
@@ -2052,25 +2025,15 @@ export default function WorkspaceTasksPage({
           </p>
         </ConfirmationDialog>
       )}
-      {viewMode === 'list' && filteredTasks.length > pageSize && (
+      {pageCount > 1 && (
         <Pagination
           page={page}
           pageCount={pageCount}
           onPageChange={setPage}
           ariaLabel="Task pages"
           className="workspace-tasks-pagination"
-          caption={`Showing ${(page - 1) * pageSize + 1} to ${Math.min(page * pageSize, filteredTasks.length)} of ${filteredTasks.length} tasks`}
+          caption={`Showing ${(page - 1) * pageSize + 1} to ${Math.min(page * pageSize, totalTasks)} of ${totalTasks} tasks`}
         />
-      )}
-      {moreTasks && (
-        <button
-          className="button button-outline"
-          type="button"
-          disabled={loading}
-          onClick={() => loadTasks(true)}
-        >
-          Load more tasks
-        </button>
       )}
     </section>
   )

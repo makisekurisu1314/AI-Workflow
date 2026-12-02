@@ -8,7 +8,7 @@ import { workflowReportHtml } from '../src/utils/workflowAnalytics.js'
 import { activityDetail } from '../src/utils/activityDetails.js'
 import { readLogoStyle, writeLogoStyle } from '../src/utils/logoStyle.js'
 import { downloadBlob } from '../src/utils/download.js'
-import { fetchExecutionMetrics, cancelExecution, pollExecutionUpdates, retryExecution } from '../src/services/executions.js'
+import { fetchExecutionMetrics, cancelExecution, retryExecution } from '../src/services/executions.js'
 import { mount, nodes, text, field, button } from './helpers/component-harness.mjs'
 
 test('activity uses recorded and current names and falls back to resource types', () => {
@@ -49,6 +49,44 @@ test('shared pagination uses the same controls on every page and can jump', asyn
   view.dispose()
 })
 
+test('workflow audit activity shows basic publication information', async () => {
+  const view = await mount('components/WorkflowActivityList.jsx', 'WorkflowActivityList', {
+    activity: [
+      { id: 'publish', kind: 'workflow.published', workflow_version: 2, outcome: 'success', actor_name: 'Alex', created_at: '2026-11-21T00:00:00Z' },
+      { id: 'move', kind: 'workflow.folder_changed', outcome: 'success', actor_name: 'Alex', created_at: '2026-11-20T00:00:00Z' },
+    ],
+  })
+  const rows = nodes(view.render(), (node) => node.type === 'li')
+  assert.match(text(rows[0]), /Version 2 published/)
+  assert.match(text(rows[0]), /Alex/)
+  assert.match(text(rows[1]), /Workflow folder changed/)
+  assert.equal(nodes(rows[0], (node) => node.type === 'button').length, 0)
+  view.dispose()
+})
+
+test('workflow versions show the publisher and note and open the selected version', async () => {
+  let selected
+  const view = await mount('components/WorkflowVersionList.jsx', 'WorkflowVersionList', {
+    workflowId: 'invoice',
+    publishedVersion: 2,
+    onOpenVersion: (version) => { selected = version },
+  }, async (path) => {
+    assert.equal(path, '/api/workflows/invoice/versions?limit=100')
+    return [
+      { version: 3, published_by_name: 'Alex', published_at: '2026-11-22T00:00:00Z' },
+      { version: 2, published_by_name: 'Alex', version_note: 'Update invoice reminder', published_at: '2026-11-21T00:00:00Z' },
+    ]
+  })
+  const tree = await view.flush()
+  const [otherVersion, row] = nodes(tree, (node) => node.type === 'button')
+  assert.doesNotMatch(text(otherVersion), /Current/)
+  assert.match(text(row), /Version 2CurrentPublished by AlexUpdate invoice reminder/)
+  assert.equal(nodes(row, (node) => node.type === 'time')[0].props.dateTime, '2026-11-21T00:00:00Z')
+  row.props.onClick()
+  assert.deepEqual(selected, { workflow_id: 'invoice', workflow_version: 2 })
+  view.dispose()
+})
+
 test('the first publication updates the workflow used by controls without replacing newer draft metadata', () => {
   const workflow = { id: 'invoice', status: 'draft', revision: 3, published_version: null }
   const version = { workflow_id: 'invoice', version: 1, published_revision: 4 }
@@ -58,31 +96,46 @@ test('the first publication updates the workflow used by controls without replac
   assert.equal(applyPublishedVersion(unrelated, version), unrelated)
 })
 
-test('execution polling refreshes serially and stops on a terminal result', async () => {
-  let calls = 0
-  let signal
-  let finish
-  const completed = new Promise((resolve) => { finish = resolve })
-  const stop = pollExecutionUpdates(async (currentSignal) => {
-    signal = currentSignal
-    calls += 1
-    if (calls === 2) {
-      finish()
-      return false
-    }
-    return true
-  }, 1)
+test('one scoped stream batches inbox, task and execution updates', async (t) => {
+  const previous = globalThis.document
+  globalThis.document = { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} }
+  t.after(() => {
+    if (previous === undefined) delete globalThis.document
+    else globalThis.document = previous
+  })
+  let events
+  let connection
+  let requests = 0
+  const view = await mount('hooks/useLiveUpdates.js', 'useLiveUpdates', { userId: 'user', workspaceId: 'ws' }, undefined, {
+    async apiStream(path, { signal }) {
+      requests += 1
+      assert.equal(path, '/api/updates/stream?workspace_id=ws')
+      connection = signal
+      const body = new ReadableStream({ start(controller) { events = controller } })
+      signal.addEventListener('abort', () => events.close(), { once: true })
+      return { body }
+    },
+  })
   try {
-    await completed
-    await new Promise((resolve) => setTimeout(resolve, 15))
-    assert.equal(calls, 2)
-  } finally {
-    stop()
-  }
-  assert.equal(signal.aborted, true)
+    await view.flush()
+    const push = (value) => events.enqueue(new TextEncoder().encode(value))
+    push('event: ready\ndata: {}\n\n')
+    await new Promise((resolve) => setTimeout(resolve, 210))
+    assert.equal(view.render().executions, 1)
+    push('event: update\ndata: {"topic":"execution_finished"}\n\n')
+    push('event: update\ndata: {"topic":"execution_finished"}\n\n')
+    push('event: update\ndata: {"topic":"inbox"}\n\n')
+    await new Promise((resolve) => setTimeout(resolve, 210))
+    const revisions = view.render()
+    assert.equal(requests, 1)
+    assert.deepEqual([revisions.inbox, revisions.tasks, revisions.executions, revisions.dashboard, revisions.activity], [2, 2, 2, 2, 2])
+    assert.equal(revisions.webhooks, 1)
+  } finally { view.dispose() }
+  assert.equal(connection.aborted, true)
 })
 
 test('workflow history keeps the run list visible when opening execution details', async () => {
+  const auditPaths = []
   const runs = [
     { id: '01AAAAAAAAAAAAAAAAAAAAAAAA', status: 'completed', version: 1 },
     { id: '01BBBBBBBBBBBBBBBBBBBBBBBB', status: 'failed', version: 1 },
@@ -90,6 +143,10 @@ test('workflow history keeps the run list visible when opening execution details
   const view = await mount('components/WorkflowExecutionsDialog.jsx', 'WorkflowExecutionsDialog', {
     workflow: { id: 'workflow', name: 'Invoice follow-up', published_version: 2 },
   }, async (path) => {
+    if (path.includes('/activity?')) {
+      auditPaths.push(path)
+      return [{ id: 'published', kind: 'workflow.published', outcome: 'success' }]
+    }
     if (path.endsWith('/executions?limit=20')) return runs
     if (path === '/api/workflows/workflow/versions/2') return { nodes: [{ id: 'node-a', name: 'New name' }] }
     if (path === '/api/workflows/workflow/versions/1') return {
@@ -118,9 +175,142 @@ test('workflow history keeps the run list visible when opening execution details
     const summaries = nodes(selected, (item) => item.type === 'summary').map(text)
     assert.deepEqual(summaries, ['Notify · Email · completed', 'Notify · Discord · completed'])
     assert.equal(nodes(selected, (item) => item.type === 'code' && text(item) === 'node-a').length, 1)
+    assert.deepEqual(auditPaths, [])
+    button(selected, 'Activity log').props.onClick()
+    const activityPanel = await view.flush()
+    assert.deepEqual(auditPaths, ['/api/workflows/workflow/activity?limit=100&type=all'])
+    const log = nodes(activityPanel, (item) => item.type?.name === 'WorkflowActivityList')[0]
+    assert.equal(log.props.activity[0].id, 'published')
+    field(activityPanel, 'Type').props.onChange({ target: { value: 'publications' } })
+    await view.flush()
+    assert.equal(auditPaths.at(-1), '/api/workflows/workflow/activity?limit=100&type=publications')
+    button(view.render(), 'Workflow versions').props.onClick()
+    const versionsPanel = view.render()
+    assert.equal(nodes(versionsPanel, (item) => item.type?.name === 'WorkflowVersionList')[0].props.workflowId, 'workflow')
   } finally {
     view.dispose()
   }
+})
+
+test('workflow controls can reopen directly on the versions tab', async () => {
+  const view = await mount('components/WorkflowExecutionsDialog.jsx', 'WorkflowExecutionsDialog', {
+    workflow: { id: 'invoice', name: 'Invoice follow-up' },
+    initialMode: 'controls',
+    initialSection: 'versions',
+  })
+  const tree = view.render()
+  assert.equal(button(tree, 'Workflow versions').props['aria-selected'], true)
+  assert.equal(nodes(tree, (item) => item.type?.name === 'WorkflowVersionList')[0].props.workflowId, 'invoice')
+  view.dispose()
+})
+
+test('workflow controls open delivery history for webhook managers', async () => {
+  const props = { workflow: { id: 'invoice', name: 'Invoice follow-up', published_version: 3 }, initialMode: 'controls' }
+  const manager = await mount('components/WorkflowExecutionsDialog.jsx', 'WorkflowExecutionsDialog', { ...props, onSaveWebhook() {} })
+  const reader = await mount('components/WorkflowExecutionsDialog.jsx', 'WorkflowExecutionsDialog', props)
+  try {
+    assert.ok(!nodes(reader.render(), (node) => node.props.role === 'tab' && text(node) === 'Webhook deliveries').length)
+    button(manager.render(), 'Webhook deliveries').props.onClick()
+    const panel = nodes(manager.render(), (node) => node.type?.name === 'WorkflowWebhookDeliveries')[0]
+    assert.equal(panel.props.workflowId, 'invoice')
+    panel.props.onOpenExecution({ id: 'run-1', version: 2 })
+    assert.equal(button(manager.render(), 'Executions').props['aria-selected'], true)
+    assert.ok(nodes(manager.render(), (node) => node.props['aria-label'] === 'Execution details').length)
+  } finally {
+    reader.dispose()
+    manager.dispose()
+  }
+})
+
+test('delivery history explains statuses and links duplicate receipts to their original execution', async () => {
+  const requests = []
+  const opened = []
+  const base = { node_id: 'hook', provider: 'github', version: 2, received_at: '2026-12-02T00:00:00Z' }
+  const rejected = { ...base, id: 'bad', status: 'rejected', reason: 'authentication_failed' }
+  const duplicate = { ...base, id: 'duplicate', status: 'accepted', reason: 'duplicate_delivery', execution_id: 'run-1' }
+  const ignored = { ...base, id: 'ping', status: 'ignored', reason: 'ping' }
+  const props = {
+    workflowId: 'invoice', currentVersion: 3, webhooks: [],
+    loadVersion: async () => ({ nodes: [{ id: 'hook', name: 'Invoice webhook' }] }),
+    onOpenExecution: (run) => opened.push(run),
+  }
+  const view = await mount('components/WorkflowWebhookDeliveries.jsx', 'WorkflowWebhookDeliveries', props, async (path) => {
+    requests.push(path)
+    if (path.endsWith('/deliveries/bad')) return rejected
+    if (path.endsWith('/deliveries/duplicate')) return duplicate
+    if (path.includes('before=bad')) return { items: [ignored], next_cursor: null }
+    if (path.includes('status=rejected')) return { items: [rejected], next_cursor: null }
+    return { items: [duplicate, rejected], next_cursor: 'bad' }
+  })
+  const rows = () => nodes(view.render(), (node) => node.props.className === 'workflow-activity-row webhook-delivery-row')
+  try {
+    await view.flush()
+    assert.match(text(view.render()), /No execution started.*secret or signature/)
+    rows()[0].props.onClick()
+    await view.flush()
+    assert.match(text(view.render()), /Invoice webhook/)
+    assert.match(text(view.render()), /No new run was started/)
+    button(view.render(), 'View execution').props.onClick()
+    assert.deepEqual(opened, [{ id: 'run-1', version: 2 }])
+    assert.ok(requests.includes('/api/workflows/invoice/triggers/hook/deliveries/duplicate'))
+    button(view.render(), 'Load older deliveries').props.onClick()
+    await view.flush()
+    assert.equal(rows().length, 3)
+    assert.match(text(view.render()), /GitHub connection check/)
+    field(view.render(), 'Status').props.onChange({ target: { value: 'rejected' } })
+    await view.flush()
+    assert.match(requests.at(-1), /webhook-deliveries\?limit=20&status=rejected$/)
+    assert.equal(rows().length, 1)
+  } finally { view.dispose() }
+})
+
+test('webhook settings show the callback and save mapped inputs through the node action', async (t) => {
+  const previous = globalThis.window
+  globalThis.window = { location: { origin: 'https://workflow.example' } }
+  t.after(() => { globalThis.window = previous })
+  const saved = []
+  const view = await mount('components/WorkflowWebhookSettings.jsx', 'WorkflowWebhookSettings', {
+    workflowId: 'invoice', node: { id: 'hook', name: 'Invoice received' }, canExecute: true,
+    onSave: async (...args) => { saved.push(args); return 'new-secret' },
+  })
+  assert.equal(field(view.render(), 'Webhook URL').props.value, 'https://workflow.example/api/hooks/invoice/hook')
+  field(view.render(), 'Enable this webhook').props.onChange({ target: { checked: true } })
+  field(view.render(), 'Workflow input mapping (JSON)').props.onChange({ target: { value: '{"invoice":{"pointer":"/id"}}' } })
+  nodes(view.render(), (item) => item.type === 'form')[0].props.onSubmit({ preventDefault() {} })
+  const panel = await view.flush()
+  assert.deepEqual(saved, [['hook', { enabled: true, rotate_secret: false, webhook: {
+    provider: 'json', delivery_id_pointer: null, events: [], input_mapping: { invoice: { pointer: '/id' } },
+  } }]])
+  assert.equal(field(panel, 'Webhook secret').props.value, 'new-secret')
+  view.dispose()
+})
+
+test('workflow cards show list statuses on the first render', async () => {
+  const workflows = ['enabled', 'disabled', 'manual_only', 'no_access'].map((trigger_status, index) => ({
+    id: `workflow-${index}`, name: `Workflow ${index}`, published_version: 2, trigger_status,
+  }))
+  const view = await mount('pages/WorkspaceWorkflowsPage.jsx', 'default', {
+    workflows, matchedWorkflows: workflows, visibleWorkflows: workflows, folders: [], folderFilter: 'all',
+    search: '', page: 1, pageCount: 1, pageSize: 12,
+  })
+  const badges = nodes(view.render(), (node) => node.props.className?.startsWith('status-badge '))
+  assert.deepEqual(badges.map(text), ['Enabled', 'Disabled', 'Manual only', 'No access'])
+  view.dispose()
+})
+
+test('workspace statistics page through more than 100 records', async () => {
+  const view = await mount('hooks/useWorkspaceStats.js', 'useWorkspaceStats', [{ id: 'w' }], async (path) => {
+    if (path.endsWith('/members/me')) return { permissions: ['members.read', 'workflows.read'] }
+    if (path.endsWith('/members?limit=100')) return Array.from({ length: 100 }, (_, i) => ({ user_id: `m${i}` }))
+    if (path.endsWith('/members?limit=100&after=m99')) return [{ user_id: 'owner', role: 'Owner', name: 'Alex' }]
+    if (path.endsWith('/workflows?limit=100')) return []
+    throw new Error('Unexpected request')
+  })
+  const { w } = await view.flush()
+  assert.equal(w.members.length, 101)
+  assert.equal(w.owner.name, 'Alex')
+  assert.equal(w.workflows.length, 0)
+  view.dispose()
 })
 
 test('execution JSON accepts empty input and objects, rejecting non-object payloads', () => {
@@ -247,7 +437,7 @@ test('execution services preserve revision and task scope, retaining partial met
 })
 
 test('empty notification pages can still toggle select all', async () => {
-  const view = await mount('pages/NotificationsPage.jsx', 'NotificationsPage', { notifications: [] })
+  const view = await mount('pages/NotificationsPage.jsx', 'NotificationsPage', {}, async () => ({ items: [], total: 0 }))
   await view.flush()
   let input = field(view.render(), 'Select all on page')
   assert.ok(!input.props.disabled)
@@ -263,24 +453,35 @@ test('notification rows resolve task and workflow names before opening details',
     { id: 'n2', kind: 'execution_failed', resource_type: 'execution', resource_id: 'execution-1', created_at: '2026-11-22T00:00:00Z' },
   ]
   const requests = []
-  const view = await mount('pages/NotificationsPage.jsx', 'NotificationsPage', { notifications }, async (path) => {
+  const view = await mount('pages/NotificationsPage.jsx', 'NotificationsPage', {}, async (path) => {
     requests.push(path)
+    if (path.startsWith('/api/notifications?')) return { items: notifications, total: notifications.length }
     if (path === '/api/tasks/task-1') return { title: 'Review invoice' }
     if (path === '/api/executions/execution-1') return { workflow_id: 'w1' }
     if (path === '/api/workflows/w1') return { name: 'Invoice follow-up' }
     throw new Error('Unexpected request')
   })
+  await view.flush()
   const content = text(await view.flush())
   assert.match(content, /Review invoice/)
   assert.match(content, /Invoice follow-up/)
   assert.doesNotMatch(content, /task-1|execution-1/)
-  assert.equal(requests.length, 3)
+  assert.equal(requests.length, 4)
   view.dispose()
 })
 
 test('notification select all stays scoped to the page and tracks individual selections', async () => {
   const notifications = Array.from({ length: 6 }, (_, index) => ({ id: `n${index}`, kind: 'task_assigned', resource_type: 'task', resource_id: `t${index}`, created_at: '2026-11-22T00:00:00Z' }))
-  const view = await mount('pages/NotificationsPage.jsx', 'NotificationsPage', { notifications })
+  const view = await mount('pages/NotificationsPage.jsx', 'NotificationsPage', { workspaceId: 'workspace-1' }, async (path) => {
+    if (!path.startsWith('/api/notifications?')) return {}
+    const query = new URL(path, 'http://local').searchParams
+    assert.equal(query.get('workspace_id'), 'workspace-1')
+    if (query.get('kind') === 'task_assigned') {
+      assert.equal(query.get('read'), 'false')
+      return { items: [notifications[5]], total: 106 }
+    }
+    return { items: notifications.slice(0, 5), total: 106 }
+  })
   await view.flush()
   field(view.render(), 'Select all on page').props.onChange({ target: { checked: true } })
   assert.ok(button(view.render(), 'Delete selected (5)'))
@@ -289,10 +490,144 @@ test('notification select all stays scoped to the page and tracks individual sel
   assert.equal(field(view.render(), 'Select all on page').props.checked, false)
   assert.ok(button(view.render(), 'Delete selected (4)'))
   const pagination = nodes(view.render(), (node) => node.type === 'pagination')[0]
+  assert.equal(pagination.props.pageCount, 22)
   pagination.props.onPageChange(2)
+  await view.flush()
   assert.equal(field(view.render(), 'Select all on page').props.checked, false)
   field(view.render(), 'Select all on page').props.onChange({ target: { checked: true } })
   assert.ok(button(view.render(), 'Delete selected (5)'))
+  field(view.render(), 'Status').props.onChange({ target: { value: 'unread' } })
+  field(view.render(), 'Type').props.onChange({ target: { value: 'task_assigned' } })
+  await view.flush()
+  await view.flush()
+  const filteredPager = nodes(view.render(), (node) => node.type === 'pagination')[0]
+  assert.equal(filteredPager.props.page, 1)
+  filteredPager.props.onPageChange(22)
+  await view.flush()
+  const lastPage = nodes(view.render(), (node) => node.type === 'pagination')[0].props
+  assert.equal(lastPage.caption, 'Showing 106 to 106 of 106 notifications')
+  assert.equal(lastPage.page, 22)
+  view.dispose()
+})
+
+test('workspace activity filters at the server and requests a page after the first 100 events', async () => {
+  const originalWindow = globalThis.window
+  globalThis.window = { setTimeout: () => 0, clearTimeout() {} }
+  const requests = []
+  const view = await mount('pages/WorkspaceActivityPage.jsx', 'WorkspaceActivityPage', { workspace: { id: 'w' } }, async (path) => {
+    requests.push(new URL(path, 'http://local').searchParams)
+    return { items: [], total: 118 }
+  })
+  try {
+    await view.flush()
+    const typeFilter = field(view.render(), 'Type')
+    assert.ok(!nodes(typeFilter, (node) => node.type === 'option').some((node) => node.props.value === 'notifications'))
+    typeFilter.props.onChange({ target: { value: 'executions' } })
+    await view.flush()
+    nodes(view.render(), (node) => node.type === 'pagination')[0].props.onPageChange(13)
+    await view.flush()
+    assert.equal(requests.at(-1).get('type'), 'executions')
+    assert.equal(requests.at(-1).get('page'), '13')
+    assert.equal(requests.at(-1).get('limit'), '9')
+  } finally {
+    view.dispose()
+    if (originalWindow === undefined) delete globalThis.window
+    else globalThis.window = originalWindow
+  }
+})
+
+test('dashboard refreshes statistics and activity from shared updates without hiding existing data', async () => {
+  const requests = []
+  let finishTrend
+  let failTrend
+  let completed = false
+  const props = { workspace: { id: 'w' }, workflows: [], workflowsAvailable: true, members: [], canReadWorkflows: true, liveUpdates: {} }
+  const view = await mount('pages/WorkspaceDashboardPage.jsx', 'WorkspaceDashboardPage', props, async (path) => {
+    requests.push(path)
+    if (path.startsWith('/api/analytics/')) return new Promise((resolve, reject) => {
+      finishTrend = resolve
+      failTrend = reject
+    })
+    return { items: [{ id: 'activity', kind: completed ? 'execution.completed' : 'workflow.published', resource_name: 'Invoice follow-up' }], total: 106 }
+  })
+  try {
+    let content = text(await view.flush())
+    assert.ok(requests.includes('/api/workspaces/w/activity?type=all&page=1&limit=4'))
+    assert.match(content, /Recent activity.*Workflow published.*Invoice follow-up/)
+    assert.match(content, /Published workflows0/)
+    assert.match(content, /Executions \(30d\)—/)
+    finishTrend({ points: [] })
+    content = text(await view.flush())
+    assert.match(content, /Executions \(30d\)0/)
+    const idleRequests = requests.length
+    completed = true
+    props.liveUpdates = { dashboard: 1, activity: 1 }
+    assert.match(text(await view.flush()), /Executions \(30d\)0/)
+    assert.equal(requests.length, idleRequests + 2)
+    assert.match(text(view.render()), /Recent activity.*Execution completed/)
+    finishTrend({ points: [{ total_executions: 7 }] })
+    assert.match(text(await view.flush()), /Executions \(30d\)7/)
+    props.liveUpdates = { dashboard: 2, activity: 2 }
+    await view.flush()
+    failTrend(new Error('Analytics service unavailable'))
+    assert.match(text(await view.flush()), /Executions \(30d\)7/)
+  } finally { view.dispose() }
+})
+
+test('credential pagination keeps the kind filter on later requests', async () => {
+  const requests = []
+  const view = await mount('services/listById.js', 'listById', '/api/workspaces/w/credentials?kind=bearer_token', async (path) => {
+    requests.push(path)
+    if (path.includes('after=')) return [{ id: 'credential-101' }]
+    return Array.from({ length: 100 }, (_, index) => ({ id: `credential-${index + 1}` }))
+  })
+  const rows = await view.render()
+  assert.equal(rows.at(-1).id, 'credential-101')
+  assert.deepEqual(requests, [
+    '/api/workspaces/w/credentials?kind=bearer_token&limit=100',
+    '/api/workspaces/w/credentials?kind=bearer_token&limit=100&after=credential-100',
+  ])
+})
+
+test('custom role deletion requires confirmation and explains member and invitation blockers', async () => {
+  let requests = 0
+  const props = {
+    canManage: true,
+    roles: [
+      { id: 'viewer', name: 'Viewer', builtin: true, permissions: [] },
+      { id: 'finance', name: 'Finance', permissions: [] },
+    ],
+    async onDelete(role) {
+      assert.equal(role.id, 'finance')
+      requests += 1
+      if (requests === 1) {
+        throw Object.assign(new Error('Role in use'), {
+          code: 'ROLE_IN_USE', details: {
+            member_count: 1, members: [{ name: 'Aisha', email: 'aisha@example.test' }],
+            pending_invitation_count: 2, pending_invitation_emails: ['sam@example.test'],
+          },
+        })
+      }
+    },
+  }
+  const view = await mount('components/WorkspaceRoleManager.jsx', 'default', props)
+  const getConfirmation = () => nodes(view.render(), (node) => node.type === 'confirmation-dialog')[0]
+  try {
+    assert.ok(!nodes(view.render(), (node) => node.type === 'button' && text(node).includes('Delete')).length)
+    assert.ok(!nodes(view.render(), (node) => node.props['aria-label'] === 'Edit Viewer role').length)
+    nodes(view.render(), (node) => node.props['aria-label'] === 'Edit Finance role')[0].props.onClick()
+    button(view.render(), 'Delete role').props.onClick()
+    assert.equal(requests, 0)
+    assert.equal(getConfirmation().props.title, 'Delete Finance?')
+    await getConfirmation().props.onConfirm()
+    const body = text(getConfirmation())
+    assert.match(body, /Reassign 1 member.*Aisha/)
+    assert.match(body, /Resolve 2 pending invitations.*sam@example.test/)
+    assert.match(body, /Ask a workspace owner to check the remaining invitations/)
+    await getConfirmation().props.onConfirm()
+    assert.equal(requests, 2)
+    assert.equal(getConfirmation(), undefined)
+  } finally { view.dispose() }
 })
 
 test('confirmation dialogs prevent repeated requests while pending and show rejected errors', async () => {
@@ -321,6 +656,20 @@ test('shared execution detail keeps warnings, partial metrics, node errors, and 
   assert.ok(text(view.render()).includes('Partial estimate'))
   assert.ok(text(view.render()).includes('NODE_FAILED'))
   assert.ok(text(view.render()).includes('kept'))
+})
+
+test('history summarizes the failed step and puts error codes inside collapsed details', async () => {
+  const view = await mount('components/ExecutionDetails.jsx', 'ExecutionDetails', {
+    execution: { status: 'failed', error_code: 'EXECUTION_FAILED', nodes: [{ node_id: 'mail', status: 'failed', error_code: 'EMAIL_DELIVERY_FAILED' }] },
+    nodeSnapshot: { nodes: [{ id: 'mail', name: 'Send invoice' }] },
+    summarizeFailure: true,
+  })
+  const tree = view.render()
+  const failure = nodes(tree, (item) => item.props?.className === 'execution-failure')[0]
+  assert.equal(failure.props.open, undefined)
+  assert.equal(text(nodes(failure, (item) => item.type === 'summary')[0]), 'Send invoice · The mail service did not confirm delivery.')
+  assert.deepEqual(nodes(tree, (item) => item.props?.className === 'execution-error-code').map(text), ['EXECUTION_FAILED', 'EMAIL_DELIVERY_FAILED'])
+  view.dispose()
 })
 
 test('the draft test panel explains failure, opens the affected node and keeps diagnostics collapsed', async () => {
@@ -432,6 +781,9 @@ test('the run form marks required inputs and omits editing controls when no inpu
     assert.equal(field(view.render(), 'Invoice number').props['aria-required'], true)
     assert.equal(field(view.render(), 'Amount').props['aria-required'], undefined)
     assert.ok(button(view.render(), 'Edit as JSON'))
+    props.allowJson = false
+    assert.ok(!nodes(view.render(), (node) => node.type === 'button').length)
+    assert.match(text(view.render()), /Default: 10/)
     props.fields = []
     assert.equal(view.render(), null)
   } finally {

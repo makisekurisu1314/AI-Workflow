@@ -116,7 +116,7 @@ impl From<WorkspaceError> for ApiError {
             WorkspaceError::RoleNotFound => {
                 Self::new(StatusCode::NOT_FOUND, "ROLE_NOT_FOUND", "Role not found")
             }
-            WorkspaceError::RoleInUse => Self::new(
+            WorkspaceError::RoleInUse { .. } => Self::new(
                 StatusCode::CONFLICT,
                 "ROLE_IN_USE",
                 "Reassign members and resolve active invitations before deleting this role",

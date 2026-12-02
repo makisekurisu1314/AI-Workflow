@@ -186,11 +186,14 @@ impl From<Error> for ApiError {
                 "Execution details have been archived",
             ),
             Error::Validation(error) => return error.into(),
-            Error::InputContract(message) => return Self::new(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "EXECUTION_INPUT_CONTRACT",
-                "Workflow input does not match its contract",
-            ).with_details(serde_json::json!({ "message": message })),
+            Error::InputContract(message) => {
+                return Self::new(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "EXECUTION_INPUT_CONTRACT",
+                    "Workflow input does not match its contract",
+                )
+                .with_details(serde_json::json!({ "message": message }));
+            }
             Error::InvalidInput => (
                 StatusCode::BAD_REQUEST,
                 "INVALID_EXECUTION_INPUT",
@@ -210,6 +213,16 @@ impl From<Error> for ApiError {
                 StatusCode::CONFLICT,
                 "EXECUTION_CONFLICT",
                 "Execution changed or action is unavailable; reload before retrying",
+            ),
+            Error::AlreadyRetried => (
+                StatusCode::CONFLICT,
+                "EXECUTION_ALREADY_RETRIED",
+                "This run already has a retry. Open the newer run in History to continue.",
+            ),
+            Error::DeliveryUncertain => (
+                StatusCode::CONFLICT,
+                "EXECUTION_DELIVERY_UNCERTAIN",
+                "Retry paused because an email or Discord message may already have been sent. Check the destination before taking further action.",
             ),
             Error::Capacity => (
                 StatusCode::CONFLICT,

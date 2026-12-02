@@ -58,6 +58,8 @@ owner 是受保护的当前所有者身份，初始为创建者。预设 owner�
 
 PUT 角色请求必须同时提供 name 和 permissions，更新会立即影响分配到该角色的成员后续请求，不依赖 JWT 内的旧角色。角色创建、修改和删除要求 roles.manage；修改角色会取消分配此角色的待接受邀请，以及该角色成员发出的邀请。删除角色前必须先重新分配所有成员，并处理有效邀请；仍在使用返回 409 ROLE_IN_USE。可重新邀请同一邮箱并指定别的角色，或由管理员撤销旧邀请。
 
+`ROLE_IN_USE` 的 `error.details` 包含 `member_count` 与 `pending_invitation_count`。`members` 和 `pending_invitation_emails` 只包含调用者在成员和邀请列表中有权限查看的明细。
+
 ## 邀请与加入
 
 邀请请求使用 email、role_id。邀请可发给尚未注册的邮箱；收件人需先注册并验证该邮箱。token 随机 256 bit，只在数据库保存 hash。邀请不设过期时间，无 expires_at 字段。每个 Workspace 最多 100 个待接受邀请、1000 个成员。

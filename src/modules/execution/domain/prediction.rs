@@ -293,7 +293,9 @@ impl ExecutionAnalysis {
         let total: i64 = measured.iter().map(|(_, _, duration)| duration).sum();
         let longest = measured.iter().map(|(_, _, duration)| *duration).max();
         let timings_complete = execution.nodes.iter().all(|node| {
-            if node.started_at.is_some() || node.status == NodeStatus::Completed {
+            if node.reused_from.is_none()
+                && (node.started_at.is_some() || node.status == NodeStatus::Completed)
+            {
                 measured.iter().any(|(id, _, _)| *id == node.node_id)
             } else {
                 true

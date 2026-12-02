@@ -55,10 +55,7 @@
 }
 
 .task-workflow-execution {
-  display: grid;
   flex: none;
-  grid-template-columns: minmax(210px, 0.65fr) minmax(300px, 1.35fr);
-  gap: 0 20px;
   max-height: min(42vh, 440px);
   margin-top: 12px;
   border: 1px solid #dce6ef;
@@ -69,15 +66,47 @@
   box-shadow: 0 8px 24px #233b5210;
 }
 
+.task-execution-form {
+  display: grid;
+  grid-template-columns: minmax(210px, 0.65fr) minmax(300px, 1.35fr);
+  gap: 0 20px;
+}
+
 .task-execution-heading {
   display: flex;
-  grid-column: 1 / -1;
   align-items: center;
   gap: 11px;
   min-width: 0;
-  padding: 13px 16px;
-  border-bottom: 1px solid #e7edf3;
+  padding: 8px 16px;
+  list-style: none;
+  cursor: pointer;
   background: linear-gradient(180deg, #fff 0%, #fbfcfe 100%);
+}
+
+.task-execution-heading::-webkit-details-marker {
+  display: none;
+}
+
+.task-execution-heading:focus-visible {
+  outline: 2px solid var(--site-accent, #6956d8);
+  outline-offset: -3px;
+}
+
+.task-workflow-execution[open] > .task-execution-heading {
+  border-bottom: 1px solid #e7edf3;
+}
+
+.task-execution-chevron {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+
+.task-workflow-execution[open] .task-execution-chevron {
+  transform: rotate(225deg);
 }
 
 .task-execution-icon {
@@ -140,24 +169,12 @@
 .task-execution-fields {
   display: grid;
   grid-column: 1 / -1;
-  grid-template-columns: minmax(180px, 0.55fr) minmax(280px, 1.45fr);
-  align-items: start;
-  gap: 16px;
+  gap: 12px;
   padding: 16px;
 }
 
-.task-execution-fields > label:only-child {
-  grid-column: 1 / -1;
-}
-
-.task-execution-input {
-  display: grid;
-  align-content: start;
-  gap: 8px;
-}
-
-.task-input-toggle {
-  justify-self: start;
+.task-execution-fields > label {
+  max-width: 280px;
 }
 
 .task-workflow-test-result {
@@ -3004,11 +3021,10 @@
 
 @media (max-width: 780px) {
   .task-workflow-execution {
-    grid-template-columns: 1fr;
     max-height: min(46vh, 460px);
   }
 
-  .task-execution-fields {
+  .task-execution-form {
     grid-template-columns: 1fr;
   }
 
@@ -3146,8 +3162,11 @@
 }
 
 .site-dark-mode .task-execution-heading {
-  border-color: #344459;
   background: linear-gradient(180deg, #202d3f 0%, #1b2738 100%);
+}
+
+.site-dark-mode .task-workflow-execution[open] > .task-execution-heading {
+  border-bottom-color: #344459;
 }
 
 .site-dark-mode .task-execution-icon {

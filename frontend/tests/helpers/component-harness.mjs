@@ -15,7 +15,7 @@ const pureComponents = new Set(['FormFeedback', 'ExecutionDetails', 'FilterCheck
 
 // Evaluate actual imported utilities/services against each test's API stub.
 // Stateful child dialogs stay opaque; pure shared components are rendered below.
-export async function mount(file, name, props, api = async () => { throw new Error('Unexpected API request') }) {
+export async function mount(file, name, props, api = async () => { throw new Error('Unexpected API request') }, { apiStream } = {}) {
   let index = 0
   const slots = []
   const effects = []
@@ -43,6 +43,9 @@ export async function mount(file, name, props, api = async () => { throw new Err
       if (!slots[id] || deps.some((value, i) => !Object.is(value, slots[id].deps[i]))) slots[id] = { deps, value: fn() }
       return slots[id].value
     },
+    useCallback(fn, deps) {
+      return hooks.useMemo(() => fn, deps)
+    },
   }
   const cache = new Map()
   async function load(filename, root = false) {
@@ -58,7 +61,8 @@ export async function mount(file, name, props, api = async () => { throw new Err
       const [, declaration, specifier] = entry
       let dependency
       if (specifier === 'react') dependency = { default: React, ...hooks }
-      else if (/\/(?:api)(?:\.js)?$/.test(specifier)) dependency = { api }
+      else if (specifier === 'react-dom') dependency = await import('react-dom')
+      else if (/\/(?:api)(?:\.js)?$/.test(specifier)) dependency = { api, apiStream }
       else {
         let resolved = path.resolve(path.dirname(filename), specifier)
         if (!path.extname(resolved)) {

@@ -1,32 +1,31 @@
 import React, { useEffect, useState } from 'react'
 import { Pagination } from '../components/Pagination'
 import { LoadingState } from '../components/LoadingState'
+import { FormFeedback } from '../components/FormFeedback'
 import { useDelayedLoading } from '../hooks/useDelayedLoading'
+import { useServerPage } from '../hooks/useServerPage'
 import { formatDate, formatTime, humanizeKind } from '../utils/format'
 import { activityDetail } from '../utils/activityDetails'
 
 export function WorkspaceActivityPage({
-  notifications = [],
-  activity = [],
   workflows = [],
   folders = [],
   workspace,
   members = [],
   currentUser = {},
-  loading = false,
+  liveRevision,
 }) {
   const [page, setPage] = useState(1)
-  const showLoading = useDelayedLoading(loading)
+  const [type, setType] = useState('all')
   const pageSize = 9
-  const entries = [...notifications, ...activity].sort(
-    (left, right) => new Date(right.created_at) - new Date(left.created_at),
-  )
-  const pageCount = Math.max(1, Math.ceil(entries.length / pageSize))
-  const visibleEntries = entries.slice((page - 1) * pageSize, page * pageSize)
+  const path = `/api/workspaces/${encodeURIComponent(workspace.id)}/activity?type=${type}`
+  const { items: visibleEntries, total, loading, error } = useServerPage(path, page, pageSize, page === 1 ? liveRevision : undefined)
+  const showLoading = useDelayedLoading(loading)
+  const pageCount = Math.max(1, Math.ceil(total / pageSize))
 
   useEffect(() => {
-    setPage((current) => Math.min(current, pageCount))
-  }, [pageCount])
+    if (!loading && !error) setPage((current) => Math.min(current, pageCount))
+  }, [loading, error, pageCount])
 
   function getMemberName(item) {
     if (item.actor_name) return item.actor_name
@@ -46,7 +45,24 @@ export function WorkspaceActivityPage({
 
   return (
     <section className="reference-section activity-page">
+      <FormFeedback error={error} />
       <div className="reference-card activity-table">
+        <div className="activity-table-toolbar">
+          <label className="activity-type-filter">
+            Type
+            <select className="form-control form-control-compact" value={type} onChange={(event) => {
+              setType(event.target.value)
+              setPage(1)
+            }}>
+              <option value="all">All activity</option>
+              <option value="workflows">Workflows</option>
+              <option value="executions">Executions</option>
+              <option value="tasks">Tasks</option>
+              <option value="workspace">Workspace</option>
+              <option value="credentials">Credentials</option>
+            </select>
+          </label>
+        </div>
         <div className="activity-table-head">
           <span>Activity</span>
           <span>Member</span>
@@ -60,7 +76,7 @@ export function WorkspaceActivityPage({
           />
         ) : (
           <div className="activity-table-body"
-            style={{ '--activity-row-count': entries.length > pageSize ? pageSize : visibleEntries.length }}>
+            style={{ '--activity-row-count': total > pageSize ? pageSize : visibleEntries.length }}>
             {visibleEntries.map((item) => {
               const title = humanizeKind(item.kind.replaceAll('.', '_'))
               const name = getMemberName(item)
@@ -84,20 +100,20 @@ export function WorkspaceActivityPage({
             })}
           </div>
         )}
-        {!showLoading && !loading && !entries.length && (
+        {!showLoading && !loading && !error && !visibleEntries.length && (
           <div className="reference-empty">
             Workspace activity will appear here.
           </div>
         )}
       </div>
-      {!showLoading && !loading && entries.length > 0 && (
+      {total > 0 && (
         <Pagination
           page={page}
           pageCount={pageCount}
           onPageChange={setPage}
           ariaLabel="Activity pages"
           className="activity-pagination"
-          caption={`Showing ${(page - 1) * pageSize + 1} to ${Math.min(page * pageSize, entries.length)} of ${entries.length} activities`}
+          caption={`Showing ${(page - 1) * pageSize + 1} to ${Math.min(page * pageSize, total)} of ${total} activities`}
         />
       )}
     </section>

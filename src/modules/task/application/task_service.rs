@@ -116,7 +116,7 @@ impl TaskService {
         workspace: Option<WorkspaceId>,
         actor: UserId,
         mut query: TaskListQuery,
-    ) -> Result<Vec<TaskSummary>, Error> {
+    ) -> Result<(Vec<TaskSummary>, Option<u64>), Error> {
         if !(1..=100).contains(&query.limit.unwrap_or(20))
             || workspace.is_some_and(|id| query.workspace_id.is_some_and(|filter| filter != id))
         {
@@ -130,6 +130,15 @@ impl TaskService {
             return Err(Error::InvalidInput);
         }
         query.workspace_id = workspace.or(query.workspace_id);
+        if query.page.is_some_and(|page| {
+            page == 0
+                || query.workspace_id.is_none()
+                || query.before.is_some()
+                || query.needs_handoff.is_some()
+        }) || (query.sort.is_some() && query.page.is_none())
+        {
+            return Err(Error::InvalidInput);
+        }
         if let Some(value) = &mut query.q {
             *value = value.trim().to_owned();
             if value.chars().count() > 100 || value.chars().any(char::is_control) {

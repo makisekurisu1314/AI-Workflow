@@ -26,6 +26,7 @@ export function TaskDetailsTools({
   selectedAttachments,
   onSelectAttachments,
   activeTab = 'all',
+  executionRevision,
 }) {
   const [retryConfirmationOpen, setRetryConfirmationOpen] = useState(false)
   const [dialog, setDialog] = useState('')
@@ -50,9 +51,11 @@ export function TaskDetailsTools({
     (task.submissions || []).flatMap((item) => item.attachment_ids || []),
   )
 
-  async function loadHistory(more = false) {
-    setHistoryLoading(true)
-    setError('')
+  async function loadHistory(more = false, background = false) {
+    if (!background) {
+      setHistoryLoading(true)
+      setError('')
+    }
     try {
       const query = new URLSearchParams({ limit: '20' })
       if (more && history.length) query.set('before', history.at(-1).id)
@@ -62,19 +65,41 @@ export function TaskDetailsTools({
       setHistory((current) => (more ? [...current, ...rows] : rows))
       setHasMore(rows.length === 20)
     } catch (err) {
-      setError(err.message)
+      if (!background) setError(err.message)
     } finally {
       setHistoryLoading(false)
     }
   }
 
   useEffect(() => {
-    void loadHistory()
-  }, [task.id, task.current_execution_id])
+    if (['all', 'executions'].includes(activeTab) && history.length <= 20 && !historyLoading) {
+      void loadHistory(false, history.length > 0)
+    }
+  }, [task.id, task.current_execution_id, activeTab, executionRevision])
+
+  useEffect(() => {
+    if (!executionRevision) return undefined
+    if (dialog !== 'execution' || !execution?.id || executionBusy) return undefined
+    const controller = new AbortController()
+    const id = execution.id
+    const options = { signal: controller.signal }
+    api(`/api/executions/${encodeURIComponent(id)}`, options)
+      .then(async (detail) => {
+        if (controller.signal.aborted) return
+        setExecution(detail)
+        const metrics = await fetchExecutionMetrics(id, options)
+        if (controller.signal.aborted) return
+        setExecutionProgress(metrics.progress)
+        setExecutionAnalysis(metrics.analysis)
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [task.id, executionRevision, activeTab, dialog, execution?.id, executionBusy])
 
   function edit(kind) {
     setError('')
     setForm({
+      revision: task.revision,
       title: task.title,
       description: task.description,
       priority: task.priority,
@@ -94,12 +119,12 @@ export function TaskDetailsTools({
       const assignment = dialog === 'assignment'
       const body = assignment
         ? {
-            revision: task.revision,
+            revision: form.revision,
             assigned_to: form.assigned_to,
             reviewer_id: form.reviewer_id,
           }
         : {
-            revision: task.revision,
+            revision: form.revision,
             title: form.title.trim(),
             description: form.description,
             priority: form.priority,
@@ -355,14 +380,6 @@ export function TaskDetailsTools({
       >
         <div className="workspace-task-review-actions">
           <h4>Execution history</h4>
-          <button
-            className="text-button"
-            type="button"
-            disabled={historyLoading}
-            onClick={() => loadHistory()}
-          >
-            Refresh history
-          </button>
         </div>
         {!history.length && (
           <p>
@@ -563,14 +580,6 @@ export function TaskDetailsTools({
                 Status: <strong>{execution?.status}</strong>
               </p>
               <div className="modal-actions">
-                <button
-                  className="button button-outline button-compact"
-                  type="button"
-                  disabled={executionBusy}
-                  onClick={() => loadExecutionMetrics()}
-                >
-                  {executionBusy ? 'Refreshing…' : 'Refresh progress'}
-                </button>
                 {canExecuteWorkflow &&
                   ['queued', 'running'].includes(execution?.status) && (
                     <button

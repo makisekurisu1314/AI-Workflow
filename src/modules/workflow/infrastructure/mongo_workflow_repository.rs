@@ -16,7 +16,7 @@ use crate::{
         audit::domain::AuditEvent,
         workflow::{
             application::workflow_repository::{
-                WorkflowRepository, WorkflowRepositoryError, WorkflowWrite,
+                WorkflowRepository, WorkflowRepositoryError, WorkflowTriggerStatus, WorkflowWrite,
             },
             domain::{Workflow, entities::WorkflowFolder},
         },
@@ -28,6 +28,54 @@ use crate::{
 pub struct MongoWorkflowRepository {
     pub(super) collection: Collection<WorkflowDocument>,
     pub(super) database: Database,
+}
+
+fn workflow_trigger_status(
+    published: bool,
+    trigger_kinds: Option<&[Bson]>,
+    can_manage: bool,
+    enabled: bool,
+) -> WorkflowTriggerStatus {
+    use WorkflowTriggerStatus::*;
+    if !published {
+        return Draft;
+    }
+    let Some(kinds) = trigger_kinds else {
+        return Unavailable;
+    };
+    if !kinds.is_empty() && kinds.iter().all(|kind| kind.as_str() == Some("manual")) {
+        return ManualOnly;
+    }
+    if !can_manage {
+        return NoAccess;
+    }
+    if enabled { Enabled } else { Disabled }
+}
+
+#[cfg(test)]
+#[test]
+fn list_status_uses_the_published_trigger_types_and_preserves_permissions() {
+    use WorkflowTriggerStatus::*;
+    let manual = [Bson::from("manual")];
+    let mixed = [Bson::from("manual"), Bson::from("webhook")];
+    assert_eq!(workflow_trigger_status(false, None, true, true), Draft);
+    assert_eq!(workflow_trigger_status(true, None, true, true), Unavailable);
+    assert_eq!(
+        workflow_trigger_status(true, Some(&manual), false, false),
+        ManualOnly
+    );
+    assert_eq!(
+        workflow_trigger_status(true, Some(&mixed), false, true),
+        NoAccess
+    );
+    assert_eq!(
+        workflow_trigger_status(true, Some(&mixed), true, false),
+        Disabled
+    );
+    assert_eq!(
+        workflow_trigger_status(true, Some(&mixed), true, true),
+        Enabled
+    );
 }
 
 pub(super) fn storage(error: mongodb::error::Error) -> WorkflowRepositoryError {
@@ -280,6 +328,14 @@ impl MongoWorkflowRepository {
             credential_ids = ids;
         }
         if creating {
+            if let Some(folder) = workflow.folder_id {
+                let exists = self.database.collection::<WorkflowFolder>("workflow_folders")
+                    .find_one(doc! {"workspace_id": Self::value(&workflow.workspace_id)?, "id": Self::value(&folder)?})
+                    .session(&mut *session).await.map_err(storage)?.is_some();
+                if !exists {
+                    return Err(WorkflowRepositoryError::FolderNotFound);
+                }
+            }
             if self
                 .collection
                 .find_one(doc! {"id": Self::value(&workflow.id)?})
@@ -654,21 +710,53 @@ impl WorkflowRepository for MongoWorkflowRepository {
         workspace: WorkspaceId,
         after: Option<WorkflowId>,
         limit: u32,
-    ) -> Result<Vec<Workflow>, WorkflowRepositoryError> {
+        can_manage_triggers: bool,
+    ) -> Result<Vec<(Workflow, WorkflowTriggerStatus)>, WorkflowRepositoryError> {
         let mut filter = doc! { "workspace_id": Self::value(&workspace)?, "deleted": false };
         if let Some(after) = after {
             filter.insert("id", doc! { "$gt": Self::value(&after)? });
         }
-        let mut cursor = self
-            .collection
-            .find(filter)
-            .sort(doc! { "id": 1 })
-            .limit(i64::from(limit))
-            .await
-            .map_err(storage)?;
+        let mut pipeline = vec![
+            doc! {"$match": filter},
+            doc! {"$sort": {"id": 1}},
+            doc! {"$limit": i64::from(limit)},
+            doc! {"$lookup": {
+                "from": "workflow_versions", "localField": "id", "foreignField": "workflow_id",
+                "let": {"published": "$published_version"},
+                "pipeline": [
+                    {"$match": {"workspace_id": workspace.to_string(), "$expr": {"$eq": ["$version", "$$published"]}}},
+                    {"$project": {"_id": 0, "kinds": {"$ifNull": ["$node_definitions.execution.trigger", []]}}}
+                ], "as": "_runtime_version"
+            }},
+        ];
+        if can_manage_triggers {
+            pipeline.push(doc! {"$lookup": {
+                "from": "workflow_triggers", "localField": "id", "foreignField": "_id",
+                "pipeline": [{"$project": {"_id": 0, "enabled": 1}}], "as": "_runtime_activation"
+            }});
+        }
+        let mut cursor = self.collection.aggregate(pipeline).await.map_err(storage)?;
         let mut items = Vec::new();
         while cursor.advance().await.map_err(storage)? {
-            items.push(cursor.deserialize_current().map_err(storage)?.into());
+            let document = cursor.deserialize_current().map_err(storage)?;
+            let first = |field| document.get_array(field).ok()?.first()?.as_document();
+            let kinds =
+                first("_runtime_version").and_then(|version| version.get_array("kinds").ok());
+            let enabled = first("_runtime_activation")
+                .and_then(|activation| activation.get_bool("enabled").ok())
+                .unwrap_or(false);
+            let published = document
+                .get("published_version")
+                .is_some_and(|value| *value != Bson::Null);
+            let status = workflow_trigger_status(
+                published,
+                kinds.map(Vec::as_slice),
+                can_manage_triggers,
+                enabled,
+            );
+            let workflow: WorkflowDocument = bson::deserialize_from_document(document)
+                .map_err(|_| WorkflowRepositoryError::Storage)?;
+            items.push((workflow.into(), status));
         }
         Ok(items)
     }

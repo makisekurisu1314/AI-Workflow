@@ -33,6 +33,7 @@ use axum::{
     routing::{get, post},
 };
 use serde::Deserialize;
+use std::collections::HashMap;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -84,11 +85,9 @@ async fn publish(
     .await?;
     match s.trigger_repository.get(workflow, actor).await {
         Ok(activation) if activation.version != version.summary.version => {
-            let mut event = AuditEvent::new(
-                action::WORKFLOW_TRIGGERS_CONFIGURED,
-                AuditOutcome::Success,
-            )
-            .target("workflow", workflow);
+            let mut event =
+                AuditEvent::new(action::WORKFLOW_TRIGGERS_CONFIGURED, AuditOutcome::Success)
+                    .target("workflow", workflow);
             event.workspace_id = Some(version.summary.workspace_id.to_string());
             event.metadata.workflow_id = Some(workflow.to_string());
             event.metadata.workflow_version = Some(version.summary.version);
@@ -105,23 +104,17 @@ async fn publish(
             {
                 eprintln!(
                     "published workflow trigger version could not be synchronized: workflow={} version={} error={error:?}",
-                    workflow,
-                    version.summary.version,
+                    workflow, version.summary.version,
                 );
             }
         }
         Ok(_) | Err(TriggerError::NotFound) => {}
         Err(error) => eprintln!(
             "published workflow trigger status could not be read: workflow={} version={} error={error:?}",
-            workflow,
-            version.summary.version,
+            workflow, version.summary.version,
         ),
     }
-    Ok((
-        StatusCode::CREATED,
-        success(VersionResponse::from(version)),
-    )
-        .into_response())
+    Ok((StatusCode::CREATED, success(VersionResponse::from(version))).into_response())
 }
 
 async fn list(
@@ -140,10 +133,30 @@ async fn list(
         query.limit.unwrap_or(20),
     )
     .await?;
+    let publisher_ids: Vec<_> = versions
+        .iter()
+        .map(|version| version.published_by)
+        .collect();
+    let publishers: HashMap<_, _> = if publisher_ids.is_empty() {
+        HashMap::new()
+    } else {
+        s.user_repository
+            .find_by_ids(&publisher_ids)
+            .await
+            .map_err(|_| Error::Storage)?
+            .into_iter()
+            .map(|user| (user.id, user.name))
+            .collect()
+    };
     Ok(success(
         versions
             .into_iter()
-            .map(VersionSummaryResponse::from)
+            .map(|version| {
+                let publisher = publishers.get(&version.published_by).cloned();
+                let mut response = VersionSummaryResponse::from(version);
+                response.published_by_name = publisher;
+                response
+            })
             .collect::<Vec<_>>(),
     )
     .into_response())

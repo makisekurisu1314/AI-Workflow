@@ -16,6 +16,8 @@ pub struct VersionSummaryResponse {
     source_revision: i64,
     published_revision: i64,
     published_by: UserId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) published_by_name: Option<String>,
     published_at: chrono::DateTime<chrono::Utc>,
     version_note: Option<String>,
     name: String,
@@ -31,6 +33,7 @@ impl From<WorkflowVersionSummary> for VersionSummaryResponse {
             source_revision: value.source_revision,
             published_revision: value.published_revision,
             published_by: value.published_by,
+            published_by_name: None,
             published_at: value.published_at,
             version_note: value.version_note,
             name: value.name,

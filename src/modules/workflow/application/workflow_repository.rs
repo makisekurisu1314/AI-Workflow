@@ -82,7 +82,8 @@ pub trait WorkflowRepository: Send + Sync {
         workspace: WorkspaceId,
         after: Option<WorkflowId>,
         limit: u32,
-    ) -> Result<Vec<Workflow>, WorkflowRepositoryError>;
+        can_manage_triggers: bool,
+    ) -> Result<Vec<(Workflow, WorkflowTriggerStatus)>, WorkflowRepositoryError>;
     async fn save(
         &self,
         workflow: &Workflow,
@@ -91,6 +92,17 @@ pub trait WorkflowRepository: Send + Sync {
         write: WorkflowWrite,
         event: AuditEvent,
     ) -> Result<Workflow, WorkflowRepositoryError>;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkflowTriggerStatus {
+    Draft,
+    ManualOnly,
+    Enabled,
+    Disabled,
+    NoAccess,
+    Unavailable,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -31,7 +31,7 @@ pub struct AppState {
     pub http_executor: Arc<dyn crate::modules::execution::application::http_executor::HttpNodeExecutor>,
     pub analytics_repository:
         Arc<dyn crate::modules::analytics::application::analytics_repository::AnalyticsRepository>,
-    pub notification_stream_slots: Arc<tokio::sync::Semaphore>,
+    pub update_stream_slots: Arc<tokio::sync::Semaphore>,
     pub mailer: Arc<dyn Mailer>,
     pub notification_repository:
         Arc<dyn crate::modules::notification::application::notification_repository::NotificationRepository>,
@@ -111,7 +111,7 @@ impl AppState {
             trigger_repository,
             http_executor,
             analytics_repository,
-            notification_stream_slots: Arc::new(tokio::sync::Semaphore::new(128)),
+            update_stream_slots: Arc::new(tokio::sync::Semaphore::new(128)),
             mailer,
             notification_repository,
             task_config: crate::app::config::TaskConfig::default(),

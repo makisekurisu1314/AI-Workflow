@@ -1,5 +1,6 @@
 import { ConfirmationDialog } from './ConfirmationDialog'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { listById } from '../services/listById'
 import { api } from '../api'
 import { LoadingState } from './LoadingState'
 import { useDelayedLoading } from '../hooks/useDelayedLoading'
@@ -49,7 +50,7 @@ const credentialServices = {
   },
 }
 
-export default function WorkspaceCredentials({ workspaceId, canManage }) {
+export default function WorkspaceCredentials({ workspaceId, canManage, liveRevision }) {
   const [credentials, setCredentials] = useState([])
   const [oauthProviders, setOauthProviders] = useState([])
   const [aiConnections, setAiConnections] = useState([])
@@ -80,9 +81,7 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
     try {
       const [rows, aiRows, providerData, defaults, oauthData] =
         await Promise.all([
-          api(
-            `/api/workspaces/${encodeURIComponent(workspaceId)}/credentials?limit=100`,
-          ),
+          listById(`/api/workspaces/${encodeURIComponent(workspaceId)}/credentials`),
           api(
             `/api/workspaces/${encodeURIComponent(workspaceId)}/ai/connections`,
           ).catch(() => []),
@@ -110,6 +109,15 @@ export default function WorkspaceCredentials({ workspaceId, canManage }) {
   useEffect(() => {
     load()
   }, [load])
+
+  useEffect(() => {
+    if (!liveRevision) return undefined
+    const controller = new AbortController()
+    listById(`/api/workspaces/${encodeURIComponent(workspaceId)}/credentials`, controller.signal)
+      .then((items) => { if (!controller.signal.aborted) setCredentials(items) })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [workspaceId, liveRevision])
 
   const selectedProvider = aiProviders.find(
     (provider) => provider.id === aiProviderId,

@@ -314,9 +314,9 @@ impl TriggerRepository for MongoTriggerRepository {
         let revision = request.revision.checked_add(1).ok_or(Error::Conflict)?;
         let now = chrono::Utc::now();
         let mut nodes = Vec::new();
-        let previous_version_matches = previous.as_ref().is_some_and(|value| {
-            value.get_i64("version").ok() == Some(i64::from(request.version))
-        });
+        let previous_version_matches = previous
+            .as_ref()
+            .is_some_and(|value| value.get_i64("version").ok() == Some(i64::from(request.version)));
         for node in &snapshot.nodes {
             let Some(kind) = snapshot.node_definitions.iter().find_map(|definition| {
                 if definition.node_type != node.node_type
@@ -614,7 +614,7 @@ impl TriggerRepository for MongoTriggerRepository {
     async fn deliveries(
         &self,
         workflow: WorkflowId,
-        node: NodeId,
+        node: Option<NodeId>,
         actor: UserId,
         before: Option<crate::shared::types::id::WebhookDeliveryId>,
         status: Option<crate::modules::trigger::domain::delivery::DeliveryStatus>,
@@ -694,8 +694,7 @@ impl TriggerRepository for MongoTriggerRepository {
                         }
                         Err(error) => eprintln!(
                             "scheduled execution could not be enqueued: workflow={} node={} error={error:?}",
-                            activation.workflow_id,
-                            node.node_id,
+                            activation.workflow_id, node.node_id,
                         ),
                     }
                 }

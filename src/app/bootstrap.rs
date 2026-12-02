@@ -237,7 +237,7 @@ pub async fn run() -> std::io::Result<()> {
         ),
     );
     state.retention = Some(retention.clone());
-    state.notification_stream_slots = Arc::new(tokio::sync::Semaphore::new(
+    state.update_stream_slots = Arc::new(tokio::sync::Semaphore::new(
         config.notification.stream_max_connections as usize,
     ));
     state.task_config = config.task;

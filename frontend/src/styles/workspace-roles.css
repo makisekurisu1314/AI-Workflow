@@ -63,6 +63,18 @@
   transform: translateY(-1px);
 }
 
+.role-delete-usage {
+  display: grid;
+  gap: 12px;
+  max-height: 45dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.role-delete-usage :is(p, ul) {
+  margin-block: 4px;
+}
+
 .role-card-copy {
   display: grid;
   min-width: 0;
@@ -270,6 +282,10 @@
   padding: 14px 0 0;
   border-top: 1px solid #e8edf2;
   background: #fff;
+}
+
+.workspace-role-actions .role-delete-action {
+  margin-inline-end: auto;
 }
 
 .member-role-select {

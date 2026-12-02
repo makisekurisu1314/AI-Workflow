@@ -57,6 +57,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
     onSaved,
     canManageNodeTypes = false,
     readOnly = false,
+    readOnlyMessage = 'You have view-only access to this workflow.',
   },
   ref,
 ) {
@@ -1778,7 +1779,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
               </strong>
               <p>
                 {readOnly
-                  ? 'You have view-only access to this workflow.'
+                  ? readOnlyMessage
                   : 'Click a node in the library or drag one onto the canvas.'}
               </p>
             </div>
@@ -1868,7 +1869,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
         </button>
         {readOnly && (
           <div className="workflow-read-only-notice" role="status">
-            You have view-only access to this workflow.
+            {readOnlyMessage}
           </div>
         )}
         {contextMenu && (

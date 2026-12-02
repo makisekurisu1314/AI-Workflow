@@ -4,8 +4,25 @@ use async_trait::async_trait;
 
 use crate::{
     modules::audit::domain::{ActorKind, AuditActor, AuditContext, AuditEvent, AuditTarget},
-    shared::types::id::UserId,
+    shared::types::id::{UserId, WorkspaceId},
 };
+
+pub type UpdateStream =
+    std::pin::Pin<Box<dyn futures_util::Stream<Item = Result<Option<UpdateTopic>, String>> + Send>>;
+
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateTopic {
+    Inbox,
+    Activity,
+    Executions,
+    ExecutionFinished,
+    Tasks,
+    Workflows,
+    Members,
+    Credentials,
+    Webhooks,
+}
 
 #[async_trait]
 pub trait AuditLog: Send + Sync {
@@ -13,8 +30,22 @@ pub trait AuditLog: Send + Sync {
     async fn list_workspace(
         &self,
         workspace_id: &str,
+        workflow_id: Option<&str>,
+        actions: Option<&[&str]>,
         limit: u32,
     ) -> Result<Vec<AuditEvent>, String>;
+    async fn workspace_activity_page(
+        &self,
+        workspace_id: &str,
+        action_prefix: Option<&str>,
+        page: u32,
+        limit: u32,
+    ) -> Result<(Vec<AuditEvent>, u64), String>;
+    async fn watch_updates(
+        &self,
+        actor: UserId,
+        workspace: Option<WorkspaceId>,
+    ) -> Result<UpdateStream, String>;
 }
 
 #[derive(Clone)]

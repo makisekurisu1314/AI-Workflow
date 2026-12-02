@@ -12,6 +12,8 @@ pub(crate) struct NodeRunDocument {
     pub outputs: serde_json::Map<String, serde_json::Value>,
     pub selected_ports: Vec<String>,
     pub error_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reused_from: Option<crate::shared::types::id::ExecutionId>,
     #[serde(default)]
     pub lease_id: Option<String>,
     #[serde_as(as = "Option<mongodb::bson::serde_helpers::datetime::FromChrono04DateTime>")]
@@ -29,6 +31,7 @@ impl From<&crate::modules::execution::domain::execution::NodeRun> for NodeRunDoc
             outputs: value.outputs.clone(),
             selected_ports: value.selected_ports.clone(),
             error_code: value.error_code.clone(),
+            reused_from: value.reused_from,
             lease_id: value.lease_id.clone(),
             lease_until: value.lease_until,
         }
@@ -45,6 +48,7 @@ impl From<NodeRunDocument> for crate::modules::execution::domain::execution::Nod
             outputs: value.outputs,
             selected_ports: value.selected_ports,
             error_code: value.error_code,
+            reused_from: value.reused_from,
             lease_id: value.lease_id,
             lease_until: value.lease_until,
         }

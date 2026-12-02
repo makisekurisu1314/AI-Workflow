@@ -522,12 +522,41 @@ impl MembershipService {
         {
             return Err(WorkspaceError::Forbidden);
         }
-        if workspace.roles.values().any(|value| value == &role_id)
-            || workspace.invitations.iter().any(|invite| {
+        let members: Vec<_> = workspace
+            .roles
+            .iter()
+            .filter(|(_, assigned_role)| *assigned_role == &role_id)
+            .map(|(id, _)| id)
+            .collect();
+        let invitations: Vec<_> = workspace
+            .invitations
+            .iter()
+            .filter(|invite| {
                 invite.role_id == role_id && invite.status == InvitationStatus::Pending
             })
-        {
-            return Err(WorkspaceError::RoleInUse);
+            .collect();
+        if !members.is_empty() || !invitations.is_empty() {
+            let member_ids = if workspace.can(actor, WorkspacePermission::ReadMembers) {
+                members.iter().filter_map(|id| id.parse().ok()).collect()
+            } else {
+                vec![]
+            };
+            let pending_invitation_emails =
+                if workspace.can(actor, WorkspacePermission::InviteMembers) {
+                    invitations
+                        .iter()
+                        .filter(|invite| Self::can_view_invitation(&workspace, actor, invite))
+                        .map(|invite| invite.email.clone())
+                        .collect()
+                } else {
+                    vec![]
+                };
+            return Err(WorkspaceError::RoleInUse {
+                member_count: members.len(),
+                member_ids,
+                pending_invitation_count: invitations.len(),
+                pending_invitation_emails,
+            });
         }
         workspace.role_definitions.retain(|item| item.id != role_id);
 
@@ -535,6 +564,16 @@ impl MembershipService {
         event.metadata.role = Some(role_id);
         Self::save(s, &workspace, event, None).await?;
         Ok(())
+    }
+
+    pub fn can_view_invitation(
+        workspace: &Workspace,
+        actor: UserId,
+        invite: &WorkspaceInvitation,
+    ) -> bool {
+        actor == workspace.owner_id
+            || workspace.role_id(actor) == Some("admin")
+            || invite.invited_by == actor
     }
     pub async fn revoke_invitation(
         s: &MembershipServiceDependencies,

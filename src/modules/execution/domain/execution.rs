@@ -99,6 +99,8 @@ pub struct NodeRun {
     pub outputs: Map<String, Value>,
     pub selected_ports: Vec<String>,
     pub error_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reused_from: Option<ExecutionId>,
     #[serde(default)]
     pub lease_id: Option<String>,
     #[serde(default)]
@@ -174,6 +176,7 @@ impl Execution {
                     outputs: Map::new(),
                     selected_ports: Vec::new(),
                     error_code: None,
+                    reused_from: None,
                     lease_id: None,
                     lease_until: None,
                 })
@@ -185,6 +188,54 @@ impl Execution {
             updated_at: now,
             finished_at: None,
         }
+    }
+
+    pub fn resume_from(&mut self, original: &Self, snapshot: &WorkflowVersion) -> bool {
+        for run in &mut self.nodes {
+            let Some(previous) = original
+                .nodes
+                .iter()
+                .find(|previous| previous.node_id == run.node_id)
+            else {
+                continue;
+            };
+            if previous.status == NodeStatus::Completed {
+                run.status = NodeStatus::Completed;
+                run.outputs.clone_from(&previous.outputs);
+                run.selected_ports.clone_from(&previous.selected_ports);
+                run.reused_from = Some(previous.reused_from.unwrap_or(original.id));
+                continue;
+            }
+
+            let is_delivery = snapshot.nodes.iter().find(|node| node.id == run.node_id).is_some_and(|node| {
+                matches!(node.node_type.as_str(), "discord_send_message" | "microsoft_365_send_email") || snapshot.node_definitions.iter().any(|definition| {
+                    definition.node_type == node.node_type && definition.version == node.node_type_version &&
+                        matches!(definition.execution, Some(crate::modules::node_catalog::domain::node_type::ExecutionDefinition::Email))
+                })
+            });
+            if is_delivery
+                && previous.started_at.is_some()
+                && !matches!(
+                    previous.error_code.as_deref(),
+                    Some(
+                        "EMAIL_SETTINGS_INVALID"
+                            | "INVALID_EXECUTION_DEFINITION"
+                            | "HTTP_PREPARATION_FAILED"
+                            | "HTTP_DESTINATION_DENIED"
+                            | "HTTP_DNS_FAILED"
+                            | "HTTP_CLIENT_UNAVAILABLE"
+                            | "HTTP_RESPONSE_STATUS_400"
+                            | "HTTP_RESPONSE_STATUS_401"
+                            | "HTTP_RESPONSE_STATUS_403"
+                            | "HTTP_RESPONSE_STATUS_404"
+                            | "HTTP_RESPONSE_STATUS_429"
+                    )
+                )
+            {
+                return false;
+            }
+        }
+        true
     }
 
     pub fn stop(&mut self, status: ExecutionStatus, code: Option<&str>, now: DateTime<Utc>) {

@@ -1,3 +1,4 @@
+use crate::modules::workflow::application::workflow_repository::WorkflowTriggerStatus;
 use serde::Serialize;
 
 use crate::{
@@ -15,6 +16,8 @@ pub struct WorkflowResponse {
     status: WorkflowStatus,
     revision: i64,
     published_version: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) trigger_status: Option<WorkflowTriggerStatus>,
     folder_id: Option<WorkflowFolderId>,
     created_at: chrono::DateTime<chrono::Utc>,
     updated_at: chrono::DateTime<chrono::Utc>,
@@ -31,6 +34,7 @@ impl From<Workflow> for WorkflowResponse {
             status: workflow.status,
             revision: workflow.revision,
             published_version: workflow.published_version,
+            trigger_status: None,
             folder_id: workflow.folder_id,
             created_at: workflow.created_at,
             updated_at: workflow.updated_at,

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { switchWorkflowInputMode } from '../utils/workflowRunInputs'
 
-export function WorkflowRunInputFields({ fields, input, onChange }) {
+export function WorkflowRunInputFields({ fields, input, onChange, allowJson = true, disabled = false }) {
   const [modeError, setModeError] = useState('')
   const jsonMode = input.mode === 'json'
   if (!fields.length && !jsonMode) return null
@@ -17,14 +17,16 @@ export function WorkflowRunInputFields({ fields, input, onChange }) {
 
   return (
     <div className="workflow-run-input-fields">
-      <button className="workflow-test-recovery-link workflow-run-input-mode" type="button" onClick={toggleMode}>
-        {jsonMode ? 'Use form' : 'Edit as JSON'}
-      </button>
+      {allowJson && (
+        <button className="workflow-test-recovery-link workflow-run-input-mode" type="button" disabled={disabled} onClick={toggleMode}>
+          {jsonMode ? 'Use form' : 'Edit as JSON'}
+        </button>
+      )}
       {modeError && <small className="workflow-run-input-wide" role="alert">{modeError}</small>}
       {jsonMode ? (
         <label className="form-field workflow-run-input-wide">
           <span>Input JSON</span>
-          <textarea className="form-control" rows={7} spellCheck={false} value={input.text}
+          <textarea className="form-control" rows={7} spellCheck={false} value={input.text} disabled={disabled}
             onChange={(event) => onChange({ mode: 'json', text: event.target.value })}
           />
         </label>
@@ -35,6 +37,7 @@ export function WorkflowRunInputFields({ fields, input, onChange }) {
         const props = {
           className: 'form-control form-control-compact',
           value,
+          disabled,
           'aria-required': needsValue || undefined,
           onChange: (event) => {
             const values = { ...input.values, [name]: event.target.value }

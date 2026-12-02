@@ -144,13 +144,15 @@ impl NotificationRepository for MongoNotificationRepository {
         &self,
         actor: UserId,
         query: NotificationQuery,
-    ) -> Result<Vec<Notification>, Error> {
+    ) -> Result<(Vec<Notification>, Option<u64>), Error> {
         let mut filter = Self::filter(actor);
         if let Some(before) = query.before {
             filter.insert("id", doc! {"$lt":before.to_string()});
         }
-        if query.unread_only == Some(true) {
+        if query.unread_only == Some(true) || query.read == Some(false) {
             filter.insert("read_at", bson::Bson::Null);
+        } else if query.read == Some(true) {
+            filter.insert("read_at", doc! {"$type": "date"});
         }
         if let Some(kind) = query.kind {
             filter.insert(
@@ -158,19 +160,51 @@ impl NotificationRepository for MongoNotificationRepository {
                 bson::serialize_to_bson(&kind).map_err(|_| Error::Storage)?,
             );
         }
-        let mut cursor = self
+        if let Some(workspace) = query.workspace_id {
+            filter.insert("workspace_id", workspace.to_string());
+        }
+        if let Some(period) = query.period {
+            use crate::modules::notification::domain::NotificationPeriod;
+            let days = match period {
+                NotificationPeriod::Day => 1,
+                NotificationPeriod::Week => 7,
+                NotificationPeriod::Month => 30,
+            };
+            let since = chrono::Utc::now() - chrono::Duration::days(days);
+            filter.insert(
+                "created_at",
+                doc! {"$gte": bson::DateTime::from_chrono(since)},
+            );
+        }
+        let collection = self
             .database
-            .collection::<NotificationDocument>("notifications")
+            .collection::<NotificationDocument>("notifications");
+        let limit = query.limit.unwrap_or(20);
+        let (offset, total) = if let Some(page) = query.page {
+            let total = collection
+                .count_documents(filter.clone())
+                .await
+                .map_err(storage)?;
+            let offset = u64::from(page - 1) * u64::from(limit);
+            if offset >= total {
+                return Ok((vec![], Some(total)));
+            }
+            (offset, Some(total))
+        } else {
+            (0, None)
+        };
+        let mut cursor = collection
             .find(filter)
             .sort(doc! {"id":-1})
-            .limit(i64::from(query.limit.unwrap_or(20)))
+            .skip(offset)
+            .limit(i64::from(limit))
             .await
             .map_err(storage)?;
         let mut items = Vec::new();
         while cursor.advance().await.map_err(storage)? {
             items.push(cursor.deserialize_current().map_err(storage)?.into());
         }
-        Ok(items)
+        Ok((items, total))
     }
     async fn get(&self, actor: UserId, id: NotificationId) -> Result<Notification, Error> {
         let mut filter = Self::filter(actor);
@@ -224,12 +258,20 @@ impl NotificationRepository for MongoNotificationRepository {
         }
         Ok(())
     }
-    async fn read_all(&self, actor: UserId, event: AuditEvent) -> Result<u64, Error> {
+    async fn read_all(
+        &self,
+        actor: UserId,
+        workspace: Option<crate::shared::types::id::WorkspaceId>,
+        event: AuditEvent,
+    ) -> Result<u64, Error> {
         let mut session = WorkspaceTransaction::new(self.database.clone())
             .begin()
             .await?;
         let mut filter = Self::filter(actor);
         filter.insert("read_at", bson::Bson::Null);
+        if let Some(workspace) = workspace {
+            filter.insert("workspace_id", workspace.to_string());
+        }
         let result = self
             .database
             .collection::<NotificationDocument>("notifications")

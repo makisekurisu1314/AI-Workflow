@@ -79,53 +79,111 @@ test('attachments upload raw bytes, select for submission and protect submitted 
 
 test('viewer estimates without executing, then executes with identical input and task scope', async () => {
   const requests = []
-  const props = { task: { ...task }, canvas: { nodes: [], node_definitions: [] }, canExecute: true, loading: false, onTaskChange(updated) { props.task = updated } }
+  const canvas = { nodes: [], node_definitions: [], inputs: {
+    message: { label: 'Message', kind: 'string', required: true },
+    amount: { label: 'Amount', kind: 'number', required: true, default: 10 },
+    confirm: { label: 'Confirm', kind: 'boolean' },
+  } }
+  const props = { task: { ...task }, canvas, canExecute: true, loading: false, onTaskChange(updated) { props.task = updated } }
   const view = await mount('components/TaskWorkflowExecution.jsx', 'TaskWorkflowExecution', props, async (path, options) => {
     requests.push({ path, options })
     if (!options) return props.task
     return path.endsWith('/estimate') ? { prediction: { min_ms: 10, max_ms: 20, expected_ms: 15, basis: 'baseline' }, nodes: [] } : { id: 'e', status: 'queued' }
   })
   await view.flush()
-  button(view.render(), 'Add workflow input').props.onClick()
-  field(view.render(), 'Workflow input').props.onChange({ target: { value: '{"message":"hello"}' } })
+  const fields = nodes(view.render(), (node) => node.type?.name === 'WorkflowRunInputFields')[0].props
+  assert.deepEqual(fields.fields.map((item) => item.name), ['message', 'amount', 'confirm'])
+  assert.equal(fields.allowJson, false)
+  await button(view.render(), 'Estimate time').props.onClick()
+  await nodes(view.render(), (node) => node.type === 'form')[0].props.onSubmit(event)
+  assert.ok(!requests.some((request) => request.options?.method === 'POST'))
+  assert.match(text(view.render()), /Enter a value for Message/)
+  fields.onChange({ mode: 'fields', values: { message: 'hello', confirm: 'false' } })
   await view.flush()
   await button(view.render(), 'Estimate time').props.onClick()
   assert.ok(!requests.some((request) => request.options && request.path.endsWith('/executions')))
-  assert.deepEqual(JSON.parse(requests.at(-1).options.body), { revision: 7, entry_node_id: null, input: { message: 'hello' } })
+  const expectedInput = { message: 'hello', confirm: false }
+  assert.deepEqual(JSON.parse(requests.at(-1).options.body), { revision: 7, entry_node_id: null, input: expectedInput })
   await nodes(view.render(), (node) => node.type === 'form')[0].props.onSubmit(event)
   const execute = requests.find((request) => request.path.endsWith('/executions'))
   assert.equal(JSON.parse(execute.options.body).revision, 7)
-  assert.deepEqual(JSON.parse(execute.options.body).input, { message: 'hello' })
+  assert.deepEqual(JSON.parse(execute.options.body).input, expectedInput)
   assert.equal(button(view.render(), 'Execute workflow').props.disabled, true)
   props.canExecute = false
   assert.equal(button(view.render(), 'Estimate time').props.disabled, true)
 })
 
-test('batch task creation has multiple assignees and a stable retry key', async () => {
-  const requests = []
-  const props = { workspaceId: 'w', workflows: [{ id: 'wf', published_version: 3, name: 'Workflow' }], members: [], userId: 'u', canManage: true }
-  const view = await mount('pages/WorkspaceTasksPage.jsx', 'WorkspaceTasksPage', props, async (path, options) => {
-    requests.push({ path, options })
-    if (options) throw new Error('Try again')
-    return []
+function mockTaskWindow(t) {
+  const listeners = new Map()
+  const originalWindow = globalThis.window
+  const originalHTMLElement = globalThis.HTMLElement
+  globalThis.HTMLElement = class HTMLElement {}
+  globalThis.window = {
+    addEventListener: (type, listener) => listeners.set(type, listener),
+    removeEventListener: (type) => listeners.delete(type),
+    // Keep the delayed loading indicator out of tests with immediate API responses.
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+  }
+  t.after(() => {
+    if (originalWindow === undefined) delete globalThis.window
+    else globalThis.window = originalWindow
+    if (originalHTMLElement === undefined) delete globalThis.HTMLElement
+    else globalThis.HTMLElement = originalHTMLElement
   })
-  button(view.render(), 'New task').props.onClick()
-  field(view.render(), 'Title').props.onChange({ target: { value: 'Batch' } })
-  field(view.render(), 'Published workflow').props.onChange({ target: { value: 'wf' } })
-  nodes(view.render(), (node) => node.type === 'input' && node.props.type === 'checkbox')[0].props.onChange({ target: { checked: true } })
-  field(view.render(), 'Assignees').props.onChange({ target: { selectedOptions: [{ value: 'u' }, { value: 'v' }] } })
-  field(view.render(), 'Reviewer').props.onChange({ target: { value: 'r' } })
-  await nodes(view.render(), (node) => node.type === 'form')[0].props.onSubmit(event)
-  await nodes(view.render(), (node) => node.type === 'form')[0].props.onSubmit(event)
-  assert.equal(requests[0].path, '/api/workspaces/w/tasks/batch')
-  const first = JSON.parse(requests[0].options.body)
-  assert.deepEqual(first.assignee_ids, ['u', 'v'])
-  assert.equal(first.workflow_version, 3)
-  assert.equal(first.assigned_to, undefined)
-  assert.equal(first.request_key, JSON.parse(requests[1].options.body).request_key)
+  return listeners
+}
+
+test('batch task creation has multiple assignees and a stable retry key', async (t) => {
+  mockTaskWindow(t)
+  const requests = []
+  const roles = [
+    { id: 'worker', permissions: ['tasks.work', 'workflows.read'] },
+    { id: 'reviewer', permissions: ['tasks.review', 'workflows.read'] },
+    { id: 'no-workflow-access', permissions: ['tasks.work'] },
+  ]
+  const members = [
+    { user_id: 'u', name: 'First worker', role_id: 'worker' },
+    { user_id: 'v', name: 'Second worker', role_id: 'worker' },
+    { user_id: 'r', name: 'Reviewer', role_id: 'reviewer' },
+    { user_id: 'x', name: 'Restricted worker', role_id: 'no-workflow-access' },
+  ]
+  const props = { workspaceId: 'w', workflows: [{ id: 'wf', published_version: 3, name: 'Workflow' }], members, userId: 'u', canManage: true }
+  const view = await mount('pages/WorkspaceTasksPage.jsx', 'WorkspaceTasksPage', props, async (path, options) => {
+    if (path === '/api/workspaces/w/roles') return roles
+    if (options?.method === 'POST') {
+      requests.push({ path, options })
+      throw new Error('Try again')
+    }
+    return { items: [], total: 0 }
+  })
+  try {
+    await view.flush()
+    button(view.render(), 'New task').props.onClick()
+    field(view.render(), 'Title').props.onChange({ target: { value: 'Batch' } })
+    field(view.render(), 'Published workflow').props.onChange({ target: { value: 'wf' } })
+    nodes(view.render(), (node) => node.props.className === 'workspace-task-batch-toggle')[0].props.onChange(true)
+    const choices = nodes(view.render(), (node) => node.props.className === 'workspace-task-assignee-option')
+    const names = choices.map((choice) => text(nodes(choice, (node) => node.type === 'strong')[0]))
+    assert.deepEqual(names, ['First worker', 'Second worker'])
+    for (const choice of choices) {
+      nodes(choice, (node) => node.type === 'input' && node.props.type === 'checkbox')[0].props.onChange({ target: { checked: true } })
+    }
+    field(view.render(), 'Reviewer').props.onChange({ target: { value: 'r' } })
+    await nodes(view.render(), (node) => node.type === 'form')[0].props.onSubmit(event)
+    await nodes(view.render(), (node) => node.type === 'form')[0].props.onSubmit(event)
+    assert.equal(requests[0].path, '/api/workspaces/w/tasks/batch')
+    const first = JSON.parse(requests[0].options.body)
+    assert.deepEqual(first.assignee_ids, ['u', 'v'])
+    assert.equal(first.workflow_version, 3)
+    assert.equal(first.assigned_to, undefined)
+    assert.ok(first.request_key)
+    assert.equal(first.request_key, JSON.parse(requests[1].options.body).request_key)
+  } finally { view.dispose() }
 })
 
-test('my task views use role filters and submissions include selected attachments', async () => {
+test('my task views use role filters and submissions include selected attachments', async (t) => {
+  mockTaskWindow(t)
   const requests = []
   const current = { ...task, status: 'in_progress', workflow_id: 'wf', current_execution_id: 'e', attachments: [{ id: 'a', filename: 'proof.txt' }] }
   const props = { workspaceId: 'w', workflows: [], members: [], userId: 'u', canWork: true, canReview: true }
@@ -134,7 +192,7 @@ test('my task views use role filters and submissions include selected attachment
     if (path === '/api/tasks/t/submit') return { ...current, status: 'pending_review' }
     if (path === '/api/tasks/t') return current
     if (path === '/api/executions/e') return { status: 'completed' }
-    return [current]
+    return { items: [current], total: 1 }
   })
   try {
     await view.flush()
@@ -172,9 +230,10 @@ test('execution history supports pagination and opens results', async () => {
   assert.ok(text(view.render()).includes('sent'))
 })
 
-test('task details open in a separate tabbed window and leave list cards compact', async () => {
+test('task details open in a separate tabbed window and leave list cards compact', async (t) => {
+  mockTaskWindow(t)
   const current = { ...task, workflow_id: 'wf', workflow_version: 1, submissions: [], attachments: [] }
-  const view = await mount('pages/WorkspaceTasksPage.jsx', 'WorkspaceTasksPage', { workspaceId: 'w', workflows: [], members: [], userId: 'u', canWork: true }, async (path) => path === '/api/tasks/t' ? current : [current])
+  const view = await mount('pages/WorkspaceTasksPage.jsx', 'WorkspaceTasksPage', { workspaceId: 'w', workflows: [], members: [], userId: 'u', canWork: true }, async (path) => path === '/api/tasks/t' ? current : { items: [current], total: 1 })
   try {
     await view.flush()
     await new Promise((resolve) => setTimeout(resolve, 280))
@@ -188,5 +247,54 @@ test('task details open in a separate tabbed window and leave list cards compact
     assert.equal(nodes(view.render(), (node) => node.type === 'task-tools')[0].props.activeTab, 'attachments')
     button(view.render(), 'Done').props.onClick()
     assert.equal(nodes(view.render(), (node) => node.type === 'dialog-shell').length, 0)
+  } finally { view.dispose() }
+})
+
+test('slash focuses the Tasks search input', async (t) => {
+  const listeners = mockTaskWindow(t)
+  const view = await mount('pages/WorkspaceTasksPage.jsx', 'WorkspaceTasksPage', {
+    workspaceId: 'w', workflows: [], members: [], userId: 'u', canWork: true,
+  }, async () => ({ items: [], total: 0 }))
+  try {
+    await view.flush()
+    const search = nodes(view.render(), (node) => node.props['aria-label'] === 'Search tasks')[0]
+    let focused = false
+    let prevented = false
+    search.props.ref.current = { focus: () => { focused = true } }
+    listeners.get('keydown')({ key: '/', preventDefault: () => { prevented = true } })
+    assert.equal(focused, true)
+    assert.equal(prevented, true)
+  } finally { view.dispose() }
+})
+
+test('task filters and sort are sent with page requests beyond 100 tasks', async (t) => {
+  mockTaskWindow(t)
+  const requests = []
+  const view = await mount('pages/WorkspaceTasksPage.jsx', 'WorkspaceTasksPage', {
+    workspaceId: 'w', workflows: [], members: [{ user_id: 'u', name: 'Assignee' }], userId: 'u', canWork: true,
+  }, async (path) => {
+    requests.push(new URL(path, 'http://local').searchParams)
+    return { items: [], total: 123 }
+  })
+  async function load() {
+    await view.flush()
+    await new Promise((resolve) => setTimeout(resolve, 280))
+  }
+  try {
+    await load()
+    nodes(view.render(), (node) => node.type === 'button' && node.props.className?.startsWith('workspace-task-filter-button'))[0].props.onClick()
+    field(view.render(), 'Assignee').props.onChange({ target: { value: 'u' } })
+    field(view.render(), 'Quick filter').props.onChange({ target: { value: 'due-soon' } })
+    field(view.render(), 'Sort').props.onChange({ target: { value: 'priority' } })
+    await load()
+    nodes(view.render(), (node) => node.type === 'pagination')[0].props.onPageChange(14)
+    await load()
+    const query = requests.at(-1)
+    assert.equal(query.get('page'), '14')
+    assert.equal(query.get('limit'), '8')
+    assert.equal(query.get('sort'), 'priority')
+    assert.equal(query.get('assigned_to'), 'u')
+    assert.equal(query.get('active_only'), 'true')
+    assert.ok(Date.parse(query.get('due_after')) < Date.parse(query.get('due_before')))
   } finally { view.dispose() }
 })

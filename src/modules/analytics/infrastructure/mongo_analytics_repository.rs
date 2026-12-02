@@ -174,6 +174,7 @@ impl AnalyticsRepository for MongoAnalyticsRepository {
         };
         pipeline.extend([
             doc! {"$unwind":"$nodes"},
+            doc! {"$match":{"nodes.reused_from":bson::Bson::Null}},
             doc! {"$set":{"_duration":duration}},
             doc! {"$group":group},
             doc! {"$sort":{"_id.version":1,"_id.source_revision":1,"_id.node_id":1}},

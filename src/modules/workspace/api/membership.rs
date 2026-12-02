@@ -339,7 +339,44 @@ async fn delete_role(
     Path((workspace, role)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     let user = user(&s, &headers).await?;
-    MembershipService::delete_role(&s.membership_service(), user.id, id(&workspace)?, role).await?;
+    if let Err(error) =
+        MembershipService::delete_role(&s.membership_service(), user.id, id(&workspace)?, role)
+            .await
+    {
+        if let WorkspaceError::RoleInUse {
+            member_count,
+            member_ids,
+            pending_invitation_count,
+            pending_invitation_emails,
+        } = &error
+        {
+            let mut members = if member_ids.is_empty() {
+                vec![]
+            } else {
+                s.user_repository
+                    .find_by_ids(member_ids)
+                    .await
+                    .unwrap_or_default()
+            };
+            members.sort_by(|left, right| {
+                left.name
+                    .cmp(&right.name)
+                    .then_with(|| left.email.cmp(&right.email))
+            });
+            let members: Vec<_> = members
+                .into_iter()
+                .map(|member| serde_json::json!({"name": member.name, "email": member.email}))
+                .collect();
+            let details = serde_json::json!({
+                "member_count": member_count,
+                "members": members,
+                "pending_invitation_count": pending_invitation_count,
+                "pending_invitation_emails": pending_invitation_emails,
+            });
+            return Err(ApiError::from(error).with_details(details));
+        }
+        return Err(error.into());
+    }
     Ok(message("Role deleted.").into_response())
 }
 
@@ -420,9 +457,7 @@ async fn invitations(
         .invitations
         .iter()
         .filter(|invite| {
-            (user.id == workspace.owner_id
-                || workspace.role_id(user.id) == Some("admin")
-                || invite.invited_by == user.id)
+            MembershipService::can_view_invitation(&workspace, user.id, invite)
                 && after
                     .as_ref()
                     .is_none_or(|after| invite.correlation_id > *after)

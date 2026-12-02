@@ -20,7 +20,12 @@ pub enum WorkspaceError {
     OwnerProtected,
     Capacity,
     RoleNotFound,
-    RoleInUse,
+    RoleInUse {
+        member_count: usize,
+        member_ids: Vec<UserId>,
+        pending_invitation_count: usize,
+        pending_invitation_emails: Vec<String>,
+    },
     CodeCollision,
     InvitationNotFound,
     InvitationNotPending,

@@ -1,6 +1,6 @@
 import { FilterCheckbox } from '../components/FilterCheckbox'
 import { FormFeedback } from '../components/FormFeedback'
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { Icon } from '../components/Icon'
 import { DialogShell } from '../components/DialogShell'
@@ -8,9 +8,19 @@ import { Pagination } from '../components/Pagination'
 import { PageHeader } from '../components/PageHeader'
 import { formatDate, formatTime, humanizeKind } from '../utils/format'
 import { activityDetail } from '../utils/activityDetails'
+import { useServerPage } from '../hooks/useServerPage'
 
 const pageSize = 5
 const emptyWorkflows = []
+const notificationTypes = [
+  'execution_cancelled', 'execution_completed', 'execution_failed',
+  'task_approved', 'task_assigned', 'task_cancelled', 'task_changes_requested',
+  'task_due_soon', 'task_overdue', 'task_review_assigned', 'task_review_unassigned',
+  'task_submitted', 'task_unassigned', 'task_updated', 'workspace_invitation_declined',
+  'workspace_invitation_revoked', 'workspace_invited', 'workspace_member_joined',
+  'workspace_member_left', 'workspace_member_removed', 'workspace_ownership_transferred',
+  'workspace_role_changed',
+]
 
 function fetchResource(cache, path, select) {
   if (!cache.has(path)) {
@@ -41,11 +51,13 @@ async function notificationNames(item, workflows, cache, includeTaskWorkflow = f
 }
 
 export function NotificationsPage({
-  notifications,
+  workspaceId,
   workflows = emptyWorkflows,
   workspaces = [],
   showHeader = false,
   reload,
+  revision = 0,
+  liveRevision = 0,
   onReadAll,
 }) {
   const [typeFilter, setTypeFilter] = useState('all')
@@ -63,23 +75,15 @@ export function NotificationsPage({
   const [deleting, setDeleting] = useState(false)
   const [selectedIds, setSelectedIds] = useState(() => new Set())
   const [emptyPageSelected, setEmptyPageSelected] = useState(false)
-  const notificationTypes = [...new Set(notifications.map((item) => item.kind))]
-    .filter(Boolean)
-    .sort((left, right) =>
-      humanizeKind(left).localeCompare(humanizeKind(right)),
-    )
-  const items = useMemo(() => notifications.filter((item) => {
-    if (typeFilter !== 'all' && item.kind !== typeFilter) return false
-    if (readFilter === 'unread' && item.read_at) return false
-    if (readFilter === 'read' && !item.read_at) return false
-    const age = Date.now() - new Date(item.created_at).getTime()
-    const cutoff = { day: 86400000, week: 7 * 86400000, month: 30 * 86400000 }[
-      timeFilter
-    ]
-    return !cutoff || age <= cutoff
-  }), [notifications, typeFilter, readFilter, timeFilter])
-  const pageCount = Math.max(1, Math.ceil(items.length / pageSize))
-  const visibleItems = useMemo(() => items.slice((page - 1) * pageSize, page * pageSize), [items, page])
+  const query = new URLSearchParams()
+  if (workspaceId) query.set('workspace_id', workspaceId)
+  if (typeFilter !== 'all') query.set('kind', typeFilter)
+  if (readFilter !== 'all') query.set('read', String(readFilter === 'read'))
+  if (timeFilter !== 'all') query.set('period', timeFilter)
+  const path = query.size ? `/api/notifications?${query}` : '/api/notifications'
+  const cacheRevision = `${revision}:${page === 1 ? liveRevision : 0}`
+  const { items: visibleItems, total, loading, error: listError } = useServerPage(path, page, pageSize, cacheRevision)
+  const pageCount = Math.max(1, Math.ceil(total / pageSize))
   useEffect(() => {
     let active = true
     for (const item of visibleItems) {
@@ -95,13 +99,12 @@ export function NotificationsPage({
     return () => { active = false }
   }, [visibleItems, workflows])
   useEffect(() => {
-    setPage(1)
     setSelectedIds(new Set())
     setEmptyPageSelected(false)
   }, [typeFilter, readFilter, timeFilter])
   useEffect(() => {
-    setPage((current) => Math.min(current, pageCount))
-  }, [pageCount])
+    if (!loading && !listError) setPage((current) => Math.min(current, pageCount))
+  }, [loading, listError, pageCount])
   async function markRead(id) {
     await api(`/api/notifications/${encodeURIComponent(id)}/read`, {
       method: 'PUT',
@@ -231,7 +234,10 @@ export function NotificationsPage({
             <select
               className="form-control form-control-compact"
               value={typeFilter}
-              onChange={(event) => setTypeFilter(event.target.value)}
+              onChange={(event) => {
+                setTypeFilter(event.target.value)
+                setPage(1)
+              }}
             >
               <option value="all">All types</option>
               {notificationTypes.map((type) => (
@@ -246,7 +252,10 @@ export function NotificationsPage({
             <select
               className="form-control form-control-compact"
               value={readFilter}
-              onChange={(event) => setReadFilter(event.target.value)}
+              onChange={(event) => {
+                setReadFilter(event.target.value)
+                setPage(1)
+              }}
             >
               <option value="all">All</option>
               <option value="unread">Unread</option>
@@ -258,7 +267,10 @@ export function NotificationsPage({
             <select
               className="form-control form-control-compact"
               value={timeFilter}
-              onChange={(event) => setTimeFilter(event.target.value)}
+              onChange={(event) => {
+                setTimeFilter(event.target.value)
+                setPage(1)
+              }}
             >
               <option value="all">Any time</option>
               <option value="day">Last 24 hours</option>
@@ -345,20 +357,22 @@ export function NotificationsPage({
           </article>
           )
         })}
-        {!items.length && (
+        {listError && <FormFeedback error={listError} />}
+        {loading && !visibleItems.length && <div className="reference-empty" role="status">Loading notifications…</div>}
+        {!loading && !listError && !visibleItems.length && (
           <div className="reference-empty">
             You're all caught up. New notifications will appear here.
           </div>
         )}
       </div>
-      {items.length > pageSize && (
+      {pageCount > 1 && (
         <Pagination
           page={page}
           pageCount={pageCount}
           onPageChange={setPage}
           ariaLabel="Notification pages"
           className="notification-pagination"
-          caption={`Showing ${(page - 1) * pageSize + 1} to ${Math.min(page * pageSize, items.length)} of ${items.length} notifications`}
+          caption={`Showing ${(page - 1) * pageSize + 1} to ${Math.min(page * pageSize, total)} of ${total} notifications`}
         />
       )}
       {selectedNotification && (

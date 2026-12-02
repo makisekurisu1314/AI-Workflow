@@ -188,3 +188,8 @@ workflow.version_restored 记录历史版本恢复到草稿，包含来源 workf
 OAuth 凭据变更使用现有事务 outbox：credential.oauth_connected、credential.oauth_refreshed、credential.oauth_reauth_required、credential.oauth_disconnected。事件不保存令牌、授权码或 PKCE verifier；请求审计沿用路由模板。
 
 历史数据的 preview/archive 策略、持久目录、监控接口和归档后 API 行为见 [数据保留与归档](data-retention.md)。默认关闭，任务执行不自动清理。
+# Workspace activity pagination
+
+`GET /api/workspaces/{workspace_id}/activity?page=1&limit=9&type=all` returns `data.items` and `data.total`. The `type` filter accepts `all`, `workflows`, `executions`, `tasks`, `workspace`, or `credentials` and applies before paging audit records. Omitting `page` returns the recent workspace activity as an array.
+
+`GET /api/updates/stream?workspace_id={workspace_id}` sends workspace and inbox refresh hints on one connection. Dashboard refreshes statistics on the `execution_finished` topic after a completion, failure, or cancellation is written to the audit log. The topic contains no execution payload. Clients re-read their current data after reconnecting.

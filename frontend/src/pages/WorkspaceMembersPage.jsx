@@ -9,6 +9,7 @@ export default function WorkspaceMembersPage({
   canManageRoles,
   rolesLoading,
   onSaveRole,
+  onDeleteRole,
   canInvite,
   inviteEmail,
   onInviteEmailChange,
@@ -33,6 +34,7 @@ export default function WorkspaceMembersPage({
         canManage={canManageRoles}
         loading={rolesLoading}
         onSave={onSaveRole}
+        onDelete={onDeleteRole}
       />
       <div className="reference-card members-card">
         <div className="section-heading">

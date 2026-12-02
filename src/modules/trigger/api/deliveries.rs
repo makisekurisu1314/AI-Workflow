@@ -27,6 +27,10 @@ use serde::Deserialize;
 pub(super) fn router() -> Router<AppState> {
     Router::new()
         .route(
+            "/api/workflows/{workflow_id}/webhook-deliveries",
+            get(list_workflow),
+        )
+        .route(
             "/api/workflows/{workflow_id}/triggers/{node_id}/deliveries",
             get(list),
         )
@@ -61,9 +65,32 @@ async fn list(
     Path((workflow, node)): Path<(String, String)>,
     query: Result<Query<ListQuery>, axum::extract::rejection::QueryRejection>,
 ) -> Result<Response, ApiError> {
+    list_deliveries(s, headers, workflow, Some(node), query).await
+}
+
+async fn list_workflow(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(workflow): Path<String>,
+    query: Result<Query<ListQuery>, axum::extract::rejection::QueryRejection>,
+) -> Result<Response, ApiError> {
+    list_deliveries(s, headers, workflow, None, query).await
+}
+
+async fn list_deliveries(
+    s: AppState,
+    headers: HeaderMap,
+    workflow: String,
+    node: Option<String>,
+    query: Result<Query<ListQuery>, axum::extract::rejection::QueryRejection>,
+) -> Result<Response, ApiError> {
     let actor = user(&s, &headers).await?;
     let workflow: WorkflowId = workflow.parse().map_err(|_| Error::InvalidInput)?;
-    let node: NodeId = node.parse().map_err(|_| Error::InvalidInput)?;
+    let node = node
+        .as_deref()
+        .map(str::parse::<NodeId>)
+        .transpose()
+        .map_err(|_| Error::InvalidInput)?;
     let Query(query) = query.map_err(|_| Error::InvalidInput)?;
     Ok(success(
         s.trigger_repository

@@ -51,6 +51,18 @@ pub struct NotificationQuery {
     pub limit: Option<u32>,
     pub unread_only: Option<bool>,
     pub kind: Option<NotificationKind>,
+    pub workspace_id: Option<WorkspaceId>,
+    pub read: Option<bool>,
+    pub period: Option<NotificationPeriod>,
+    pub page: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NotificationPeriod {
+    Day,
+    Week,
+    Month,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

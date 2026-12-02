@@ -1,5 +1,6 @@
 import { ToggleSwitch } from './ToggleSwitch'
 import { DialogShell } from './DialogShell'
+import { ConfirmationDialog } from './ConfirmationDialog'
 import React, { useState } from 'react'
 import { Icon } from './Icon'
 import '../styles/workspace-roles.css'
@@ -86,6 +87,7 @@ export default function WorkspaceRoleManager({
   canManage = false,
   loading = false,
   onSave,
+  onDelete,
 }) {
   const [editorOpen, setEditorOpen] = useState(false)
   const [editingRole, setEditingRole] = useState(null)
@@ -93,6 +95,8 @@ export default function WorkspaceRoleManager({
   const [selectedPermissions, setSelectedPermissions] = useState([])
   const [saving, setSaving] = useState(false)
   const [dialogError, setDialogError] = useState('')
+  const [roleToDelete, setRoleToDelete] = useState(null)
+  const [deleteUsage, setDeleteUsage] = useState(null)
 
   const visibleRoles = roles
   const availableSections = roleSections
@@ -169,6 +173,18 @@ export default function WorkspaceRoleManager({
     }
   }
 
+  async function confirmDelete() {
+    setDeleteUsage(null)
+    try {
+      await onDelete(roleToDelete)
+      setRoleToDelete(null)
+      setEditorOpen(false)
+    } catch (error) {
+      if (error.code !== 'ROLE_IN_USE' || !error.details) throw error
+      setDeleteUsage(error.details)
+    }
+  }
+
   return (
     <div className="workspace-role-manager">
       <div className="workspace-role-list">
@@ -186,61 +202,59 @@ export default function WorkspaceRoleManager({
         </div>
         {loading && <p className="muted">Loading roles…</p>}
         {!loading &&
-          visibleRoles.map((role) => (
-            <article
-              className={`role-card ${canManage && !role.builtin ? 'role-card-editable' : ''}`}
-              key={role.id}
-              role={canManage && !role.builtin ? 'button' : undefined}
-              tabIndex={canManage && !role.builtin ? 0 : undefined}
-              aria-label={
-                canManage && !role.builtin
-                  ? `Edit ${role.name} role`
-                  : undefined
-              }
-              onClick={() => canManage && !role.builtin && openEditor(role)}
-              onKeyDown={(event) => {
-                if (!canManage || role.builtin) return
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault()
-                  openEditor(role)
-                }
-              }}
-            >
-              <span
-                className={`role-avatar ${role.id === 'owner' ? 'role-avatar-owner' : ''}`}
+          visibleRoles.map((role) => {
+            const editable = canManage && !role.builtin
+            return (
+              <article
+                className={`role-card${editable ? ' role-card-editable' : ''}`}
+                key={role.id}
+                role={editable ? 'button' : undefined}
+                tabIndex={editable ? 0 : undefined}
+                aria-label={editable ? `Edit ${role.name} role` : undefined}
+                onClick={editable ? () => openEditor(role) : undefined}
+                onKeyDown={editable ? (event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault()
+                    openEditor(role)
+                  }
+                } : undefined}
               >
-                <Icon
-                  name={role.id === 'owner' ? 'layers' : 'user'}
-                  size={15}
-                />
-              </span>
-              <div className="role-card-copy">
-                <strong>{role.name}</strong>
-                <small>
-                  {role.id === 'owner'
-                    ? 'Full access to all workspace permissions'
-                    : role.id === 'admin'
-                      ? 'Existing built-in role with full backend permissions'
-                      : role.id === 'member'
-                        ? 'Can work on assigned tasks and review submissions; cannot assign tasks by default'
-                        : role.id === 'viewer'
-                          ? 'Read-only access; no task permissions by default'
-                          : role.builtin
-                            ? 'Default workspace role'
-                            : `${role.permissions.length} permissions`}
-                </small>
-              </div>
-              {role.id === 'owner' ? (
-                <span className="role-badge owner-badge">All</span>
-              ) : role.id === 'admin' ? (
-                <span className="role-badge owner-badge">Full</span>
-              ) : role.builtin ? (
-                <span className="role-badge">Default</span>
-              ) : (
-                canManage && <span className="role-badge">Edit</span>
-              )}
-            </article>
-          ))}
+                <span
+                  className={`role-avatar ${role.id === 'owner' ? 'role-avatar-owner' : ''}`}
+                >
+                  <Icon
+                    name={role.id === 'owner' ? 'layers' : 'user'}
+                    size={15}
+                  />
+                </span>
+                <div className="role-card-copy">
+                  <strong>{role.name}</strong>
+                  <small>
+                    {role.id === 'owner'
+                      ? 'Full access to all workspace permissions'
+                      : role.id === 'admin'
+                        ? 'Existing built-in role with full backend permissions'
+                        : role.id === 'member'
+                          ? 'Can work on assigned tasks and review submissions; cannot assign tasks by default'
+                          : role.id === 'viewer'
+                            ? 'Read-only access; no task permissions by default'
+                            : role.builtin
+                              ? 'Default workspace role'
+                              : `${role.permissions.length} permissions`}
+                  </small>
+                </div>
+                {role.id === 'owner' ? (
+                  <span className="role-badge owner-badge">All</span>
+                ) : role.id === 'admin' ? (
+                  <span className="role-badge owner-badge">Full</span>
+                ) : role.builtin ? (
+                  <span className="role-badge">Default</span>
+                ) : (
+                  editable && <span className="role-badge">Edit</span>
+                )}
+              </article>
+            )
+          })}
         {!loading && canManage && (
           <div className="role-permission-note">
             Custom roles use the permissions supported by this workspace API.
@@ -248,7 +262,41 @@ export default function WorkspaceRoleManager({
         )}
       </div>
 
-      {editorOpen && (
+      {roleToDelete && (
+        <ConfirmationDialog
+          title={`Delete ${roleToDelete.name}?`}
+          confirmLabel="Delete role"
+          busyLabel="Deleting…"
+          onClose={() => setRoleToDelete(null)}
+          onConfirm={confirmDelete}
+        >
+          {deleteUsage ? (
+            <div role="alert" className="role-delete-usage">
+              {deleteUsage.member_count > 0 && (
+                <section>
+                  <strong>Reassign {deleteUsage.member_count} {deleteUsage.member_count === 1 ? 'member' : 'members'}</strong>
+                  {!!deleteUsage.members.length && <ul>{deleteUsage.members.map((member) => (
+                    <li key={member.email}>{member.name || member.email}{member.name && member.email && ` (${member.email})`}</li>
+                  ))}</ul>}
+                  {deleteUsage.member_count > deleteUsage.members.length && <p>Ask a workspace owner to check the remaining members.</p>}
+                </section>
+              )}
+              {deleteUsage.pending_invitation_count > 0 && (
+                <section>
+                  <strong>Resolve {deleteUsage.pending_invitation_count} pending {deleteUsage.pending_invitation_count === 1 ? 'invitation' : 'invitations'}</strong>
+                  {!!deleteUsage.pending_invitation_emails.length && <ul>{deleteUsage.pending_invitation_emails.map((email) => (
+                    <li key={email}>{email}</li>
+                  ))}</ul>}
+                  <p>Revoke these invitations, or reassign the members after they accept.</p>
+                  {deleteUsage.pending_invitation_count > deleteUsage.pending_invitation_emails.length && <p>Ask a workspace owner to check the remaining invitations.</p>}
+                </section>
+              )}
+            </div>
+          ) : <p>Remove this custom role from the workspace?</p>}
+        </ConfirmationDialog>
+      )}
+
+      {editorOpen && !roleToDelete && (
         <DialogShell
           title={editingRole?.id ? 'Edit role' : 'Create role'}
           backdropClassName="workspace-role-backdrop"
@@ -315,6 +363,13 @@ export default function WorkspaceRoleManager({
               </p>
             )}
             <div className="workspace-role-actions">
+              {canManage && editingRole && !editingRole.builtin && onDelete && (
+                <button className="button button-subtle button-compact role-delete-action" type="button"
+                  disabled={saving} onClick={() => {
+                    setDeleteUsage(null)
+                    setRoleToDelete(editingRole)
+                  }}>Delete role</button>
+              )}
               <button
                 className="button button-outline"
                 type="button"

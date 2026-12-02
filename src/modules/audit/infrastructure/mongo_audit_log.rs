@@ -20,7 +20,7 @@ use crate::{
     app::config::AuditConfig,
     modules::audit::{
         application::{
-            audit::AuditLog,
+            audit::{AuditLog, UpdateStream, UpdateTopic},
             audit_monitor::{AuditMonitor, QueueStats},
         },
         domain::AuditEvent,
@@ -70,6 +70,7 @@ impl MongoAuditLog {
             doc! { "actor.id": 1, "occurred_at": -1 },
             doc! { "target.resource_type": 1, "target.id": 1, "occurred_at": -1 },
             doc! { "workspace_id": 1, "occurred_at": -1 },
+            doc! { "workspace_id": 1, "metadata.workflow_id": 1, "occurred_at": -1, "id": -1 },
             doc! { "action": 1, "occurred_at": -1 },
         ] {
             self.collection
@@ -514,16 +515,9 @@ fn integer(document: &Document, key: &str) -> u64 {
     }
 }
 
-#[async_trait]
-impl AuditLog for MongoAuditLog {
-    async fn list_workspace(
-        &self,
-        workspace_id: &str,
-        limit: u32,
-    ) -> Result<Vec<AuditEvent>, String> {
-        let filter = doc! {
-            "workspace_id": workspace_id,
-            "action": { "$nin": [
+fn workspace_filter(workspace_id: &str, action_prefix: Option<&str>) -> Document {
+    let mut actions = doc! {
+            "$nin": [
                 "workspace.access",
                 "workflow.access",
                 "execution.access",
@@ -531,8 +525,146 @@ impl AuditLog for MongoAuditLog {
                 "credential.access",
                 "analytics.access",
                 "api.request"
-            ] }
-        };
+            ],
+            "$not": {"$regex": r"^notification\."}
+    };
+    if let Some(prefix) = action_prefix {
+        actions.insert("$regex", format!(r"^{prefix}\."));
+    }
+    doc! {"workspace_id": workspace_id, "action": actions}
+}
+
+#[async_trait]
+impl AuditLog for MongoAuditLog {
+    async fn watch_updates(
+        &self,
+        actor: crate::shared::types::id::UserId,
+        workspace: Option<crate::shared::types::id::WorkspaceId>,
+    ) -> Result<UpdateStream, String> {
+        use crate::modules::audit::domain::action;
+        use mongodb::options::FullDocumentType;
+
+        let mut collections = vec!["notifications"];
+        let mut sources = vec![doc! {
+            "ns.coll": "notifications",
+            "fullDocument.recipient_id": actor.to_string(),
+            "fullDocument.in_app": {"$ne": false},
+            "$or": [
+                {"operationType": {"$in": ["insert", "replace"]}},
+                {"updateDescription.updatedFields.read_at": {"$exists": true}},
+                {"updateDescription.updatedFields.deleted": {"$exists": true}},
+            ],
+        }];
+        if let Some(workspace) = workspace {
+            let id = workspace.to_string();
+            collections.extend(["audit_events", "executions", "tasks", "webhook_deliveries"]);
+            sources.extend([
+                doc! {
+                    "ns.coll": "audit_events", "operationType": "insert",
+                    "fullDocument.workspace_id": &id,
+                    "fullDocument.action": {
+                        "$nin": ["api.request", "workspace.access", "workflow.access", "execution.access", "task.access", "credential.access", "analytics.access"],
+                        "$not": {"$regex": r"^notification\."},
+                    },
+                },
+                doc! {
+                    "ns.coll": {"$in": ["executions", "tasks"]},
+                    "fullDocument.workspace_id": &id,
+                    "$or": [
+                        {"operationType": {"$in": ["insert", "replace"]}},
+                        {"updateDescription.updatedFields.revision": {"$exists": true}},
+                        {"updateDescription.updatedFields.active_execution_count": {"$exists": true}},
+                    ],
+                },
+                doc! {
+                    "ns.coll": "webhook_deliveries", "fullDocument.workspace_id": &id,
+                },
+            ]);
+        }
+        let cursor = self.database.watch().pipeline([
+            doc! {"$match": {"ns.coll": {"$in": collections}, "operationType": {"$in": ["insert", "update", "replace"]}}},
+            doc! {"$match": {"$or": sources}},
+            doc! {"$project": {"operationType": 1, "ns": 1, "fullDocument.action": 1}},
+        ])
+        .full_document(FullDocumentType::UpdateLookup)
+        .max_await_time(Duration::from_secs(10))
+        .await.map_err(|_| "UPDATE_STREAM_UNAVAILABLE".to_owned())?;
+
+        Ok(Box::pin(futures_util::stream::unfold(
+            cursor,
+            |mut cursor| async move {
+                if !cursor.is_alive() {
+                    return None;
+                }
+                let update = cursor
+                    .next_if_any()
+                    .await
+                    .map(|event| {
+                        event.and_then(|event| {
+                            let namespace = event.ns?.coll?;
+                            Some(match namespace.as_str() {
+                                "notifications" => UpdateTopic::Inbox,
+                                "executions" => UpdateTopic::Executions,
+                                "tasks" => UpdateTopic::Tasks,
+                                "webhook_deliveries" => UpdateTopic::Webhooks,
+                                "audit_events" => match event
+                                    .full_document
+                                    .as_ref()
+                                    .and_then(|item| item.get_str("action").ok())
+                                {
+                                    Some(
+                                        action::EXECUTION_COMPLETED
+                                        | action::EXECUTION_FAILED
+                                        | action::EXECUTION_CANCELLED,
+                                    ) => UpdateTopic::ExecutionFinished,
+                                    Some(value)
+                                        if value.starts_with("workflow.")
+                                            || value.starts_with("workspace.folder_") =>
+                                    {
+                                        UpdateTopic::Workflows
+                                    }
+                                    Some(value)
+                                        if value.starts_with("workspace.member_")
+                                            || value.starts_with("workspace.role_")
+                                            || value == action::WORKSPACE_OWNERSHIP_TRANSFERRED =>
+                                    {
+                                        UpdateTopic::Members
+                                    }
+                                    Some(value) if value.starts_with("credential.") => {
+                                        UpdateTopic::Credentials
+                                    }
+                                    _ => UpdateTopic::Activity,
+                                },
+                                _ => return None,
+                            })
+                        })
+                    })
+                    .map_err(|_| "UPDATE_STREAM_UNAVAILABLE".to_owned());
+                Some((update, cursor))
+            },
+        )))
+    }
+
+    async fn list_workspace(
+        &self,
+        workspace_id: &str,
+        workflow_id: Option<&str>,
+        actions: Option<&[&str]>,
+        limit: u32,
+    ) -> Result<Vec<AuditEvent>, String> {
+        let mut filter = workspace_filter(workspace_id, None);
+        if let Some(workflow_id) = workflow_id {
+            filter.insert(
+                "$or",
+                [
+                    doc! { "target.resource_type": "workflow", "target.id": workflow_id },
+                    doc! { "metadata.workflow_id": workflow_id },
+                ],
+            );
+        }
+        if let Some(actions) = actions {
+            filter.insert("action", doc! { "$in": actions });
+        }
         let mut cursor = self
             .collection
             .find(filter)
@@ -551,6 +683,51 @@ impl AuditLog for MongoAuditLog {
             events.push(event.into());
         }
         Ok(events)
+    }
+
+    async fn workspace_activity_page(
+        &self,
+        workspace_id: &str,
+        action_prefix: Option<&str>,
+        page: u32,
+        limit: u32,
+    ) -> Result<(Vec<AuditEvent>, u64), String> {
+        let limit = i64::from(limit);
+        let pipeline = [
+            doc! {"$match": workspace_filter(workspace_id, action_prefix)},
+            doc! {"$facet": {
+                "items": [{"$sort": {"occurred_at": -1, "id": -1}}, {"$skip": i64::from(page - 1) * limit}, {"$limit": limit}],
+                "counts": [{"$count": "total"}]
+            }},
+        ];
+        #[derive(serde::Deserialize)]
+        struct Count {
+            total: u64,
+        }
+        #[derive(serde::Deserialize)]
+        struct ActivityPage {
+            items: Vec<AuditEventDocument>,
+            counts: Vec<Count>,
+        }
+        let unavailable = |_| "AUDIT_STORAGE_UNAVAILABLE".to_owned();
+        let Some(result) = self
+            .collection
+            .aggregate(pipeline)
+            .max_time(std::time::Duration::from_secs(5))
+            .await
+            .map_err(unavailable)?
+            .try_next()
+            .await
+            .map_err(unavailable)?
+        else {
+            return Ok((vec![], 0));
+        };
+        let page: ActivityPage = bson::deserialize_from_document(result)
+            .map_err(|_| "AUDIT_STORAGE_UNAVAILABLE".to_owned())?;
+        Ok((
+            page.items.into_iter().map(Into::into).collect(),
+            page.counts.first().map_or(0, |count| count.total),
+        ))
     }
 
     async fn record(&self, event: &AuditEvent) -> Result<(), String> {

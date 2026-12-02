@@ -1,7 +1,8 @@
 import { WorkflowTestResult } from './WorkflowTestResult'
 import { FormFeedback } from './FormFeedback'
+import { WorkflowRunInputFields } from './WorkflowRunInputFields'
 import { createRequestKey } from '../utils/requestKey'
-import { parseJsonObject } from '../utils/json'
+import { buildWorkflowInput, declaredWorkflowInputs } from '../utils/workflowRunInputs'
 import { titleCase as label } from '../utils/format'
 import { getTriggerNodes } from '../utils/workflowGraph'
 import React, { useEffect, useMemo, useState } from 'react'
@@ -15,9 +16,9 @@ export function TaskWorkflowExecution({
   loading,
   onTaskChange,
   testRun,
+  liveRevision,
 }) {
-  const [input, setInput] = useState('{}')
-  const [inputOpen, setInputOpen] = useState(false)
+  const [input, setInput] = useState({ mode: 'fields', values: {} })
   const [entry, setEntry] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -29,8 +30,7 @@ export function TaskWorkflowExecution({
 
   useEffect(() => {
     let active = true
-    setRefreshing(true)
-    setTaskLoaded(false)
+    if (!taskLoaded) setRefreshing(true)
     api(`/api/tasks/${encodeURIComponent(task.id)}`)
       .then((latest) => {
         if (!active) return
@@ -38,7 +38,7 @@ export function TaskWorkflowExecution({
         setTaskLoaded(true)
       })
       .catch((err) => {
-        if (active) setError(err.message)
+        if (active && !taskLoaded) setError(err.message)
       })
       .finally(() => {
         if (active) setRefreshing(false)
@@ -46,9 +46,10 @@ export function TaskWorkflowExecution({
     return () => {
       active = false
     }
-  }, [task.id, onTaskChange])
+  }, [task.id, onTaskChange, liveRevision])
 
   const entries = useMemo(() => getTriggerNodes(canvas), [canvas])
+  const fields = declaredWorkflowInputs(canvas)
 
   useEffect(() => {
     setEntry(entries.length === 1 ? entries[0].id : '')
@@ -64,9 +65,11 @@ export function TaskWorkflowExecution({
     canExecute &&
     ['pending', 'in_progress', 'changes_requested'].includes(task.status) &&
     !task.active_execution_count
+  const locked = !runnable || loading || busy || estimating
+  const canStart = !locked && (entries.length <= 1 || Boolean(entry))
 
   async function getEstimate() {
-    if (!runnable || estimating || busy || loading) return
+    if (!canStart) return
     setEstimating(true)
     setError('')
     try {
@@ -76,7 +79,7 @@ export function TaskWorkflowExecution({
           body: JSON.stringify({
             revision: task.revision,
             entry_node_id: entry || null,
-            input: parseJsonObject(input),
+            input: buildWorkflowInput(fields, input),
           }),
         }),
       )
@@ -89,7 +92,7 @@ export function TaskWorkflowExecution({
 
   async function execute(event) {
     event.preventDefault()
-    if (!runnable || busy || estimating || loading) return
+    if (!canStart) return
     setBusy(true)
     setError('')
     setNotice('')
@@ -102,7 +105,7 @@ export function TaskWorkflowExecution({
             revision: task.revision,
             request_key: createRequestKey(),
             entry_node_id: entry || null,
-            input: parseJsonObject(input),
+            input: buildWorkflowInput(fields, input),
           }),
         },
       )
@@ -128,170 +131,139 @@ export function TaskWorkflowExecution({
   }
 
   return (
-    <form className="task-workflow-execution" onSubmit={execute}>
-      <div className="task-execution-heading">
+    <details className="task-workflow-execution">
+      <summary className="task-execution-heading">
         <span className="task-execution-icon">
           <Icon name="spark" size={16} />
         </span>
-        <div className="task-execution-title">
+        <span className="task-execution-title">
           <span>Task execution</span>
           <strong>{task.title}</strong>
-        </div>
+        </span>
         <span className={`task-execution-status status-${task.status}`}>
           {label(task.status)}
         </span>
-      </div>
+        <span className="task-execution-chevron" aria-hidden="true" />
+      </summary>
 
-      <div className="task-execution-fields">
-        {entries.length > 1 && (
-          <label className="form-field">
-            <span>Workflow entry</span>
-            <select
-              className="form-control form-control-compact"
-              required
-              disabled={!runnable || busy || loading}
-              value={entry}
-              onChange={(event) => setEntry(event.target.value)}
-            >
-              <option value="">Choose trigger</option>
-              {entries.map((node) => (
-                <option key={node.id} value={node.id}>
-                  {node.name || node.node_type}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <div className="task-execution-input">
-          <button
-            className="button button-outline task-input-toggle"
-            type="button"
-            aria-expanded={inputOpen}
-            onClick={() => setInputOpen((open) => !open)}
-          >
-            {inputOpen ? 'Hide workflow input' : 'Add workflow input'}
-          </button>
-          {inputOpen && (
-            <label className="form-field">
-              <span>
-                Workflow input <small>Optional · JSON object</small>
-              </span>
-              <textarea
-                className="form-control form-control-compact"
-                rows={3}
-                spellCheck={false}
-                disabled={!runnable || busy || loading}
-                value={input}
-                onChange={(event) => setInput(event.target.value)}
-              />
-            </label>
-          )}
-        </div>
-      </div>
-
-      <div className="task-execution-footer">
-        <div className="task-execution-availability">
-          <span
-            className={`task-execution-dot ${runnable ? 'is-ready' : ''}`}
-          />
-          {refreshing
-            ? 'Checking task availability…'
-            : runnable
-              ? 'Ready to execute this published version'
-              : 'Execution is currently unavailable'}
-        </div>
-        <div className="task-execution-actions">
-          <button
-            className="button button-outline button-compact"
-            type="button"
-            disabled={
-              !runnable ||
-              estimating ||
-              busy ||
-              loading ||
-              (entries.length > 1 && !entry)
-            }
-            onClick={getEstimate}
-          >
-            {estimating ? 'Estimating…' : 'Estimate time'}
-          </button>
-          <button
-            className="button button-primary button-compact"
-            disabled={
-              !runnable ||
-              busy ||
-              estimating ||
-              loading ||
-              (entries.length > 1 && !entry)
-            }
-          >
-            <Icon name="arrow" size={14} />{' '}
-            {busy ? 'Starting…' : 'Execute workflow'}
-          </button>
-        </div>
-      </div>
-
-      {!runnable && !notice && !refreshing && (
-        <p className="task-execution-help">
-          Only the assignee can execute while the task is Pending, In progress,
-          or Changes requested, with no active run.
-        </p>
-      )}
-      {estimate && (
-        <div className="task-estimate-result" role="status">
-          <div className="task-estimate-summary">
-            <span>
-              <Icon name="clock" size={16} />
-            </span>
-            <div>
-              <strong>Estimated execution time</strong>
-              {estimate.prediction ? (
-                <p>
-                  {estimate.prediction.expected_ms != null
-                    ? `About ${(estimate.prediction.expected_ms / 1000).toFixed(1)}s expected`
-                    : 'Expected time unavailable'}{' '}
-                  · {(estimate.prediction.min_ms / 1000).toFixed(1)}–
-                  {(estimate.prediction.max_ms / 1000).toFixed(1)}s range ·{' '}
-                  {label(estimate.prediction.basis)}
-                </p>
-              ) : (
-                <p>Not enough information to estimate the total duration.</p>
-              )}
-            </div>
-          </div>
-          {!!estimate.nodes?.length && (
-            <div className="task-estimate-nodes">
-              {estimate.nodes.map((node) => (
-                <div key={node.node_id}>
-                  <span>
-                    {canvas?.nodes?.find((item) => item.id === node.node_id)
-                      ?.name || node.node_id}
-                  </span>
-                  <strong>
-                    {node.prediction
-                      ? `${(node.prediction.min_ms / 1000).toFixed(1)}–${(node.prediction.max_ms / 1000).toFixed(1)}s`
-                      : 'No estimate'}
-                  </strong>
-                  {node.suggestions?.map((suggestion, index) => (
-                    <small key={index}>{suggestion}</small>
+      <form className="task-execution-form" onSubmit={execute}>
+        {(entries.length > 1 || fields.length > 0) && (
+          <div className="task-execution-fields">
+            {entries.length > 1 && (
+              <label className="form-field">
+                <span>Workflow entry</span>
+                <select
+                  className="form-control form-control-compact"
+                  required
+                  disabled={locked}
+                  value={entry}
+                  onChange={(event) => setEntry(event.target.value)}
+                >
+                  <option value="">Choose trigger</option>
+                  {entries.map((node) => (
+                    <option key={node.id} value={node.id}>
+                      {node.name || node.node_type}
+                    </option>
                   ))}
-                </div>
-              ))}
-            </div>
-          )}
+                </select>
+              </label>
+            )}
+            <WorkflowRunInputFields fields={fields} input={input} onChange={setInput} allowJson={false} disabled={locked} />
+          </div>
+        )}
+
+        <div className="task-execution-footer">
+          <div className="task-execution-availability">
+            <span
+              className={`task-execution-dot ${runnable ? 'is-ready' : ''}`}
+            />
+            {refreshing
+              ? 'Checking task availability…'
+              : runnable
+                ? 'Ready to execute this published version'
+                : 'Execution is currently unavailable'}
+          </div>
+          <div className="task-execution-actions">
+            <button
+              className="button button-outline button-compact"
+              type="button"
+              disabled={!canStart}
+              onClick={getEstimate}
+            >
+              {estimating ? 'Estimating…' : 'Estimate time'}
+            </button>
+            <button
+              className="button button-primary button-compact"
+              disabled={!canStart}
+            >
+              <Icon name="arrow" size={14} />{' '}
+              {busy ? 'Starting…' : 'Execute workflow'}
+            </button>
+          </div>
         </div>
-      )}
-      <WorkflowTestResult
-        execution={testRun}
-        canvas={canvas}
-        title="Latest workflow test"
-        className="task-workflow-test-result"
-      />
-      <FormFeedback
-        error={error}
-        notice={notice}
-        className="task-execution-message"
-      />
-    </form>
+
+        {!runnable && !notice && !refreshing && (
+          <p className="task-execution-help">
+            Only the assignee can execute while the task is Pending, In progress,
+            or Changes requested, with no active run.
+          </p>
+        )}
+        {estimate && (
+          <div className="task-estimate-result" role="status">
+            <div className="task-estimate-summary">
+              <span>
+                <Icon name="clock" size={16} />
+              </span>
+              <div>
+                <strong>Estimated execution time</strong>
+                {estimate.prediction ? (
+                  <p>
+                    {estimate.prediction.expected_ms != null
+                      ? `About ${(estimate.prediction.expected_ms / 1000).toFixed(1)}s expected`
+                      : 'Expected time unavailable'}{' '}
+                    · {(estimate.prediction.min_ms / 1000).toFixed(1)}–
+                    {(estimate.prediction.max_ms / 1000).toFixed(1)}s range ·{' '}
+                    {label(estimate.prediction.basis)}
+                  </p>
+                ) : (
+                  <p>Not enough information to estimate the total duration.</p>
+                )}
+              </div>
+            </div>
+            {!!estimate.nodes?.length && (
+              <div className="task-estimate-nodes">
+                {estimate.nodes.map((node) => (
+                  <div key={node.node_id}>
+                    <span>
+                      {canvas?.nodes?.find((item) => item.id === node.node_id)
+                        ?.name || node.node_id}
+                    </span>
+                    <strong>
+                      {node.prediction
+                        ? `${(node.prediction.min_ms / 1000).toFixed(1)}–${(node.prediction.max_ms / 1000).toFixed(1)}s`
+                        : 'No estimate'}
+                    </strong>
+                    {node.suggestions?.map((suggestion, index) => (
+                      <small key={index}>{suggestion}</small>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        <WorkflowTestResult
+          execution={testRun}
+          canvas={canvas}
+          title="Latest workflow test"
+          className="task-workflow-test-result"
+        />
+        <FormFeedback
+          error={error}
+          notice={notice}
+          className="task-execution-message"
+        />
+      </form>
+    </details>
   )
 }

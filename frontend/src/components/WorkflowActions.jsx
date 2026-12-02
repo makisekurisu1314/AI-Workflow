@@ -1,7 +1,6 @@
 import { useDismissableLayer } from '../hooks/useDismissableLayer'
 import { readLogoStyle } from '../utils/logoStyle'
 import { FormFeedback } from './FormFeedback'
-import { WorkflowActivityList } from './WorkflowActivityList'
 import { ConfirmationDialog } from './ConfirmationDialog'
 import { downloadBlob } from '../utils/download'
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -14,6 +13,7 @@ import { WorkflowLogoDialog } from './WorkflowLogoDialog'
 
 export function WorkflowActions({
   workflow,
+  liveUpdates,
   onRename,
   onLogoChange,
   onDelete,
@@ -22,8 +22,9 @@ export function WorkflowActions({
   onFolder,
   onCreateFolder,
   folders = [],
-  activity = [],
   onOpenWorkflowVersion,
+  reopenVersions = false,
+  onCloseReopenedVersions,
   onAnalytics,
   onDuplicate,
   canExecuteWorkflow = false,
@@ -34,10 +35,10 @@ export function WorkflowActions({
   const [dialog, setDialog] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [versions, setVersions] = useState([])
-  const [historyLoading, setHistoryLoading] = useState(false)
   const [triggerEnabled, setTriggerEnabled] = useState(null)
+  const [triggerActivation, setTriggerActivation] = useState(null)
   const [triggerStatusLoading, setTriggerStatusLoading] = useState(false)
+  const triggerScope = useRef('')
   const [triggerNotice, setTriggerNotice] = useState('')
   const [selectedFolder, setSelectedFolder] = useState(folderId)
   const [newFolderName, setNewFolderName] = useState('')
@@ -93,23 +94,6 @@ export function WorkflowActions({
     }
   }, [menuOpen])
 
-  async function openHistory() {
-    setMenuOpen(false)
-    setDialog('history')
-    setHistoryLoading(true)
-    setError('')
-    try {
-      const items = await api(
-        `/api/workflows/${encodeURIComponent(workflow.id)}/versions?limit=100`,
-      )
-      setVersions(items || [])
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setHistoryLoading(false)
-    }
-  }
-
   async function exportWorkflow() {
     setMenuOpen(false)
     setBusy(true)
@@ -143,29 +127,42 @@ export function WorkflowActions({
     }
   }
 
-  async function openMenu() {
+  function openMenu() {
     const next = !menuOpen
     setMenuOpen(next)
     if (!next) return
     setError('')
     setTriggerNotice('')
-    if (!workflow.published_version || !onToggle) return
-    setTriggerStatusLoading(true)
-    try {
-      const activation = await api(
-        `/api/workflows/${encodeURIComponent(workflow.id)}/triggers`,
-      )
+  }
+
+  const controlsVisible = Boolean(menuOpen || executionDialog || reopenVersions)
+  useEffect(() => {
+    if (!controlsVisible || !workflow?.published_version || !onToggle) return undefined
+    const controller = new AbortController()
+    const scope = `${workflow.id}:${workflow.published_version}`
+    if (triggerScope.current !== scope) {
+      triggerScope.current = scope
+      setTriggerStatusLoading(true)
+      setTriggerEnabled(null)
+      setTriggerActivation(null)
+    }
+    const path = `/api/workflows/${encodeURIComponent(workflow.id)}/triggers`
+    api(path, { signal: controller.signal }).then((activation) => {
+      if (controller.signal.aborted) return
+      setTriggerActivation(activation)
       setTriggerEnabled(Boolean(activation.enabled))
-      onTriggerStatusChange?.(Boolean(activation.enabled))
-    } catch (err) {
+    }).catch((err) => {
+      if (controller.signal.aborted) return
       if (err.status === 404) {
         setTriggerEnabled(false)
-        onTriggerStatusChange?.(false)
-      } else setError(err.message)
-    } finally {
-      setTriggerStatusLoading(false)
-    }
-  }
+        setTriggerActivation(null)
+      }
+      else setError(err.message)
+    }).finally(() => {
+      if (!controller.signal.aborted) setTriggerStatusLoading(false)
+    })
+    return () => controller.abort()
+  }, [controlsVisible, workflow?.id, workflow?.published_version, Boolean(onToggle), liveUpdates?.workflows])
 
   async function toggleWorkflow() {
     setBusy(true)
@@ -173,6 +170,7 @@ export function WorkflowActions({
     setTriggerNotice('')
     try {
       const activation = await onToggle(workflow, !triggerEnabled)
+      setTriggerActivation(activation)
       setTriggerEnabled(Boolean(activation.enabled))
       onTriggerStatusChange?.(Boolean(activation.enabled))
       setTriggerNotice(
@@ -185,6 +183,39 @@ export function WorkflowActions({
     } finally {
       setBusy(false)
     }
+  }
+
+  async function saveWebhook(nodeId, settings) {
+    if (!onToggle) return
+    const path = `/api/workflows/${encodeURIComponent(workflow.id)}/triggers`
+    let activation = triggerActivation
+    if (!activation) {
+      try {
+        activation = await api(path, {
+          method: 'PUT',
+          body: JSON.stringify({ revision: 0, version: workflow.published_version, enabled: false }),
+        })
+      } catch (err) {
+        if (err.status !== 409) throw err
+        activation = await api(path)
+      }
+    }
+    setTriggerActivation(activation)
+    setTriggerEnabled(activation.enabled)
+    onTriggerStatusChange?.(activation.enabled)
+    const node = activation.nodes.find((item) => item.node_id === nodeId)
+    if (!node || activation.version !== workflow.published_version) {
+      throw new Error('Trigger settings are out of date. Reopen Workflow controls and try again.')
+    }
+    const updated = await api(`${path}/${encodeURIComponent(nodeId)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ ...settings, revision: node.revision }),
+    })
+    const secret = updated.nodes.find((item) => item.node_id === nodeId)?.webhook_secret
+    setTriggerActivation({ ...updated, nodes: updated.nodes.map(({ webhook_secret, ...status }) => status) })
+    setTriggerEnabled(updated.enabled)
+    onTriggerStatusChange?.(updated.enabled)
+    return secret
   }
 
   async function saveFolder(event) {
@@ -451,26 +482,6 @@ export function WorkflowActions({
         </ConfirmationDialog>
       )}
 
-      {dialog === 'history' && (
-        <DialogShell
-          backdropClassName="workflow-dialog-backdrop"
-          dialogClassName="workspace-action-dialog workflow-action-dialog"
-          title="Activity log"
-          onClose={() => setDialog('')}
-        >
-          <WorkflowActivityList
-            workflowId={workflow.id}
-            activity={activity}
-            versions={versions}
-            loading={historyLoading}
-            error={error}
-            onOpenVersion={(version) => {
-              setDialog('')
-              onOpenWorkflowVersion?.(version)
-            }}
-          />
-        </DialogShell>
-      )}
       {dialog === 'logo' && onLogoChange && onRename && (
         <WorkflowLogoDialog
           workflow={workflow}
@@ -488,17 +499,23 @@ export function WorkflowActions({
           }}
         />
       )}
-      {executionDialog && (
+      {(executionDialog || reopenVersions) && (
         <WorkflowExecutionsDialog
+          liveUpdates={liveUpdates}
           workflow={workflow}
           canExecute={canExecuteWorkflow}
-          initialMode={executionDialog}
+          initialMode={executionDialog || 'controls'}
+          initialSection={reopenVersions ? 'versions' : 'executions'}
           triggerEnabled={triggerEnabled}
           triggerStatusLoading={triggerStatusLoading}
-          onToggleWorkflow={toggleWorkflow}
-          activity={activity}
+          onToggleWorkflow={onToggle ? toggleWorkflow : undefined}
+          triggerActivation={triggerActivation}
+          onSaveWebhook={onToggle ? saveWebhook : undefined}
           onOpenWorkflowVersion={onOpenWorkflowVersion}
-          onClose={() => setExecutionDialog('')}
+          onClose={() => {
+            setExecutionDialog('')
+            if (reopenVersions) onCloseReopenedVersions?.()
+          }}
         />
       )}
     </div>

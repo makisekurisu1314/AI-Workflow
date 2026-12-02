@@ -6,30 +6,42 @@ import { Icon } from '../components/Icon'
 import { DialogShell } from '../components/DialogShell'
 import { ExecutionTrendChart } from '../components/ExecutionTrendChart'
 import { formatDate, humanizeKind } from '../utils/format'
+import { useWorkspaceDashboard } from '../hooks/useWorkspaceDashboard'
+import { activityDetail } from '../utils/activityDetails'
+
+function executionCounts(trend) {
+  return trend?.points?.reduce((counts, point) => ({
+    total: counts.total + (point.total_executions || 0),
+    completed: counts.completed + (point.completed_executions || 0),
+    failed: counts.failed + (point.failed_executions || 0),
+  }), { total: 0, completed: 0, failed: 0 }) ?? null
+}
 
 export function WorkspaceDashboardPage({
   workspace,
   workflows,
-  trend,
-  counts,
-  notifications,
+  workflowsAvailable,
+  canReadWorkflows,
+  liveUpdates = {},
+  folders,
   members,
   onNavigate,
   onCreate,
 }) {
+  const { trendResult, recentActivity } = useWorkspaceDashboard(workspace.id, canReadWorkflows, liveUpdates)
   const [analyticsOpen, setAnalyticsOpen] = useState(false)
   const [analyticsPeriod, setAnalyticsPeriod] = useState('month')
   const [analyticsMode, setAnalyticsMode] = useState('published')
   const [analyticsWorkflow, setAnalyticsWorkflow] = useState('')
   const [analyticsVersion, setAnalyticsVersion] = useState('')
-  const [analyticsTrend, setAnalyticsTrend] = useState(trend)
-  const [analyticsCounts, setAnalyticsCounts] = useState({
-    total: 0,
-    completed: 0,
-    failed: 0,
-  })
+  const [analyticsTrend, setAnalyticsTrend] = useState(null)
   const [analyticsError, setAnalyticsError] = useState('')
   const [analyticsLoading, setAnalyticsLoading] = useState(false)
+  const trend = canReadWorkflows ? trendResult?.value : null
+  const trendLoading = canReadWorkflows && !trendResult
+  const emptyStat = trendLoading ? '—' : 'Unavailable'
+  const counts = executionCounts(trend)
+  const analyticsCounts = executionCounts(analyticsTrend)
   const selectedAnalyticsWorkflow = workflows.find(
     (item) => item.id === analyticsWorkflow,
   )
@@ -39,7 +51,7 @@ export function WorkspaceDashboardPage({
     let active = true
     setAnalyticsLoading(true)
     setAnalyticsError('')
-    setAnalyticsCounts({ total: 0, completed: 0, failed: 0 })
+    setAnalyticsTrend(null)
     const query = new URLSearchParams({
       workspace_id: workspace.id,
       period: analyticsPeriod,
@@ -52,16 +64,6 @@ export function WorkspaceDashboardPage({
       .then((result) => {
         if (!active) return
         setAnalyticsTrend(result)
-        setAnalyticsCounts(
-          (result?.points || []).reduce(
-            (sum, point) => ({
-              total: sum.total + (point.total_executions || 0),
-              completed: sum.completed + (point.completed_executions || 0),
-              failed: sum.failed + (point.failed_executions || 0),
-            }),
-            { total: 0, completed: 0, failed: 0 },
-          ),
-        )
       })
       .catch((error) => {
         if (active) setAnalyticsError(error.message)
@@ -92,14 +94,14 @@ export function WorkspaceDashboardPage({
     .slice(0, 5)
   return (
     <section className="reference-section dashboard-view">
-      <div className="dashboard-stats">
+      <div className="dashboard-stats" aria-busy={trendLoading || undefined}>
         <article className="reference-card">
           <span className="stat-icon lavender">
             <Icon name="layers" />
           </span>
           <div>
             <small>Total workflows</small>
-            <strong>{workflows.length}</strong>
+            <strong>{workflowsAvailable ? workflows.length : 'Unavailable'}</strong>
           </div>
         </article>
         <article className="reference-card">
@@ -107,8 +109,8 @@ export function WorkspaceDashboardPage({
             <Icon name="spark" />
           </span>
           <div>
-            <small>Active workflows</small>
-            <strong>{publishedCount}</strong>
+            <small>Published workflows</small>
+            <strong>{workflowsAvailable ? publishedCount : 'Unavailable'}</strong>
           </div>
         </article>
         <article className="reference-card">
@@ -117,7 +119,7 @@ export function WorkspaceDashboardPage({
           </span>
           <div>
             <small>Executions (30d)</small>
-            <strong>{counts.total}</strong>
+            <strong>{counts?.total ?? emptyStat}</strong>
           </div>
         </article>
         <article className="reference-card">
@@ -127,7 +129,7 @@ export function WorkspaceDashboardPage({
           <div>
             <small>Success rate</small>
             <strong>
-              {counts.total
+              {!counts ? emptyStat : counts.total
                 ? `${Math.round((counts.completed / counts.total) * 100)}%`
                 : '—'}
             </strong>
@@ -139,7 +141,7 @@ export function WorkspaceDashboardPage({
           </span>
           <div>
             <small>Failed executions</small>
-            <strong>{counts.failed}</strong>
+            <strong>{counts?.failed ?? emptyStat}</strong>
           </div>
         </article>
       </div>
@@ -153,7 +155,7 @@ export function WorkspaceDashboardPage({
             <ExecutionTrendChart points={trend.points} />
           ) : (
             <div className="chart-empty">
-              Execution analytics will appear here when workflows run.
+              {counts ? 'Execution analytics will appear here when workflows run.' : trendLoading ? 'Loading execution data…' : 'Execution analytics unavailable.'}
             </div>
           )}
         </article>
@@ -168,10 +170,10 @@ export function WorkspaceDashboardPage({
             </button>
           </div>
           <div className="status-overview">
-            <strong>{workflows.length}</strong>
+            <strong>{workflowsAvailable ? workflows.length : 'Unavailable'}</strong>
           </div>
-          {[
-            { label: 'Active', count: publishedCount, tone: 'active' },
+          {workflowsAvailable && [
+            { label: 'Published', count: publishedCount, tone: 'active' },
             { label: 'Draft', count: draftCount, tone: 'draft' },
           ].map(({ label, count, tone }) => (
             <div className={`progress-row ${tone}`} key={label}>
@@ -197,25 +199,24 @@ export function WorkspaceDashboardPage({
               View all
             </button>
           </div>
-          {notifications.slice(0, 4).map((item) => (
+          {recentActivity.items.map((item) => (
             <div className="activity-item" key={item.id}>
               <span className="activity-icon">
                 <Icon
-                  name={item.kind.includes('Execution') ? 'clock' : 'spark'}
+                  name={item.kind.startsWith('execution.') ? 'clock' : 'spark'}
                 />
               </span>
               <div>
-                <strong>{humanizeKind(item.kind)}</strong>
+                <strong>{humanizeKind(item.kind.replaceAll('.', '_'))}</strong>
                 <small>
-                  {item.resource_type.replaceAll('_', ' ')} ·{' '}
-                  {formatDate(item.created_at)}
+                  {[activityDetail(item, { workflows, folders, workspace }), formatDate(item.created_at)].filter(Boolean).join(' · ')}
                 </small>
               </div>
             </div>
           ))}
-          {!notifications.length && (
-            <p className="muted">Workspace activity will appear here.</p>
-          )}
+          {!recentActivity.items.length && <p className="muted">
+            {recentActivity.loading ? 'Loading activity…' : recentActivity.error ? 'Activity unavailable.' : 'Workspace activity will appear here.'}
+          </p>}
         </article>
         <article className="reference-card top-workflows-card">
           <div className="section-heading">
@@ -362,20 +363,20 @@ export function WorkspaceDashboardPage({
             <div className="workspace-analytics-stats">
               <div>
                 <small>Executions</small>
-                <strong>{analyticsCounts.total}</strong>
+                <strong>{analyticsCounts?.total ?? (analyticsLoading ? '—' : 'Unavailable')}</strong>
               </div>
               <div>
                 <small>Completed</small>
-                <strong>{analyticsCounts.completed}</strong>
+                <strong>{analyticsCounts?.completed ?? (analyticsLoading ? '—' : 'Unavailable')}</strong>
               </div>
               <div>
                 <small>Failed</small>
-                <strong>{analyticsCounts.failed}</strong>
+                <strong>{analyticsCounts?.failed ?? (analyticsLoading ? '—' : 'Unavailable')}</strong>
               </div>
               <div>
                 <small>Success rate</small>
                 <strong>
-                  {analyticsCounts.completed + analyticsCounts.failed
+                  {!analyticsCounts ? (analyticsLoading ? '—' : 'Unavailable') : analyticsCounts.completed + analyticsCounts.failed
                     ? `${Math.round((analyticsCounts.completed / (analyticsCounts.completed + analyticsCounts.failed)) * 100)}%`
                     : '—'}
                 </strong>
@@ -387,7 +388,7 @@ export function WorkspaceDashboardPage({
                 <ExecutionTrendChart points={analyticsTrend.points} />
               ) : (
                 <div className="chart-empty">
-                  No execution data for this period.
+                  {analyticsCounts ? 'No execution data for this period.' : analyticsLoading ? 'Loading execution data…' : 'Execution analytics unavailable.'}
                 </div>
               )}
             </section>

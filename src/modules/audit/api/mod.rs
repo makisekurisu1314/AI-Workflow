@@ -16,4 +16,16 @@ pub fn router() -> Router<AppState> {
             "/api/workspaces/{workspace_id}/activity",
             axum::routing::get(workspace_activity::list),
         )
+        .route(
+            "/api/updates/stream",
+            axum::routing::get(workspace_activity::stream).layer(axum::middleware::from_fn(
+                crate::api::routes::no_store::no_store,
+            )),
+        )
+        .route(
+            "/api/workflows/{workflow_id}/activity",
+            axum::routing::get(workspace_activity::list_workflow).layer(axum::middleware::from_fn(
+                crate::api::routes::no_store::no_store,
+            )),
+        )
 }

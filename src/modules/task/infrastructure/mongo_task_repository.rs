@@ -19,8 +19,8 @@ use crate::{
         task::{
             application::task_repository::{TaskError as Error, TaskRepository},
             domain::{
-                NewTask, NewTaskBatch, Task, TaskChange, TaskListQuery, TaskRole, TaskStatus,
-                TaskSubmission, TaskSummary,
+                NewTask, NewTaskBatch, Task, TaskChange, TaskListQuery, TaskRole, TaskSort,
+                TaskStatus, TaskSubmission, TaskSummary,
             },
         },
         workspace::domain::{Workspace, WorkspacePermission as Permission},
@@ -397,33 +397,51 @@ impl TaskRepository for MongoTaskRepository {
         actor: UserId,
         personal: bool,
         query: TaskListQuery,
-    ) -> Result<Vec<TaskSummary>, Error> {
+    ) -> Result<(Vec<TaskSummary>, Option<u64>), Error> {
         if personal && query.needs_handoff.is_some() {
             return Err(Error::InvalidInput);
         }
         let mut conditions = Vec::new();
-        if !personal {
-            let scope = self
+        if !personal || query.page.is_some() {
+            let scope = match self
                 .workspace(query.workspace_id.ok_or(Error::InvalidInput)?, actor)
-                .await?;
+                .await
+            {
+                Ok(scope) => scope,
+                Err(Error::NotFound | Error::Forbidden) if personal => {
+                    return Ok((vec![], Some(0)));
+                }
+                Err(error) => return Err(error),
+            };
             if query.needs_handoff.is_some() && !scope.can(actor, Permission::ManageTasks) {
                 return Err(Error::Forbidden);
             }
-            if !scope.can(actor, Permission::ManageTasks) {
+            if personal
+                || (query.page.is_some() && query.role.is_some())
+                || !scope.can(actor, Permission::ManageTasks)
+            {
                 let mut alternatives = Vec::new();
-                if scope.can(actor, Permission::WorkTasks) {
+                if (query.page.is_none() || !matches!(query.role, Some(TaskRole::Reviewer)))
+                    && scope.can(actor, Permission::WorkTasks)
+                {
                     alternatives.push(doc! {"assigned_to": actor.to_string()});
                 }
-                if scope.can(actor, Permission::ReviewTasks) {
+                if (query.page.is_none() || !matches!(query.role, Some(TaskRole::Assigned)))
+                    && scope.can(actor, Permission::ReviewTasks)
+                {
                     alternatives.push(doc! {"reviewer_id": actor.to_string()});
                 }
                 if alternatives.is_empty() {
-                    return Err(Error::Forbidden);
+                    return if personal {
+                        Ok((vec![], query.page.map(|_| 0)))
+                    } else {
+                        Err(Error::Forbidden)
+                    };
                 }
                 conditions.push(doc! {"$or": alternatives});
             }
         }
-        if query.needs_handoff.is_some() {
+        if query.needs_handoff.is_some() || query.active_only == Some(true) {
             conditions.push(doc! {"status": {"$nin": ["completed", "cancelled"]}});
         }
         if let Some(workspace) = query.workspace_id {
@@ -490,6 +508,53 @@ impl TaskRepository for MongoTaskRepository {
         } else {
             doc! {"$and": conditions}
         };
+        if let Some(page) = query.page {
+            let limit = i64::from(query.limit.unwrap_or(20));
+            let collection = self.database.collection::<TaskSummaryDocument>("tasks");
+            let total = collection
+                .count_documents(filter.clone())
+                .await
+                .map_err(storage)?;
+            let offset = i64::from(page - 1) * limit;
+            if offset as u64 >= total {
+                return Ok((vec![], Some(total)));
+            }
+            let mut pipeline = vec![doc! {"$match": filter}];
+            let sort = match query.sort.unwrap_or_default() {
+                TaskSort::Created => doc! {"created_at": -1, "id": -1},
+                TaskSort::Title => {
+                    pipeline.push(doc! {"$set": {"_sort": {"$toLower": "$title"}}});
+                    doc! {"_sort": 1, "id": -1}
+                }
+                TaskSort::Due => {
+                    pipeline.push(doc! {"$set": {"_undated": {"$eq": [{"$ifNull": ["$due_at", null]}, null]}}});
+                    doc! {"_undated": 1, "due_at": 1, "id": -1}
+                }
+                TaskSort::Priority => {
+                    pipeline.push(doc! {"$set": {"_sort": {"$switch": {"branches": [
+                        {"case": {"$eq": ["$priority", "urgent"]}, "then": 0},
+                        {"case": {"$eq": ["$priority", "high"]}, "then": 1},
+                        {"case": {"$eq": ["$priority", "low"]}, "then": 3}
+                    ], "default": 2}}}});
+                    doc! {"_sort": 1, "id": -1}
+                }
+            };
+            pipeline.extend([
+                doc! {"$sort": sort},
+                doc! {"$skip": offset},
+                doc! {"$limit": limit},
+                doc! {"$project": {"submissions": 0, "attachments": 0, "description": 0, "_audit_outbox": 0}},
+            ]);
+            let mut cursor = collection.aggregate(pipeline).await.map_err(storage)?;
+            let mut items = Vec::new();
+            while cursor.advance().await.map_err(storage)? {
+                let document = cursor.deserialize_current().map_err(storage)?;
+                let item: TaskSummaryDocument =
+                    bson::deserialize_from_document(document).map_err(|_| Error::Storage)?;
+                items.push(item.into());
+            }
+            return Ok((items, Some(total)));
+        }
         let pipeline = vec![
             doc! {"$match": filter},
             doc! {"$sort": {"id": -1}},
@@ -547,7 +612,7 @@ impl TaskRepository for MongoTaskRepository {
                 tasks.push(task);
             }
         }
-        Ok(tasks)
+        Ok((tasks, None))
     }
 
     async fn change(

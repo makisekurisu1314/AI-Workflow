@@ -146,7 +146,7 @@ export async function apiStream(path, { signal } = {}) {
     }
   } catch (error) {
     if (error.name === 'AbortError') throw error
-    throw new Error('Could not connect to the notification stream.')
+    throw new Error('Could not connect to live updates.')
   }
   if (!response.ok || !response.body) {
     const payload = await response.json().catch(() => null)

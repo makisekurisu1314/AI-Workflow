@@ -104,9 +104,9 @@ export function WorkspaceCard({
       </div>
       <span className="workspace-overview-content">
         <strong>{workspace.name}</strong>
-        <small>Owner: {stats?.owner?.name || '—'}</small>
-        <small>Members: {stats ? stats.members.length : '…'}</small>
-        <small>Workflows: {stats ? stats.workflows.length : '…'}</small>
+        <small>Owner: {stats ? stats.owner?.name || 'Unavailable' : '…'}</small>
+        <small>Members: {stats ? stats.members?.length ?? 'Unavailable' : '…'}</small>
+        <small>Workflows: {stats ? stats.workflows?.length ?? 'Unavailable' : '…'}</small>
         <small>Updated: {formatDate(workspace.updated_at)}</small>
       </span>
       <span className="workspace-overview-status">

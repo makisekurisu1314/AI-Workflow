@@ -481,6 +481,7 @@
 .site-dark-mode .role-list-heading h2,
 .site-dark-mode .invitation-code-heading h2,
 .site-dark-mode .invitation-code-label,
+.site-dark-mode .activity-table-toolbar,
 .site-dark-mode .activity-table-head,
 .site-dark-mode .activity-table-row,
 .site-dark-mode .notification-row,
@@ -556,6 +557,7 @@
 }
 
 .site-dark-mode .notification-row,
+.site-dark-mode .activity-table-toolbar,
 .site-dark-mode .activity-table-row,
 .site-dark-mode .workspace-analytics-workflow,
 .site-dark-mode .workflow-analytics-node,

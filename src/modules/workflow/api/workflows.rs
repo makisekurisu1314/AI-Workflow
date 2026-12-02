@@ -57,6 +57,7 @@ pub fn router() -> Router<AppState> {
 struct CreateWorkflowRequest {
     name: String,
     description: Option<String>,
+    folder_id: Option<WorkflowFolderId>,
 }
 
 #[derive(Deserialize)]
@@ -245,6 +246,7 @@ async fn create(
         actor,
         body.name,
         body.description,
+        body.folder_id,
     )
     .await?;
     Ok((
@@ -285,7 +287,11 @@ async fn list(
     Ok(success(
         workflows
             .into_iter()
-            .map(WorkflowResponse::from)
+            .map(|(workflow, status)| {
+                let mut response = WorkflowResponse::from(workflow);
+                response.trigger_status = Some(status);
+                response
+            })
             .collect::<Vec<_>>(),
     )
     .into_response())

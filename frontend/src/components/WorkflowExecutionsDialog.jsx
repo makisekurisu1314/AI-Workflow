@@ -4,34 +4,39 @@ import { ToggleSwitch } from './ToggleSwitch'
 import { getTriggerNodes } from '../utils/workflowGraph'
 import { FormFeedback } from './FormFeedback'
 import { WorkflowActivityList } from './WorkflowActivityList'
+import { WorkflowVersionList } from './WorkflowVersionList'
+import { WorkflowWebhookSettings } from './WorkflowWebhookSettings'
+import { WorkflowWebhookDeliveries } from './WorkflowWebhookDeliveries'
 import { ExecutionDetails } from './ExecutionDetails'
 import { createRequestKey } from '../utils/requestKey'
 import { buildWorkflowInput, declaredWorkflowInputs } from '../utils/workflowRunInputs'
 import { WorkflowRunInputFields } from './WorkflowRunInputFields'
 import {
   fetchExecutionMetrics,
-  pollExecutionUpdates,
   cancelExecution as requestCancelExecution,
   retryExecution as requestRetryExecution,
 } from '../services/executions'
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { DialogShell } from './DialogShell'
 
 export default function WorkflowExecutionsDialog({
   workflow,
+  liveUpdates = {},
   canExecute,
   initialMode = 'history',
+  initialSection = 'executions',
   triggerEnabled,
   triggerStatusLoading,
+  triggerActivation,
+  onSaveWebhook,
   onToggleWorkflow,
-  activity = [],
   onOpenWorkflowVersion,
   onClose,
 }) {
   const [retryConfirmationOpen, setRetryConfirmationOpen] = useState(false)
   const [mode, setMode] = useState(initialMode)
-  const [activeSection, setActiveSection] = useState('executions')
+  const [activeSection, setActiveSection] = useState(initialSection)
   const [runs, setRuns] = useState([])
   const [selected, setSelected] = useState(null)
   const [progress, setProgress] = useState(null)
@@ -40,6 +45,7 @@ export default function WorkflowExecutionsDialog({
   const [runCanvas, setRunCanvas] = useState(null)
   const [manualEntries, setManualEntries] = useState([])
   const [hasAutomaticTrigger, setHasAutomaticTrigger] = useState(false)
+  const [webhookEntries, setWebhookEntries] = useState([])
   const [entry, setEntry] = useState('')
   const [triggerLoading, setTriggerLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -47,12 +53,16 @@ export default function WorkflowExecutionsDialog({
   const [historyError, setHistoryError] = useState('')
   const [detailError, setDetailError] = useState('')
   const [historyLoading, setHistoryLoading] = useState(true)
-  const [versions, setVersions] = useState([])
+  const [activityLog, setActivityLog] = useState(null)
+  const [activityType, setActivityType] = useState('all')
+  const currentActivityLog = activityLog?.workflowId === workflow.id && activityLog.type === activityType
+    ? activityLog
+    : null
   const [selectedSnapshot, setSelectedSnapshot] = useState(null)
   const versionRequests = useRef(new Map())
   const inputFields = declaredWorkflowInputs(runCanvas)
 
-  function loadVersion(version) {
+  const loadVersion = useCallback((version) => {
     const path = `/api/workflows/${encodeURIComponent(workflow.id)}/versions/${encodeURIComponent(version)}`
     const requests = versionRequests.current
     if (!requests.has(path)) {
@@ -62,13 +72,14 @@ export default function WorkflowExecutionsDialog({
       }))
     }
     return requests.get(path)
-  }
+  }, [workflow.id])
 
   async function toggleActivation() {
     if (
       !onToggleWorkflow ||
       triggerStatusLoading ||
       triggerEnabled == null ||
+      (!canExecute && !triggerEnabled) ||
       busy
     )
       return
@@ -85,6 +96,8 @@ export default function WorkflowExecutionsDialog({
 
   const viewingHistory = activeSection === 'executions' && mode === 'history'
   const selectedId = selected?.id
+  const canCancelSelected = canExecute && ['queued', 'running'].includes(selected?.status)
+  const canRetrySelected = canExecute && ['failed', 'cancelled'].includes(selected?.status)
   const selectedVersion = selected?.version
   useEffect(() => {
     if (!viewingHistory || selectedVersion == null) return
@@ -100,7 +113,9 @@ export default function WorkflowExecutionsDialog({
   }, [workflow.id, selectedVersion, viewingHistory])
   useEffect(() => {
     if (!viewingHistory || busy) return
-    return pollExecutionUpdates(async (signal) => {
+    const controller = new AbortController()
+    const { signal } = controller
+    async function load() {
       try {
         const rows = await api(`/api/workflows/${encodeURIComponent(workflow.id)}/executions?limit=20`, { signal })
         if (signal.aborted) return
@@ -111,12 +126,16 @@ export default function WorkflowExecutionsDialog({
       } finally {
         if (!signal.aborted) setHistoryLoading(false)
       }
-    })
-  }, [workflow.id, viewingHistory, busy])
+    }
+    void load()
+    return () => controller.abort()
+  }, [workflow.id, viewingHistory, busy, liveUpdates.executions])
 
   useEffect(() => {
     if (!selectedId || !viewingHistory || busy) return
-    return pollExecutionUpdates(async (signal) => {
+    const controller = new AbortController()
+    const { signal } = controller
+    async function load() {
       try {
         const execution = await api(`/api/executions/${encodeURIComponent(selectedId)}`, { signal })
         if (signal.aborted) return false
@@ -126,26 +145,27 @@ export default function WorkflowExecutionsDialog({
         setProgress(metrics.progress)
         setAnalysis(metrics.analysis)
         setDetailError(metrics.error)
-        return ['queued', 'running'].includes(execution.status)
       } catch (cause) {
         if (!signal.aborted) setDetailError(cause.message)
       }
-    })
-  }, [selectedId, viewingHistory, busy])
+    }
+    void load()
+    return () => controller.abort()
+  }, [selectedId, viewingHistory, busy, liveUpdates.executions])
 
   useEffect(() => {
-    let active = true
-    api(`/api/workflows/${encodeURIComponent(workflow.id)}/versions?limit=100`)
+    if (activeSection !== 'activity') return undefined
+    const controller = new AbortController()
+    const query = new URLSearchParams({ limit: '100', type: activityType })
+    api(`/api/workflows/${encodeURIComponent(workflow.id)}/activity?${query}`, { signal: controller.signal })
       .then((items) => {
-        if (active) setVersions(items || [])
+        if (!controller.signal.aborted) setActivityLog({ workflowId: workflow.id, type: activityType, items: items || [] })
       })
       .catch((cause) => {
-        if (active) setError(cause.message)
+        if (!controller.signal.aborted) setActivityLog({ workflowId: workflow.id, type: activityType, error: cause.message || 'Could not load activity.' })
       })
-    return () => {
-      active = false
-    }
-  }, [workflow.id])
+    return () => controller.abort()
+  }, [workflow.id, activeSection, activityType, liveUpdates.activity])
 
   useEffect(() => {
     if (!workflow.published_version) {
@@ -153,6 +173,7 @@ export default function WorkflowExecutionsDialog({
       setManualEntries([])
       setEntry('')
       setHasAutomaticTrigger(false)
+      setWebhookEntries([])
       setTriggerLoading(false)
       return
     }
@@ -177,6 +198,7 @@ export default function WorkflowExecutionsDialog({
         })
         const manual = triggers.filter((item) => item.kind === 'manual')
         setManualEntries(manual)
+        setWebhookEntries(triggers.filter((item) => item.kind === 'webhook'))
         setEntry(manual.length === 1 ? manual[0].id : '')
         setHasAutomaticTrigger(
           triggers.some(
@@ -188,6 +210,7 @@ export default function WorkflowExecutionsDialog({
         if (active) {
           setManualEntries([])
           setHasAutomaticTrigger(false)
+          setWebhookEntries([])
           setError(cause.message)
         }
       })
@@ -246,6 +269,12 @@ export default function WorkflowExecutionsDialog({
     setSelected(runSummary)
   }
 
+  function openDeliveryExecution(run) {
+    openRun(run)
+    setMode('history')
+    setActiveSection('executions')
+  }
+
   async function cancel() {
     if (!selected || busy) return
     setBusy(true)
@@ -287,7 +316,7 @@ export default function WorkflowExecutionsDialog({
         onClose={() => !busy && onClose()}
         dialogClassName="workspace-action-dialog workflow-executions-dialog"
       >
-        <div className={`workflow-executions-content${viewingHistory ? ' is-history' : ''}`}>
+        <div className={`workflow-executions-content${viewingHistory ? ' is-history' : ''}${activeSection !== 'executions' ? ' has-scrollable-list' : ''}`}>
           <div
             className="workflow-controls-tabs"
             role="tablist"
@@ -295,7 +324,9 @@ export default function WorkflowExecutionsDialog({
           >
             {[
               ['executions', 'Executions'],
+              ['versions', 'Workflow versions'],
               ['activity', 'Activity log'],
+              ...(workflow.published_version && onSaveWebhook ? [['deliveries', 'Webhook deliveries']] : []),
             ].map(([section, label]) => (
               <button
                 key={section}
@@ -309,27 +340,54 @@ export default function WorkflowExecutionsDialog({
               </button>
             ))}
           </div>
+          {activeSection === 'versions' && (
+            <WorkflowVersionList workflowId={workflow.id} publishedVersion={workflow.published_version} revision={liveUpdates.workflows} onOpenVersion={(version) => {
+              onClose()
+              onOpenWorkflowVersion?.(version)
+            }} />
+          )}
           {activeSection === 'activity' && (
-            <WorkflowActivityList
+            <>
+              <div className="workflow-activity-toolbar">
+                <label className="form-field">
+                  Type
+                  <select className="form-control form-control-compact" value={activityType}
+                    onChange={(event) => setActivityType(event.target.value)}>
+                    <option value="all">All activity</option>
+                    <option value="publications">Publications</option>
+                    <option value="workflow_changes">Workflow changes</option>
+                    <option value="executions">Executions</option>
+                  </select>
+                </label>
+              </div>
+              <WorkflowActivityList
+                activity={currentActivityLog?.items}
+                loading={!currentActivityLog}
+                error={currentActivityLog?.error}
+              />
+            </>
+          )}
+          {activeSection === 'deliveries' && onSaveWebhook && (
+            <WorkflowWebhookDeliveries
+              key={workflow.id}
               workflowId={workflow.id}
-              activity={activity}
-              versions={versions}
-              onOpenVersion={(version) => {
-                onClose()
-                onOpenWorkflowVersion?.(version)
-              }}
+              currentVersion={workflow.published_version}
+              webhooks={webhookEntries}
+              revision={liveUpdates.webhooks}
+              loadVersion={loadVersion}
+              onOpenExecution={openDeliveryExecution}
             />
           )}
           {activeSection === 'executions' && (
             <>
               <div className="filter-tabs">
-                {onToggleWorkflow && (
+                {(initialMode === 'controls' || onToggleWorkflow) && (
                   <button
                     type="button"
                     className={mode === 'controls' ? 'selected' : ''}
                     onClick={() => setMode('controls')}
                   >
-                    Run / enable
+                    {onToggleWorkflow ? 'Run / enable' : 'Run'}
                   </button>
                 )}
                 <button
@@ -341,7 +399,7 @@ export default function WorkflowExecutionsDialog({
                 </button>
               </div>
               <FormFeedback error={error || (viewingHistory ? historyError || detailError : '')} />
-              {mode === 'controls' && hasAutomaticTrigger && (
+              {mode === 'controls' && hasAutomaticTrigger && onToggleWorkflow && (
                 <ToggleSwitch
                   className="workflow-control-activation"
                   label="Automatic triggers"
@@ -351,12 +409,23 @@ export default function WorkflowExecutionsDialog({
                     busy ||
                     triggerStatusLoading ||
                     triggerEnabled == null ||
-                    !onToggleWorkflow
+                    (!canExecute && !triggerEnabled)
                   }
                   onChange={toggleActivation}
                   aria-label="Enable automatic workflow triggers"
                 />
               )}
+              {mode === 'controls' && hasAutomaticTrigger && !onToggleWorkflow && (
+                <p className="muted">Managing automatic triggers requires permission to publish workflows.</p>
+              )}
+              {mode === 'controls' && hasAutomaticTrigger && onToggleWorkflow && !triggerStatusLoading && triggerEnabled == null && (
+                <p className="muted">Could not load trigger settings. Close and reopen Workflow controls to retry.</p>
+              )}
+              {mode === 'controls' && onSaveWebhook && !triggerStatusLoading && triggerEnabled != null && webhookEntries.map((node) => (
+                <WorkflowWebhookSettings key={`${workflow.published_version}:${node.id}`} workflowId={workflow.id}
+                  node={node} status={triggerActivation?.nodes.find((item) => item.node_id === node.id)}
+                  canExecute={canExecute} onSave={onSaveWebhook} />
+              ))}
               {mode === 'controls' || mode === 'run' ? (
                 <form
                   className="modal-form workspace-action-form"
@@ -449,33 +518,26 @@ export default function WorkflowExecutionsDialog({
                   {selected ? (
                     <section className="workflow-execution-detail" aria-label="Execution details">
                       <header className="workflow-execution-detail-heading">
-                        <h3>Execution details</h3>
-                        <span className={`workflow-execution-status status-${selected.status}`}>{selected.status}</span>
+                        <div className="workflow-execution-detail-title">
+                          <h3>Execution details</h3>
+                          <span className={`workflow-execution-status status-${selected.status}`}>{selected.status}</span>
+                        </div>
+                        {(canCancelSelected || canRetrySelected) && (
+                          <button
+                            className="button button-outline button-compact workflow-execution-detail-action"
+                            type="button"
+                            disabled={busy}
+                            onClick={canCancelSelected ? cancel : () => setRetryConfirmationOpen(true)}
+                          >
+                            {canCancelSelected ? 'Cancel execution' : 'Retry execution'}
+                          </button>
+                        )}
                         <small>{formatDateTime(selected.created_at)} · <code>{selected.id}</code></small>
                       </header>
                       <div className="workflow-history-detail-body">
-                        {canExecute && ['queued', 'running'].includes(selected.status) && (
-                          <button
-                            className="button button-outline button-compact"
-                            type="button"
-                            disabled={busy}
-                            onClick={cancel}
-                          >
-                            Cancel execution
-                          </button>
-                        )}
-                        {canExecute && ['failed', 'cancelled'].includes(selected.status) && (
-                          <button
-                            className="button button-outline button-compact"
-                            type="button"
-                            disabled={busy}
-                            onClick={() => setRetryConfirmationOpen(true)}
-                          >
-                            Retry execution
-                          </button>
-                        )}
                         {!selected.nodes && !detailError && <p>Loading execution details…</p>}
                         <ExecutionDetails execution={selected} progress={progress} analysis={analysis}
+                          summarizeFailure
                           nodeSnapshot={selectedSnapshot?.workflowId === workflow.id &&
                             selectedSnapshot.version === selectedVersion ? selectedSnapshot.snapshot : null}
                         />

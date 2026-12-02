@@ -8,12 +8,11 @@ import { ConfirmationDialog } from '../components/ConfirmationDialog'
 import { readLogoStyle, writeLogoStyle } from '../utils/logoStyle'
 import React, {
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react'
-import { api, apiStream, refreshAccessToken } from '../api'
+import { api } from '../api'
 import { draftTestBlocker, workflowErrorMessage } from '../components/WorkflowConfigurationError'
 import { useAuth } from '../auth/AuthContext'
 import { CreateModal } from '../components/CreateModal'
@@ -51,12 +50,14 @@ import ProfilePage from './ProfilePage'
 import { NotificationsPage } from './NotificationsPage'
 import { WorkspaceActivityPage } from './WorkspaceActivityPage'
 import { WorkspaceDashboardPage } from './WorkspaceDashboardPage'
+import { listById } from '../services/listById'
 import WorkflowBuilder from './WorkflowBuilder'
 import { TaskWorkflowExecution } from '../components/TaskWorkflowExecution'
 import MyWorkspacesPage from './MyWorkspacesPage'
 import HelpCenterPage from './HelpCenterPage'
 import SettingsPage from './SettingsPage'
 import { useWorkspaceStats } from '../hooks/useWorkspaceStats'
+import { useLiveUpdates } from '../hooks/useLiveUpdates'
 import { useDelayedLoading } from '../hooks/useDelayedLoading'
 import { formatDate, humanizeKind } from '../utils/format'
 
@@ -70,6 +71,8 @@ const workspaceTabs = [
   'credentials',
   'settings',
 ]
+const emptyWorkspaceItems = []
+const workflowPageSize = 12
 
 function routeFromLocation() {
   const parts = window.location.pathname
@@ -131,18 +134,6 @@ function routePath(
   return '/'
 }
 
-async function listById(path, signal) {
-  const items = []
-  const limit = 100
-  let page = await api(`${path}?limit=${limit}`, { signal })
-  while (page?.length) {
-    items.push(...page)
-    if (page.length < limit) break
-    page = await api(`${path}?limit=${limit}&after=${encodeURIComponent(page.at(-1).id)}`, { signal })
-  }
-  return items
-}
-
 export default function AppShell({ session }) {
   const { signOut, signOutAll, updateProfile, changePassword } = useAuth()
   const user = session?.user || {}
@@ -175,34 +166,29 @@ export default function AppShell({ session }) {
   const [workflows, setWorkflows] = useState([])
   const [, setWorkflowLogoRevision] = useState(0)
   const [workflowLogoDialogOpen, setWorkflowLogoDialogOpen] = useState(false)
-  const [workflowTriggerStatuses, setWorkflowTriggerStatuses] = useState({})
   const [workflowFolderData, setWorkflowFolderData] = useState(null)
   const [workflowFolderFilter, setWorkflowFolderFilter] = useState('all')
   const [workflowPage, setWorkflowPage] = useState(1)
   const [membersPage, setMembersPage] = useState(1)
-  const [workflowColumns, setWorkflowColumns] = useState(1)
-  const workflowGridRef = useRef(null)
   const [folderNameDialog, setFolderNameDialog] = useState(null)
   const [folderToDelete, setFolderToDelete] = useState(null)
   const [newFolderName, setNewFolderName] = useState('')
   const [folderSaving, setFolderSaving] = useState(false)
   const [folderError, setFolderError] = useState('')
-  const [notifications, setNotifications] = useState([])
+  const [notificationRevision, setNotificationRevision] = useState(0)
   const [unreadNotificationCount, setUnreadNotificationCount] = useState(0)
   const [homeActivity, setHomeActivity] = useState([])
   const [homeActivityLoading, setHomeActivityLoading] = useState(false)
   const [homeActivityError, setHomeActivityError] = useState(false)
   const [homeActivityOpen, setHomeActivityOpen] = useState(false)
-  const [workspaceAuditActivity, setWorkspaceAuditActivity] = useState([])
-  const [members, setMembers] = useState([])
-  const [workspaceRoles, setWorkspaceRoles] = useState([])
-  const [workspacePermissions, setWorkspacePermissions] = useState([])
+  const [memberData, setMemberData] = useState(null)
+  const members = memberData?.workspaceId === workspaceId ? memberData.items : emptyWorkspaceItems
+  const [roleData, setRoleData] = useState(null)
+  const workspaceRoles = roleData?.workspaceId === workspaceId ? roleData.roles : emptyWorkspaceItems
+  const workspacePermissions = roleData?.workspaceId === workspaceId ? roleData.permissions : emptyWorkspaceItems
   const [workspaceMembership, setWorkspaceMembership] = useState(null)
   const [workspacePageLoading, setWorkspacePageLoading] = useState(
     initialRoute.page === 'workspace',
-  )
-  const [workspaceActivityLoading, setWorkspaceActivityLoading] = useState(
-    initialRoute.page === 'workspace' && initialRoute.tab === 'activity',
   )
   const showWorkspacesLoading = useDelayedLoading(
     page === 'workspaces' && (workspacesLoading || invitationsLoading),
@@ -211,7 +197,7 @@ export default function AppShell({ session }) {
     page === 'workspace' && (workspacesLoading || workspacePageLoading),
   )
   const [rolesLoading, setRolesLoading] = useState(false)
-  const [trend, setTrend] = useState(null)
+  const [workflowListWorkspace, setWorkflowListWorkspace] = useState(null)
   const [selectedWorkflow, setSelectedWorkflow] = useState(null)
   const [canvas, setCanvas] = useState(null)
   const [canvasLoading, setCanvasLoading] = useState(false)
@@ -220,6 +206,7 @@ export default function AppShell({ session }) {
   const workflowBuilderRef = useRef(null)
   const workflowDirtyRef = useRef(false)
   const pendingWorkflowNavigationRef = useRef(null)
+  const [versionsToReopen, setVersionsToReopen] = useState(null)
   const [workflowDirty, setWorkflowDirty] = useState(false)
   const [showUnsavedPrompt, setShowUnsavedPrompt] = useState(false)
   const [search, setSearch] = useState('')
@@ -343,6 +330,10 @@ export default function AppShell({ session }) {
     setWorkflowLogoRevision((revision) => revision + 1)
   }
   const workspaceStats = useWorkspaceStats(workspacesForStats)
+  const liveUpdates = useLiveUpdates({
+    userId: user.id || user.user_id,
+    workspaceId: page === 'workspace' || page === 'editor' ? workspaceId : '',
+  })
   const firstName = user.name?.split(' ')[0] || 'there'
   const unreadCount = unreadNotificationCount
   routeStateRef.current = {
@@ -377,6 +368,7 @@ export default function AppShell({ session }) {
       pending.workflowId,
       true,
       pending.workflowVersion,
+      pending.fromVersions,
     )
   }
 
@@ -393,6 +385,7 @@ export default function AppShell({ session }) {
       pending.workflowId,
       true,
       pending.workflowVersion,
+      pending.fromVersions,
     )
   }
 
@@ -408,6 +401,7 @@ export default function AppShell({ session }) {
     workflowId = '',
     force = false,
     workflowVersion = null,
+    fromVersions = false,
   ) {
     const path = routePath(
       nextPage,
@@ -430,6 +424,7 @@ export default function AppShell({ session }) {
         workspaceId: nextWorkspaceId,
         workflowId,
         workflowVersion,
+        fromVersions,
       }
       setShowUnsavedPrompt(true)
       return
@@ -443,7 +438,14 @@ export default function AppShell({ session }) {
       (page !== 'workspace' || nextWorkspaceId !== workspaceId)
     )
       setWorkspacePageLoading(true)
-    if (currentLocation !== path) window.history.pushState({}, '', path)
+    if (currentLocation !== path) {
+      if (fromVersions) {
+        window.history.replaceState({ ...window.history.state, workflowVersions: workflowId }, '')
+        setCanvas(null)
+      }
+      window.history.pushState(fromVersions ? { fromWorkflowVersions: true } : {}, '', path)
+    }
+    setVersionsToReopen(null)
     setPageState(nextPage)
     setTaskViewer(null)
     setTabState(nextTab)
@@ -460,8 +462,6 @@ export default function AppShell({ session }) {
   }
 
   function setTab(nextTab) {
-    if (nextTab === 'activity' && (page !== 'workspace' || tab !== 'activity'))
-      setWorkspaceActivityLoading(true)
     navigate('workspace', nextTab)
   }
 
@@ -494,9 +494,8 @@ export default function AppShell({ session }) {
           routeStateRef.current.workspaceId !== route.workspaceId)
       )
         setWorkspacePageLoading(true)
-      if (route.page === 'workspace' && route.tab === 'activity')
-        setWorkspaceActivityLoading(true)
       setPageState(route.page)
+      setVersionsToReopen(window.history.state?.workflowVersions || null)
       setTaskViewer(window.history.state?.taskViewer || null)
       setTabState(route.tab || 'dashboard')
       setRouteWorkflowId(route.workflowId || '')
@@ -536,79 +535,28 @@ export default function AppShell({ session }) {
     )
   }
 
-  async function loadWorkflows(id) {
+  async function loadWorkflows(id, signal) {
     if (!id) {
       setWorkflows([])
       return []
     }
-    const items = await listById(`/api/workspaces/${encodeURIComponent(id)}/workflows`)
-    if (routeStateRef.current.workspaceId === id) setWorkflows(items)
+    const items = await listById(`/api/workspaces/${encodeURIComponent(id)}/workflows`, signal)
+    if (!signal?.aborted && routeStateRef.current.workspaceId === id) {
+      setWorkflows(items)
+      setWorkflowListWorkspace(id)
+    }
     return items
   }
 
   async function loadNotifications() {
-    const [items, count] = await Promise.all([
-      api('/api/notifications?limit=100'),
-      api('/api/notifications/unread-count'),
-    ])
-    setNotifications(items || [])
-    setUnreadNotificationCount(count?.unread_count ?? 0)
+    setNotificationRevision((current) => current + 1)
+    await loadUnreadNotifications()
   }
 
-  useEffect(() => {
-    if (!user?.id && !user?.user_id) return undefined
-    const controller = new AbortController()
-    let active = true
-    let reconnectTimer
-    async function connect() {
-      try {
-        const response = await apiStream('/api/notifications/stream', {
-          signal: controller.signal,
-        })
-        const reader = response.body.getReader()
-        const decoder = new TextDecoder()
-        let buffer = ''
-        while (active) {
-          const { done, value } = await reader.read()
-          if (done) break
-          buffer += decoder.decode(value, { stream: true })
-          const events = buffer.split(/\r?\n\r?\n/)
-          buffer = events.pop() || ''
-          for (const eventText of events) {
-            const eventName = eventText.match(/^event:\s*(.+)$/m)?.[1]?.trim()
-            const dataLine = eventText.match(/^data:\s*(.+)$/m)?.[1]
-            if (eventName === 'reauthenticate') {
-              await refreshAccessToken().catch(() => {})
-              continue
-            }
-            if (!dataLine) continue
-            try {
-              const data = JSON.parse(dataLine)
-              if (Number.isFinite(data.unread_count))
-                setUnreadNotificationCount(data.unread_count)
-              if (
-                data.refresh &&
-                (page === 'notifications' || tab === 'notifications')
-              ) {
-                loadNotifications().catch(() => {})
-              }
-            } catch {
-              // Ignore malformed stream hints and keep the connection alive.
-            }
-          }
-        }
-      } catch (error) {
-        if (error.name === 'AbortError') return
-      }
-      if (active) reconnectTimer = window.setTimeout(connect, 1500)
-    }
-    void connect()
-    return () => {
-      active = false
-      controller.abort()
-      window.clearTimeout(reconnectTimer)
-    }
-  }, [user?.id, user?.user_id, page, tab])
+  async function loadUnreadNotifications() {
+    const count = await api('/api/notifications/unread-count')
+    setUnreadNotificationCount(count?.unread_count ?? 0)
+  }
 
   async function loadWorkspaceRoleData(id = workspaceId) {
     if (!id) return
@@ -619,11 +567,13 @@ export default function AppShell({ session }) {
         api(`/api/workspaces/${encodeURIComponent(id)}/permissions`),
         api(`/api/workspaces/${encodeURIComponent(id)}/members/me`),
       ])
-      setWorkspaceRoles(roles || [])
-      setWorkspacePermissions(permissions || [])
+      if (routeStateRef.current.workspaceId !== id) return
+      setRoleData({ workspaceId: id, roles: roles || [], permissions: permissions || [] })
       setWorkspaceMembership(membership || null)
+    } catch (err) {
+      if (routeStateRef.current.workspaceId === id) throw err
     } finally {
-      setRolesLoading(false)
+      if (routeStateRef.current.workspaceId === id) setRolesLoading(false)
     }
   }
 
@@ -637,15 +587,26 @@ export default function AppShell({ session }) {
     setNotice(role?.id ? 'Role updated.' : 'Role created.')
   }
 
+  async function deleteWorkspaceRole(role) {
+    const path = `/api/workspaces/${encodeURIComponent(workspaceId)}/roles/${encodeURIComponent(role.id)}`
+    await api(path, { method: 'DELETE' })
+    if (routeStateRef.current.workspaceId !== workspaceId) return
+    setRoleData((current) => current?.workspaceId === workspaceId
+      ? { ...current, roles: current.roles.filter((item) => item.id !== role.id) }
+      : current)
+    setNotice('Role deleted.')
+  }
+
   async function assignWorkspaceRole(memberId, roleId) {
     await api(
       `/api/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(memberId)}/role`,
       { method: 'PUT', body: JSON.stringify({ role_id: roleId }) },
     )
-    const updatedMembers = await api(
-      `/api/workspaces/${encodeURIComponent(workspaceId)}/members?limit=100`,
+    const updatedMembers = await listById(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/members`, undefined, 'user_id',
     )
-    setMembers(updatedMembers || [])
+    if (routeStateRef.current.workspaceId !== workspaceId) return
+    setMemberData({ workspaceId, items: updatedMembers || [] })
     await loadWorkspaceRoleData()
     setNotice('Member role updated.')
   }
@@ -657,10 +618,11 @@ export default function AppShell({ session }) {
         `/api/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(member.user_id)}`,
         { method: 'DELETE' },
       )
-      const updatedMembers = await api(
-        `/api/workspaces/${encodeURIComponent(workspaceId)}/members?limit=100`,
+      const updatedMembers = await listById(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/members`, undefined, 'user_id',
       )
-      setMembers(updatedMembers || [])
+      if (routeStateRef.current.workspaceId !== workspaceId) return
+      setMemberData({ workspaceId, items: updatedMembers || [] })
       await loadWorkspaceRoleData()
       setNotice(`${member.name || member.email} removed from the workspace.`)
     } finally {
@@ -727,6 +689,7 @@ export default function AppShell({ session }) {
     return joined
   }
   useEffect(() => {
+    setWorkflowListWorkspace(null)
     if (!workspaceId) {
       setWorkflows([])
       setWorkspaceMembership(null)
@@ -758,7 +721,10 @@ export default function AppShell({ session }) {
           return
         }
         const items = await listById(`/api/workspaces/${encodeURIComponent(workspaceId)}/workflows`)
-        if (active) setWorkflows(items)
+        if (active) {
+          setWorkflows(items)
+          setWorkflowListWorkspace(workspaceId)
+        }
       })
       .catch((err) => {
         if (!active) return
@@ -791,7 +757,6 @@ export default function AppShell({ session }) {
     (workspaceMembership?.is_owner || workspaceMembership?.permissions?.includes('workflows.read'))
   useEffect(() => {
     if (!canReadWorkflowFolders) return undefined
-    setWorkflowFolderData(null)
     const controller = new AbortController()
     listById(`/api/workspaces/${encodeURIComponent(workspaceId)}/workflow-folders`, controller.signal)
       .then((items) => {
@@ -801,36 +766,35 @@ export default function AppShell({ session }) {
         if (!controller.signal.aborted) setError(err.message || 'Could not load workflow folders.')
       })
     return () => controller.abort()
-  }, [workspaceId, canReadWorkflowFolders])
+  }, [workspaceId, canReadWorkflowFolders, liveUpdates.workflows])
   const workflowFoldersReady = canReadWorkflowFolders && workflowFolderData?.workspaceId === workspaceId
   const workflowFolders = workflowFoldersReady ? workflowFolderData.items : []
   useEffect(() => {
-    if (!workspaceId || page !== 'workspace' || tab !== 'activity') {
-      setWorkspaceAuditActivity([])
-      setWorkspaceActivityLoading(false)
-      return undefined
-    }
-    let active = true
-    setWorkspaceActivityLoading(true)
-    api(`/api/workspaces/${encodeURIComponent(workspaceId)}/activity?limit=100`)
-      .then((items) => {
-        if (active) setWorkspaceAuditActivity(items || [])
-      })
-      .catch((err) => {
-        if (!active) return
-        setWorkspaceAuditActivity([])
-        setError(err.message)
-      })
-      .finally(() => {
-        if (active) setWorkspaceActivityLoading(false)
-      })
-    return () => {
-      active = false
-    }
-  }, [workspaceId, page, tab])
+    loadUnreadNotifications().catch(() => {})
+  }, [liveUpdates.inbox])
+
   useEffect(() => {
-    loadNotifications().catch((err) => setError(err.message))
-  }, [])
+    if (page !== 'workspace' || tab !== 'workflows' || !canReadWorkflowFolders || !liveUpdates.workflows) return
+    const controller = new AbortController()
+    loadWorkflows(workspaceId, controller.signal).catch(() => {})
+    return () => controller.abort()
+  }, [workspaceId, page, tab, canReadWorkflowFolders, liveUpdates.workflows])
+
+  useEffect(() => {
+    if (page !== 'editor' || routeWorkflowVersion || !liveUpdates.workflows || canvas?.workflow?.id !== routeWorkflowId) return
+    const controller = new AbortController()
+    api(`/api/workflows/${encodeURIComponent(routeWorkflowId)}`, { signal: controller.signal })
+      .then((latest) => {
+        if (controller.signal.aborted || routeStateRef.current.workflowId !== routeWorkflowId) return
+        if (latest.published_version > (canvas.workflow.published_version || 0)) {
+          setNotice(`Version ${latest.published_version} was published. Your draft is still open.`)
+        } else if (latest.revision > canvas.workflow.revision && workflowDirtyRef.current) {
+          setNotice('A newer saved draft is available. Review your changes before saving.')
+        }
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [page, routeWorkflowId, routeWorkflowVersion, liveUpdates.workflows])
   useEffect(() => {
     if (page !== 'home') return undefined
     if (!workspaces.length) {
@@ -886,16 +850,14 @@ export default function AppShell({ session }) {
   }, [error, notice])
   useEffect(() => {
     if (!workspaceId || page !== 'workspace') return
+    const controller = new AbortController()
+    const isCurrent = () => !controller.signal.aborted &&
+      routeStateRef.current.workspaceId === workspaceId
     const membershipReady = workspaceMembership?.workspace_id === workspaceId
     const canReadMembers =
       membershipReady &&
       (workspaceMembership?.is_owner ||
         workspaceMembership?.permissions?.includes('members.read'))
-    const canReadWorkflows =
-      membershipReady &&
-      (workspaceMembership?.is_owner ||
-        workspaceMembership?.permissions?.includes('workflows.read'))
-
     if (
       (tab === 'members' ||
         tab === 'dashboard' ||
@@ -903,35 +865,30 @@ export default function AppShell({ session }) {
         tab === 'tasks') &&
       canReadMembers
     )
-      api(
-        `/api/workspaces/${encodeURIComponent(workspaceId)}/members?limit=100`,
+      listById(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/members`, controller.signal, 'user_id',
       )
-        .then(setMembers)
-        .catch((err) => setError(err.message))
+        .then((items) => {
+          if (isCurrent()) setMemberData({ workspaceId, items: items || [] })
+        })
+        .catch((err) => {
+          if (isCurrent()) setError(err.message)
+        })
     else if (
       tab === 'members' ||
       tab === 'dashboard' ||
       tab === 'activity' ||
       tab === 'tasks'
     )
-      setMembers([])
+      setMemberData(null)
 
-    if (tab === 'dashboard' && canReadWorkflows) {
-      const query = new URLSearchParams({
-        workspace_id: workspaceId,
-        period: 'month',
-        interval: 'day',
-      })
-      api(`/api/analytics/executions/trend?${query}`)
-        .then(setTrend)
-        .catch(() => setTrend(null))
-    } else if (tab === 'dashboard') setTrend(null)
-  }, [workspaceId, page, tab, workspaceMembership])
+    return () => controller.abort()
+  }, [workspaceId, page, tab, workspaceMembership, liveUpdates.members])
 
   useEffect(() => {
     if (!workspaceId || page !== 'workspace' || tab !== 'members') return
     loadWorkspaceRoleData().catch((err) => setError(err.message))
-  }, [workspaceId, page, tab])
+  }, [workspaceId, page, tab, liveUpdates.members])
 
   useEffect(() => {
     if (!routeWorkflowId || !workflows.length) return
@@ -1055,21 +1012,15 @@ export default function AppShell({ session }) {
       `/api/workspaces/${encodeURIComponent(workspaceId)}/workflows`,
       {
         method: 'POST',
-        body: JSON.stringify({ name, description: description || null }),
+        body: JSON.stringify({
+          name,
+          description: description || null,
+          folder_id: workflowFolderFilter === 'all' ? null : workflowFolderFilter,
+        }),
       },
     )
     setWorkflows((items) => [created, ...items])
     writeLogoStyle('workflow', created.id, logoColors)
-    if (workflowFolders.some((folder) => folder.id === workflowFolderFilter)) {
-      try {
-        await moveWorkflowToFolder(created, workflowFolderFilter)
-      } catch (err) {
-        if (routeStateRef.current.workspaceId === workspaceId) {
-          setWorkflowFolderFilter('all')
-          setError(`Workflow created, but it could not be moved into the folder. ${err.message}`)
-        }
-      }
-    }
   }
 
   function openAiBuilder(target) {
@@ -1159,11 +1110,16 @@ export default function AppShell({ session }) {
       }
     }
     if (!Number.isInteger(version) || version < 1) return
-    const item = workflows.find((workflow) => workflow.id === workflowId)
-    if (item) setSelectedWorkflow(item)
     setError('')
-    setCanvas(null)
-    navigate('editor', 'activity', workspaceId, workflowId, false, version)
+    navigate('editor', 'workflows', workspaceId, workflowId, false, version, true)
+  }
+
+  function closeReopenedVersions() {
+    setVersionsToReopen(null)
+    if (window.history.state?.workflowVersions) {
+      const { workflowVersions, ...state } = window.history.state
+      window.history.replaceState(state, '')
+    }
   }
 
   async function restoreWorkflowVersion() {
@@ -1324,7 +1280,7 @@ export default function AppShell({ session }) {
       ? { ...current, workflow: updated, inputs }
       : current)
     setSelectedWorkflow(updated)
-    setWorkflows((items) => items.map((item) => item.id === updated.id ? updated : item))
+    setWorkflows((items) => items.map((item) => item.id === updated.id ? { ...item, ...updated } : item))
     setInputContractDraft(null)
     setTestBlocker(null)
     if (inputContractDraft.resumeTest) await loadDraftTest(updated.id)
@@ -1475,11 +1431,16 @@ export default function AppShell({ session }) {
         enabled,
       }),
     })
-    setWorkflowTriggerStatuses((current) => ({
-      ...current,
-      [item.id]: Boolean(updated.enabled),
-    }))
+    updateWorkflowTriggerStatus(item, updated.enabled)
     return updated
+  }
+
+  function updateWorkflowTriggerStatus(item, enabled) {
+    setWorkflows((items) => items.map((row) =>
+      row.id === item.id && row.published_version === item.published_version && row.trigger_status !== 'manual_only'
+        ? { ...row, trigger_status: enabled ? 'enabled' : 'disabled' }
+        : row,
+    ))
   }
 
   async function renameWorkflow(name, description = '') {
@@ -1504,7 +1465,7 @@ export default function AppShell({ session }) {
       current ? { ...current, workflow: updated } : current,
     )
     setWorkflows((items) =>
-      items.map((item) => (item.id === updated.id ? updated : item)),
+      items.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
     )
   }
 
@@ -1514,7 +1475,7 @@ export default function AppShell({ session }) {
       body: JSON.stringify({ name, description, revision: item.revision }),
     })
     setWorkflows((items) =>
-      items.map((entry) => (entry.id === updated.id ? updated : entry)),
+      items.map((entry) => (entry.id === updated.id ? { ...entry, ...updated } : entry)),
     )
     if (selectedWorkflow?.id === updated.id) setSelectedWorkflow(updated)
   }
@@ -1559,10 +1520,11 @@ export default function AppShell({ session }) {
     setWorkflows((items) => items.filter((entry) => entry.id !== item.id))
   }
 
-  async function markAllRead() {
+  async function markAllRead(scope) {
     setError('')
     try {
-      await api('/api/notifications/read-all', { method: 'PUT' })
+      const query = scope ? `?${new URLSearchParams({ workspace_id: scope })}` : ''
+      await api(`/api/notifications/read-all${query}`, { method: 'PUT' })
       await loadNotifications()
     } catch (err) {
       setError(err.message)
@@ -1743,7 +1705,6 @@ export default function AppShell({ session }) {
         : item.folder_id === workflowFolderFilter
     return matchesSearch && matchesFolder
   })
-  const workflowPageSize = workflowColumns * 3
   const workflowPageCount = Math.max(
     1,
     Math.ceil(matchedWorkflows.length / workflowPageSize),
@@ -1752,10 +1713,6 @@ export default function AppShell({ session }) {
     (workflowPage - 1) * workflowPageSize,
     workflowPage * workflowPageSize,
   )
-  const visiblePublishedWorkflows = visibleWorkflows
-    .filter((item) => item.published_version)
-    .map((item) => `${item.id}:${item.published_version}`)
-    .join(',')
   const memberRows = members
   const membersPageSize = 10
   const membersPageCount = Math.max(
@@ -1767,24 +1724,6 @@ export default function AppShell({ session }) {
     membersPage * membersPageSize,
   )
 
-  useLayoutEffect(() => {
-    if (tab !== 'workflows' || !workflowGridRef.current) return undefined
-    const grid = workflowGridRef.current
-    const updateColumnCount = () => {
-      const styles = window.getComputedStyle(grid)
-      const gap = Number.parseFloat(styles.columnGap) || 0
-      const minColumnWidth = 155
-      const columns = Math.floor(
-        (grid.clientWidth + gap) / (minColumnWidth + gap),
-      )
-      setWorkflowColumns(Math.max(1, columns))
-    }
-    updateColumnCount()
-    const observer = new ResizeObserver(updateColumnCount)
-    observer.observe(grid)
-    return () => observer.disconnect()
-  }, [page, tab, matchedWorkflows.length])
-
   useEffect(() => {
     setWorkflowPage((current) => Math.min(current, workflowPageCount))
   }, [workflowPageCount])
@@ -1794,18 +1733,6 @@ export default function AppShell({ session }) {
   useEffect(() => {
     setMembersPage(1)
   }, [workspaceId])
-  const published = workflows.filter((item) =>
-    Boolean(item.published_version),
-  ).length
-  const counts = trend?.points?.reduce(
-    (sum, point) => {
-      sum.total += point.total_executions || 0
-      sum.completed += point.completed_executions || 0
-      sum.failed += point.failed_executions || 0
-      return sum
-    },
-    { total: 0, completed: 0, failed: 0 },
-  ) || { total: 0, completed: 0, failed: 0 }
   const hasWorkspacePermission = (permission) =>
     workspaceMembership?.workspace_id === workspaceId &&
     (workspaceMembership?.is_owner ||
@@ -1828,112 +1755,6 @@ export default function AppShell({ session }) {
     workspaceMembership?.workspace_id === workspaceId &&
     (workspaceMembership?.is_owner ||
       workspaceMembership?.permissions?.includes('workflows.execute'))
-  useEffect(() => {
-    if (
-      page !== 'workspace' ||
-      tab !== 'workflows' ||
-      !workspaceMembershipReady ||
-      !visiblePublishedWorkflows
-    )
-      return undefined
-    const versions = visiblePublishedWorkflows.split(',').map((item) => item.split(':'))
-    let active = true
-    const controllers = []
-    setWorkflowTriggerStatuses((current) => ({
-      ...current,
-      ...Object.fromEntries(versions.map(([id]) => [id, 'checking'])),
-    }))
-    async function loadTriggerStatus([id, version]) {
-      const path = `/api/workflows/${encodeURIComponent(id)}`
-      const updateStatus = (status) => {
-        if (active) setWorkflowTriggerStatuses((current) => ({ ...current, [id]: status }))
-      }
-      let snapshotLoaded = false
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        if (!active) return
-        const controller = new AbortController()
-        controllers.push(controller)
-        const timeout = window.setTimeout(() => controller.abort(), 5000)
-        try {
-          const options = { signal: controller.signal }
-          if (!snapshotLoaded) {
-            const snapshot = await api(`${path}/versions/${encodeURIComponent(version)}`, options)
-            if (!active) return
-            const triggers = getTriggerNodes(snapshot)
-            const definitions = snapshot.node_definitions || []
-            if (triggers.length && triggers.every((node) => definitions.some((definition) =>
-              definition.node_type === node.node_type && definition.version === node.node_type_version
-              && definition.execution?.trigger === 'manual',
-            ))) {
-              updateStatus('manual_only')
-              return
-            }
-            snapshotLoaded = true
-          }
-          if (!canPublishWorkflow) {
-            updateStatus('no_access')
-            return
-          }
-          const activation = await api(`${path}/triggers`, options)
-          updateStatus(Boolean(activation.enabled))
-          return
-        } catch (err) {
-          if (!active) return
-          if (err.status === 404) {
-            updateStatus(snapshotLoaded ? false : 'unavailable')
-            return
-          }
-          if (err.status === 403) {
-            setWorkflowTriggerStatuses((current) => ({
-              ...current,
-              [id]: 'no_access',
-            }))
-            return
-          }
-          const canRetry =
-            attempt < 2 &&
-            (err.status == null ||
-              err.status === 409 ||
-              err.status === 429 ||
-              err.status >= 500)
-          if (!canRetry) {
-            setWorkflowTriggerStatuses((current) => ({
-              ...current,
-              [id]: 'unavailable',
-            }))
-            return
-          }
-          await new Promise((resolve) =>
-            window.setTimeout(resolve, attempt === 0 ? 400 : 1000),
-          )
-          if (!active) return
-        } finally {
-          window.clearTimeout(timeout)
-        }
-      }
-    }
-    const queue = [...versions]
-    async function loadWorker() {
-      while (active && queue.length) {
-        await loadTriggerStatus(queue.shift())
-      }
-    }
-    const workerCount = Math.min(3, versions.length)
-    for (let index = 0; index < workerCount; index += 1) {
-      void loadWorker()
-    }
-    return () => {
-      active = false
-      controllers.forEach((controller) => controller.abort())
-    }
-  }, [
-    page,
-    tab,
-    workspaceId,
-    workspaceMembershipReady,
-    canPublishWorkflow,
-    visiblePublishedWorkflows,
-  ])
   const canUpdateWorkspace =
     workspaceMembership?.workspace_id === workspaceId &&
     (workspaceMembership?.is_owner ||
@@ -2211,7 +2032,7 @@ export default function AppShell({ session }) {
                     onChange={(event) => setSearch(event.target.value)}
                     placeholder={
                       page === 'home'
-                        ? 'Search your workspace, tasks, or integrations'
+                        ? 'Search workspaces'
                         : 'Search by name'
                     }
                   />
@@ -2557,13 +2378,13 @@ export default function AppShell({ session }) {
                 </nav>
                 {tab === 'dashboard' && (
                   <WorkspaceDashboardPage
+                    key={workspace.id}
                     workspace={workspace}
                     workflows={workflows}
-                    trend={trend}
-                    counts={counts}
-                    notifications={notifications.filter(
-                      (item) => item.workspace_id === workspace.id,
-                    )}
+                    workflowsAvailable={workflowListWorkspace === workspace.id}
+                    folders={workflowFolders}
+                    canReadWorkflows={hasConfirmedWorkspacePermission('workflows.read')}
+                    liveUpdates={liveUpdates}
                     members={members}
                     onNavigate={setTab}
                     onCreate={
@@ -2575,6 +2396,7 @@ export default function AppShell({ session }) {
                 )}
                 {tab === 'workflows' && (
                   <WorkspaceWorkflowsPage
+                    liveUpdates={liveUpdates}
                     workspaceId={workspaceId}
                     onImported={() => loadWorkflows(workspaceId)}
                     workflows={workflows}
@@ -2594,16 +2416,11 @@ export default function AppShell({ session }) {
                     onOpenAiBuilder={() => openAiBuilder(workspace)}
                     matchedWorkflows={matchedWorkflows}
                     visibleWorkflows={visibleWorkflows}
-                    workflowGridRef={workflowGridRef}
-                    triggerStatuses={workflowTriggerStatuses}
-                    onTriggerStatusChange={(id, enabled) =>
-                      setWorkflowTriggerStatuses((current) => ({
-                        ...current,
-                        [id]: current[id] === 'manual_only' ? 'manual_only' : enabled,
-                      }))
-                    }
+                    onTriggerStatusChange={updateWorkflowTriggerStatus}
                     onOpenWorkflow={openWorkflow}
                     onOpenWorkflowVersion={openWorkflowVersion}
+                    versionsToReopen={versionsToReopen}
+                    onCloseReopenedVersions={closeReopenedVersions}
                     onRename={updateWorkflowDetails}
                     onLogoChange={saveWorkflowLogo}
                     onDelete={deleteWorkflowItem}
@@ -2611,10 +2428,9 @@ export default function AppShell({ session }) {
                     canExecuteWorkflow={hasConfirmedWorkspacePermission(
                       'workflows.execute',
                     )}
-                    onToggle={toggleWorkflow}
+                    onToggle={canPublishWorkflow ? toggleWorkflow : undefined}
                     onMoveToFolder={canEditWorkflow && workflowFoldersReady ? moveWorkflowToFolder : undefined}
                     onCreateFolder={canCreateWorkflow && workflowFoldersReady ? createWorkflowFolder : undefined}
-                    notifications={notifications}
                     page={workflowPage}
                     pageCount={workflowPageCount}
                     pageSize={workflowPageSize}
@@ -2626,6 +2442,9 @@ export default function AppShell({ session }) {
                 )}
                 {tab === 'tasks' && (
                   <WorkspaceTasksPage
+                    liveRevision={liveUpdates.tasks}
+                    executionRevision={liveUpdates.executions}
+                    key={workspaceId}
                     workspaceId={workspaceId}
                     workflows={workflows}
                     members={members}
@@ -2653,22 +2472,20 @@ export default function AppShell({ session }) {
                 )}
                 {tab === 'notifications' && (
                   <NotificationsPage
-                    notifications={notifications.filter(
-                      (item) => item.workspace_id === workspace.id,
-                    )}
+                    key={workspace.id}
+                    workspaceId={workspace.id}
+                    revision={notificationRevision}
+                    liveRevision={liveUpdates.inbox}
                     workflows={workflows}
                     workspaces={[workspace]}
                     reload={loadNotifications}
-                    onReadAll={markAllRead}
+                    onReadAll={() => markAllRead(workspace.id)}
                   />
                 )}
                 {tab === 'activity' && (
                   <WorkspaceActivityPage
-                    loading={workspaceActivityLoading}
-                    notifications={notifications.filter(
-                      (item) => item.workspace_id === workspace.id,
-                    )}
-                    activity={workspaceAuditActivity}
+                    liveRevision={liveUpdates.activity}
+                    key={workspace.id}
                     workflows={workflows}
                     folders={workflowFolders}
                     workspace={workspace}
@@ -2685,6 +2502,7 @@ export default function AppShell({ session }) {
                     )}
                     rolesLoading={rolesLoading}
                     onSaveRole={saveWorkspaceRole}
+                    onDeleteRole={deleteWorkspaceRole}
                     canInvite={Boolean(
                       workspaceMembership?.permissions?.includes(
                         'members.invite',
@@ -2708,6 +2526,8 @@ export default function AppShell({ session }) {
                 )}
                 {tab === 'credentials' && (
                   <WorkspaceCredentials
+                    liveRevision={liveUpdates.credentials}
+                    key={workspaceId}
                     workspaceId={workspaceId}
                     canManage={hasWorkspacePermission('credentials.manage')}
                   />
@@ -2797,10 +2617,14 @@ export default function AppShell({ session }) {
                     navigate('workspace', 'tasks', workspaceId)
                     return
                   }
-                  setTab(routeWorkflowVersion ? 'activity' : 'workflows')
+                  if (routeWorkflowVersion && window.history.state?.fromWorkflowVersions) {
+                    window.history.back()
+                    return
+                  }
+                  setTab('workflows')
                 }}
               >
-                &larr; {taskViewer ? 'Tasks' : 'Workflows'}
+                &larr; {taskViewer ? 'Tasks' : routeWorkflowVersion && window.history.state?.fromWorkflowVersions ? 'Workflow versions' : 'Workflows'}
               </button>
               <div className="editor-heading">
                 <button
@@ -2892,9 +2716,12 @@ export default function AppShell({ session }) {
                       {publishing ? 'Publishing' : 'Publish'}
                     </button>
                     <WorkflowActions
+                      liveUpdates={liveUpdates}
                       workflow={canvas?.workflow || selectedWorkflow}
                       onLogoChange={saveWorkflowLogo}
                       onOpenWorkflowVersion={openWorkflowVersion}
+                      reopenVersions={versionsToReopen === (canvas?.workflow || selectedWorkflow)?.id}
+                      onCloseReopenedVersions={closeReopenedVersions}
                       onRename={renameWorkflow}
                       onAnalytics={() => setWorkflowAnalyticsOpen(true)}
                       onDelete={deleteWorkflow}
@@ -2902,22 +2729,10 @@ export default function AppShell({ session }) {
                         canCreateWorkflow ? duplicateWorkflow : undefined
                       }
                       canExecuteWorkflow={canExecuteWorkflow}
-                      onToggle={toggleWorkflow}
+                      onToggle={canPublishWorkflow ? toggleWorkflow : undefined}
                       onFolder={canEditWorkflow && workflowFoldersReady ? moveWorkflowToFolder : undefined}
                       onCreateFolder={canCreateWorkflow && workflowFoldersReady ? createWorkflowFolder : undefined}
                       folders={workflowFolders}
-                      activity={notifications
-                        .filter(
-                          (entry) =>
-                            entry.resource_id ===
-                            (canvas?.workflow || selectedWorkflow)?.id,
-                        )
-                        .map((entry) => ({
-                          id: entry.id,
-                          title: humanizeKind(entry.kind),
-                          detail: entry.resource_type,
-                          created_at: entry.created_at,
-                        }))}
                     />
                   </div>
                 )}
@@ -2940,6 +2755,7 @@ export default function AppShell({ session }) {
               {taskViewer && (
                 <TaskWorkflowExecution
                   key={taskViewer.id}
+                  liveRevision={liveUpdates.tasks}
                   task={taskViewer}
                   canvas={canvas}
                   loading={canvasLoading || Boolean(canvasLoadError) || !canvas}
@@ -2992,6 +2808,11 @@ export default function AppShell({ session }) {
                 }
                 onCanvasChange={setCanvas}
                 readOnly={!canEditWorkflow || Boolean(routeWorkflowVersion)}
+                readOnlyMessage={
+                  taskViewer && routeWorkflowVersion
+                    ? 'Viewing the published version for this task.'
+                    : undefined
+                }
                 canManageNodeTypes={hasConfirmedWorkspacePermission(
                   'node_types.manage',
                 )}
@@ -3013,11 +2834,12 @@ export default function AppShell({ session }) {
 
           {page === 'notifications' && (
             <NotificationsPage
-              notifications={notifications}
+              revision={notificationRevision}
+              liveRevision={liveUpdates.inbox}
               workspaces={workspaces}
               showHeader
               reload={loadNotifications}
-              onReadAll={markAllRead}
+              onReadAll={() => markAllRead()}
             />
           )}
 

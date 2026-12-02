@@ -1,6 +1,6 @@
 # Workflow 执行
 
-执行使用明确指定的已发布 `version`。修改草稿、发布新版本、停用注册表中的定义，都不会改写已有快照。自动定时和 Webhook 通过 Trigger 节点及激活配置启动；支持失败或取消后的整条路径重跑；尚无循环、脚本执行或从失败节点续跑。
+执行使用明确指定的已发布 `version`。修改草稿、发布新版本、停用注册表中的定义，都不会改写已有快照。自动定时和 Webhook 通过 Trigger 节点及激活配置启动。失败或取消后可复用已完成的步骤并继续执行。
 
 | 方法 | 路径 | 行为 |
 | --- | --- | --- |
@@ -90,15 +90,15 @@ Worker 将空队列、状态推进和领取节点区分处理。只有队列为�
 
 ## 失败或取消后重跑
 
-POST /api/executions/{instance_id}/retry，body 包含原执行 revision 与新的 request_key；Task 执行还须提供当前 task_revision。仅 failed/cancelled 可重跑，其他状态返回 409。返回 202 和新的执行记录，retry_of 指向原记录，列表与详情均返回该字段。原记录、结果和预测保持不变，新执行重新估算耗时。
+POST /api/executions/{instance_id}/retry，body 包含原执行 revision 与新的 request_key；Task 执行还须提供当前 task_revision。仅 failed/cancelled 可重试，其他状态返回 409。返回 202 和新的执行记录，retry_of 指向原记录。原记录、结果和预测保持不变。复用步骤的重试暂不生成整条路径的耗时预测。
 
-使用原 execution_snapshots、input、入口、mode 与发布版本，不读取当前草稿，也不切换最新发布版本。所有路径节点重新开始，成功节点也会再次执行，可能重复发送消息或创建外部资源。本接口不会恢复失败节点、复用旧输出、修改 input 或自动重试。需要修改输入或草稿时使用正常启动/试运行接口。
+重试使用原快照、输入、入口、mode 和发布版本。已完成节点保留输出及所选端口，节点详情的 reused_from 指向实际执行该步骤的记录。剩余节点照常调度。邮件或 Discord 节点已开始但发送结果不明确时，返回 409 EXECUTION_DELIVERY_UNCERTAIN，须先核对目标服务。需要修改输入或草稿时使用正常启动或试运行接口。
 
 重跑以当前调用者身份执行。事务内重新检查 Workspace 权限、凭据权限、活跃容量；草稿另需 workflows.update。Task 由当前 assigned_to 发起，须有 tasks.work，Task 必须允许执行且没有活跃执行，并提供最新 task_revision；创建执行、更新 Task、计数、快照与审计同事务提交。外部凭据按实际运行时的当前值解析。
 
 Webhook/定时来源可手动重跑，不要求原 Trigger 仍开启，不推进定时器，不作为原事件的再次自动投递。新执行 trigger_revision=null，retry_of 保留来源关系。原快照或活跃 Workflow 不存在时返回 404，不回退加载其他版本。
 
-同一 Workflow 与调用者范围内，网络重试保持同一个 request_key 和请求体，返回已创建记录；改成其他原执行或不兼容请求会 409。不同 key 表示不同重跑，可产生多条执行，仍受 Task 与容量限制。原执行终态 revision 不递增。
+同一 Workflow 与调用者范围内，相同 request_key 和请求体返回已创建记录。每个原执行只允许创建一条直接重试。若重试仍失败，从最新的执行继续，以保留这次已经完成的步骤。原执行终态 revision 不递增。
 
 ```powershell
 $original = (Invoke-RestMethod "$base/api/executions/$executionId" -Headers $headers).data

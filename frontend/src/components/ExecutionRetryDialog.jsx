@@ -11,8 +11,8 @@ export function ExecutionRetryDialog(props) {
       confirmClassName="button button-primary"
     >
       <p>
-        Retry from the beginning? Completed steps will run again and external
-        effects may repeat.
+        The retry reuses completed steps and continues with the remaining steps.
+        If a previous email or Discord delivery is uncertain, check the destination first.
       </p>
     </ConfirmationDialog>
   )

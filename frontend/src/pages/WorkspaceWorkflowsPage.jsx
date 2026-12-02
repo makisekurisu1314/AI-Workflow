@@ -9,11 +9,19 @@ import { DialogShell } from '../components/DialogShell'
 import WorkflowAnalyticsPanel from '../components/WorkflowAnalyticsPanel'
 import { WorkflowGraphPreview } from '../components/WorkflowGraphPreview'
 import { api } from '../api'
-import { humanizeKind } from '../utils/format'
 
 const importBodyLimit = 8 * 1024 * 1024
+const triggerBadges = {
+  draft: { label: 'Draft', className: 'status-draft' },
+  enabled: { label: 'Enabled', className: 'status-live' },
+  disabled: { label: 'Disabled', className: 'status-draft' },
+  manual_only: { label: 'Manual only', className: 'status-live' },
+  no_access: { label: 'No access', className: 'status-unavailable' },
+  unavailable: { label: 'Unavailable', className: 'status-unavailable' },
+}
 
 export default function WorkspaceWorkflowsPage({
+  liveUpdates,
   workflows,
   folders,
   folderFilter,
@@ -25,11 +33,11 @@ export default function WorkspaceWorkflowsPage({
   onOpenAiBuilder,
   matchedWorkflows,
   visibleWorkflows,
-  workflowGridRef,
-  triggerStatuses,
   onTriggerStatusChange,
   onOpenWorkflow,
   onOpenWorkflowVersion,
+  versionsToReopen,
+  onCloseReopenedVersions,
   onRename,
   onLogoChange,
   onDelete,
@@ -38,7 +46,6 @@ export default function WorkspaceWorkflowsPage({
   onCreateFolder,
   onDuplicateWorkflow,
   canExecuteWorkflow = false,
-  notifications,
   page,
   pageCount,
   pageSize,
@@ -263,31 +270,11 @@ export default function WorkspaceWorkflowsPage({
       </div>
       {matchedWorkflows.length ? (
         <>
-          <div className="workflow-card-grid" ref={workflowGridRef}>
+          <div className="workflow-card-grid">
             {visibleWorkflows.map((item, index) => {
               const logoColors = readLogoStyle('workflow', item.id)
-              const triggerStatus = triggerStatuses?.[item.id]
-              const triggerStatusClass =
-                triggerStatus === true || triggerStatus === 'manual_only'
-                  ? 'status-live'
-                  : triggerStatus === false || !item.published_version
-                    ? 'status-draft'
-                    : ['unavailable', 'no_access'].includes(triggerStatus)
-                      ? 'status-unavailable'
-                      : 'status-pending'
-              const triggerStatusLabel = !item.published_version
-                ? 'Draft'
-                : triggerStatus === true
-                  ? 'Enabled'
-                  : triggerStatus === 'manual_only'
-                    ? 'Manual only'
-                    : triggerStatus === false
-                      ? 'Disabled'
-                      : triggerStatus === 'no_access'
-                        ? 'No access'
-                        : triggerStatus === 'unavailable'
-                          ? 'Unavailable'
-                          : 'Checking…'
+              const status = item.published_version ? item.trigger_status : 'draft'
+              const badge = triggerBadges[status] || triggerBadges.unavailable
               return (
                 <article className="reference-workflow-card" key={item.id}>
                   <button
@@ -315,17 +302,20 @@ export default function WorkspaceWorkflowsPage({
                       {item.description ||
                         `${item.published_version ? 'Published' : 'Draft'} · revision ${item.revision}`}
                     </small>
-                    <span className={`status-badge ${triggerStatusClass}`}
-                      title={triggerStatus === 'manual_only' ? 'Published and available to run manually' : undefined}>
+                    <span className={`status-badge ${badge.className}`}
+                      title={status === 'manual_only' ? 'Published and available to run manually' : undefined}>
                       <i />
-                      {triggerStatusLabel}
+                      {badge.label}
                     </span>
                   </button>
                   <WorkflowActions
+                    liveUpdates={liveUpdates}
                     workflow={item}
                     onLogoChange={onLogoChange}
                     onAnalytics={() => setAnalyticsWorkflow(item)}
                     onOpenWorkflowVersion={onOpenWorkflowVersion}
+                    reopenVersions={versionsToReopen === item.id}
+                    onCloseReopenedVersions={onCloseReopenedVersions}
                     onRename={(name, description) =>
                       onRename(item, name, description)
                     }
@@ -336,19 +326,11 @@ export default function WorkspaceWorkflowsPage({
                     canExecuteWorkflow={canExecuteWorkflow}
                     onToggle={onToggle}
                     onTriggerStatusChange={(enabled) =>
-                      onTriggerStatusChange(item.id, enabled)
+                      onTriggerStatusChange(item, enabled)
                     }
                     onFolder={onMoveToFolder}
                     onCreateFolder={onCreateFolder}
                     folders={folders}
-                    activity={notifications
-                      .filter((entry) => entry.resource_id === item.id)
-                      .map((entry) => ({
-                        id: entry.id,
-                        title: humanizeKind(entry.kind),
-                        detail: entry.resource_type,
-                        created_at: entry.created_at,
-                      }))}
                   />
                 </article>
               )

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 
+import { listById } from '../services/listById'
+
 export function useWorkspaceStats(workspaces) {
   const [workspaceStats, setWorkspaceStats] = useState({})
 
@@ -18,7 +20,7 @@ export function useWorkspaceStats(workspaces) {
           } catch {
             return [
               workspace.id,
-              { members: [], workflows: [], owner: null, membership: null },
+              { members: null, workflows: null, owner: null, membership: null },
             ]
           }
 
@@ -29,19 +31,19 @@ export function useWorkspaceStats(workspaces) {
             membership?.is_owner || permissions.includes('workflows.read')
           const requests = await Promise.all([
             canReadMembers
-              ? api(
-                  `/api/workspaces/${encodeURIComponent(workspace.id)}/members?limit=100`,
-                ).catch(() => [])
-              : Promise.resolve([]),
+              ? listById(
+                  `/api/workspaces/${encodeURIComponent(workspace.id)}/members`, undefined, 'user_id',
+                ).catch(() => null)
+              : Promise.resolve(null),
             canReadWorkflows
-              ? api(
-                  `/api/workspaces/${encodeURIComponent(workspace.id)}/workflows?limit=100`,
-                ).catch(() => [])
-              : Promise.resolve([]),
+              ? listById(
+                  `/api/workspaces/${encodeURIComponent(workspace.id)}/workflows`,
+                ).catch(() => null)
+              : Promise.resolve(null),
           ])
 
           const [members, workflows] = requests
-          const owner = members.find(
+          const owner = members?.find(
             (member) => member.role?.toLowerCase() === 'owner',
           )
 

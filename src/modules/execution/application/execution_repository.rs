@@ -45,6 +45,8 @@ pub enum ExecutionError {
     NotFound,
     Forbidden,
     Conflict,
+    AlreadyRetried,
+    DeliveryUncertain,
     InvalidInput,
     InputContract(String),
     Capacity,

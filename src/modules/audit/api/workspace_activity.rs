@@ -11,7 +11,10 @@ use crate::{
         response::{ApiError, success},
     },
     app::state::AppState,
-    modules::audit::domain::{ActorKind, AuditEvent, AuditOutcome},
+    modules::audit::domain::{ActorKind, AuditEvent, AuditOutcome, action},
+    modules::workflow::{
+        api::workflows::workflow_id, application::workflow_service::WorkflowService,
+    },
     modules::workspace::domain::WorkspacePermission,
     shared::types::id::{UserId, WorkspaceId},
 };
@@ -19,6 +22,78 @@ use crate::{
 #[derive(Deserialize)]
 pub struct ActivityQuery {
     limit: Option<u32>,
+    page: Option<u32>,
+    #[serde(default, rename = "type")]
+    kind: WorkspaceActivityType,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum WorkspaceActivityType {
+    #[default]
+    All,
+    Workflows,
+    Executions,
+    Tasks,
+    Workspace,
+    Credentials,
+}
+
+impl WorkspaceActivityType {
+    fn action_prefix(self) -> Option<&'static str> {
+        match self {
+            Self::All => None,
+            Self::Workflows => Some("workflow"),
+            Self::Executions => Some("execution"),
+            Self::Tasks => Some("task"),
+            Self::Workspace => Some("workspace"),
+            Self::Credentials => Some("credential"),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct WorkflowActivityQuery {
+    limit: Option<u32>,
+    #[serde(default, rename = "type")]
+    kind: WorkflowActivityType,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum WorkflowActivityType {
+    #[default]
+    All,
+    Publications,
+    WorkflowChanges,
+    Executions,
+}
+
+impl WorkflowActivityType {
+    fn actions(&self) -> Option<&'static [&'static str]> {
+        match self {
+            Self::All => None,
+            Self::Publications => Some(&[
+                action::WORKFLOW_PUBLISHED,
+                action::WORKFLOW_VERSION_RESTORED,
+            ]),
+            Self::WorkflowChanges => Some(&[
+                action::WORKFLOW_CREATED,
+                action::WORKFLOW_UPDATED,
+                action::WORKFLOW_CANVAS_UPDATED,
+                action::WORKFLOW_FOLDER_CHANGED,
+                action::WORKFLOW_TRIGGERS_CONFIGURED,
+                action::WORKFLOW_DELETED,
+            ]),
+            Self::Executions => Some(&[
+                action::EXECUTION_STARTED,
+                action::EXECUTION_TEST_STARTED,
+                action::EXECUTION_CANCELLED,
+                action::EXECUTION_COMPLETED,
+                action::EXECUTION_FAILED,
+            ]),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -64,21 +139,213 @@ pub async fn list(
             )
         })?;
 
+    let can_read_workflows = workspace.can(user.id, WorkspacePermission::ReadWorkflows);
+    if let Some(page) = query.page {
+        let limit = query.limit.unwrap_or(20);
+        if page == 0 || !(1..=100).contains(&limit) {
+            return Err(ApiError::new(
+                axum::http::StatusCode::BAD_REQUEST,
+                "INVALID_INPUT",
+                "Invalid activity page or limit",
+            ));
+        }
+        let (events, total) = state
+            .audit
+            .workspace_activity_page(
+                &workspace.id.to_string(),
+                query.kind.action_prefix(),
+                page,
+                limit,
+            )
+            .await
+            .map_err(|_| audit_unavailable())?;
+        let items = describe_events(&state, events, can_read_workflows).await?;
+        return Ok(success(serde_json::json!({"items": items, "total": total})));
+    }
+    let items = activity_items(
+        &state,
+        workspace.id,
+        None,
+        None,
+        query.limit,
+        can_read_workflows,
+    )
+    .await?;
+    Ok(success(serde_json::json!(items)))
+}
+
+pub async fn list_workflow(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(query): Query<WorkflowActivityQuery>,
+    headers: HeaderMap,
+) -> Result<impl axum::response::IntoResponse, ApiError> {
+    let user = authenticated_user(&state, &headers).await?;
+    let id = workflow_id(&id)?;
+    let workflow = WorkflowService::get(
+        &state.workflow_service(),
+        id,
+        user.id,
+        WorkspacePermission::ReadWorkflows,
+    )
+    .await?;
+    let items = activity_items(
+        &state,
+        workflow.workspace_id,
+        Some(&id.to_string()),
+        query.kind.actions(),
+        query.limit,
+        true,
+    )
+    .await?;
+    Ok(success(items))
+}
+
+#[derive(Deserialize)]
+pub struct UpdateStreamQuery {
+    workspace_id: Option<WorkspaceId>,
+}
+
+pub async fn stream(
+    State(state): State<AppState>,
+    Query(query): Query<UpdateStreamQuery>,
+    headers: HeaderMap,
+) -> Result<axum::response::Response, ApiError> {
+    use crate::modules::audit::application::audit::UpdateTopic;
+    use axum::{
+        http::StatusCode,
+        response::{
+            IntoResponse, Sse,
+            sse::{Event, KeepAlive},
+        },
+    };
+    use futures_util::StreamExt;
+    use std::time::Duration;
+    use tokio::time::{Instant, timeout, timeout_at};
+
+    let user = authenticated_user(&state, &headers).await?;
+    let actor = user.id;
+    let workspace = match query.workspace_id {
+        Some(id) if state.workspace_repository.get(id, actor).await?.is_some() => Some(id),
+        _ => None,
+    };
+    let permit = state
+        .update_stream_slots
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "UPDATE_STREAM_LIMIT",
+                "Live update stream capacity reached",
+            )
+        })?;
+    let cursor = timeout(
+        Duration::from_secs(5),
+        state.audit.watch_updates(actor, workspace),
+    )
+    .await
+    .map_err(|_| audit_unavailable())?
+    .map_err(|_| audit_unavailable())?;
+    let deadline = Instant::now() + Duration::from_secs(300);
+    let events = futures_util::stream::unfold(
+        (cursor, state, headers, permit, true),
+        move |(mut cursor, state, headers, permit, ready)| async move {
+            if ready {
+                return Some((
+                    Ok::<_, std::convert::Infallible>(Event::default().event("ready").data("{}")),
+                    (cursor, state, headers, permit, false),
+                ));
+            }
+            while let Ok(Some(Ok(topic))) = timeout_at(deadline, cursor.next()).await {
+                if authenticated_user(&state, &headers).await.is_err() {
+                    return None;
+                }
+                let Some(topic) = topic else { continue };
+                if topic != UpdateTopic::Inbox {
+                    let Some(workspace) = workspace else { continue };
+                    let Some(scope) = state
+                        .workspace_repository
+                        .get(workspace, actor)
+                        .await
+                        .ok()
+                        .flatten()
+                    else {
+                        continue;
+                    };
+                    let permission = match topic {
+                        UpdateTopic::Webhooks => Some(WorkspacePermission::PublishWorkflows),
+                        UpdateTopic::Executions => Some(WorkspacePermission::ReadWorkflows),
+                        _ => None,
+                    };
+                    if permission.is_some_and(|permission| !scope.can(actor, permission)) {
+                        continue;
+                    }
+                    if topic == UpdateTopic::Tasks
+                        && ![
+                            WorkspacePermission::WorkTasks,
+                            WorkspacePermission::ReviewTasks,
+                            WorkspacePermission::ManageTasks,
+                        ]
+                        .into_iter()
+                        .any(|permission| scope.can(actor, permission))
+                    {
+                        continue;
+                    }
+                }
+                let data = serde_json::json!({"topic": topic}).to_string();
+                return Some((
+                    Ok(Event::default().event("update").data(data)),
+                    (cursor, state, headers, permit, false),
+                ));
+            }
+            None
+        },
+    );
+    let mut response = Sse::new(events)
+        .keep_alive(KeepAlive::default())
+        .into_response();
+    response.headers_mut().insert(
+        "x-accel-buffering",
+        axum::http::HeaderValue::from_static("no"),
+    );
+    Ok(response)
+}
+
+async fn activity_items(
+    state: &AppState,
+    workspace: WorkspaceId,
+    workflow: Option<&str>,
+    actions: Option<&[&str]>,
+    limit: Option<u32>,
+    can_read_workflows: bool,
+) -> Result<Vec<WorkspaceActivityItem>, ApiError> {
     let events = state
         .audit
         .list_workspace(
-            &workspace.id.to_string(),
-            query.limit.unwrap_or(100).clamp(1, 100),
+            &workspace.to_string(),
+            workflow,
+            actions,
+            limit.unwrap_or(100).clamp(1, 100),
         )
         .await
-        .map_err(|_| {
-            ApiError::new(
-                axum::http::StatusCode::SERVICE_UNAVAILABLE,
-                "AUDIT_UNAVAILABLE",
-                "Workspace activity is temporarily unavailable",
-            )
-        })?;
+        .map_err(|_| audit_unavailable())?;
+    describe_events(state, events, can_read_workflows).await
+}
 
+fn audit_unavailable() -> ApiError {
+    ApiError::new(
+        axum::http::StatusCode::SERVICE_UNAVAILABLE,
+        "AUDIT_UNAVAILABLE",
+        "Workspace activity is temporarily unavailable",
+    )
+}
+
+async fn describe_events(
+    state: &AppState,
+    events: Vec<AuditEvent>,
+    can_read_workflows: bool,
+) -> Result<Vec<WorkspaceActivityItem>, ApiError> {
     let user_ids: Vec<UserId> = events
         .iter()
         .filter_map(|event| event.actor.id.as_deref()?.parse().ok())
@@ -87,23 +354,15 @@ pub async fn list(
         .user_repository
         .find_by_ids(&user_ids)
         .await
-        .map_err(|_| {
-            ApiError::new(
-                axum::http::StatusCode::SERVICE_UNAVAILABLE,
-                "AUDIT_UNAVAILABLE",
-                "Workspace activity is temporarily unavailable",
-            )
-        })?
+        .map_err(|_| audit_unavailable())?
         .into_iter()
         .map(|user| (user.id.to_string(), user.name))
         .collect();
 
-    let can_read_workflows = workspace.can(user.id, WorkspacePermission::ReadWorkflows);
-    let items: Vec<WorkspaceActivityItem> = events
+    Ok(events
         .into_iter()
         .map(|event| map_event(event, &names, can_read_workflows))
-        .collect();
-    Ok(success(items))
+        .collect())
 }
 
 fn map_event(

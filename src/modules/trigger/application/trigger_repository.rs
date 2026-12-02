@@ -37,7 +37,7 @@ pub trait TriggerRepository: Send + Sync {
     async fn deliveries(
         &self,
         workflow: WorkflowId,
-        node: NodeId,
+        node: Option<NodeId>,
         actor: UserId,
         before: Option<crate::shared::types::id::WebhookDeliveryId>,
         status: Option<crate::modules::trigger::domain::delivery::DeliveryStatus>,

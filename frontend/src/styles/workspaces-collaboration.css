@@ -222,6 +222,25 @@
   overflow: hidden;
 }
 
+.activity-table-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  padding: 8px 16px;
+  border-bottom: 1px solid #edf0f3;
+}
+
+.activity-type-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: inherit;
+  font-size: 12px;
+}
+
+.activity-type-filter .form-control {
+  width: auto;
+}
+
 .activity-loading-state {
   grid-column: 1 / -1;
 }

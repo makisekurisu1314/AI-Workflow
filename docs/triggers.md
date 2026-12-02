@@ -124,6 +124,8 @@ Invoke-RestMethod "$base/api/workflows/$workflowId/triggers/$nodeId" -Method Put
 
 GET /api/workflows/{workflow_id}/triggers/{node_id}/deliveries 支持 before、limit（默认 20，1–100）、status。返回 data.items 与 data.next_cursor，按服务器生成的 ID 倒序。GET 同路径 /{delivery_id} 查看详情。需要 workflows.read 和 workflows.publish，查询始终限制在对应 Workflow/节点；入口已从新版移除时仍可在保留期内查历史。
 
+Workflow controls 的 Webhook deliveries 标签使用 `GET /api/workflows/{workflow_id}/webhook-deliveries` 查询整个流程。它使用相同的权限、筛选和游标格式，也会返回现行版本已移除的入口记录。新接收的 accepted 记录通过 `execution_queued` 和 `duplicate_delivery` 区分新入队和既有执行，旧记录可能只有关联的执行 ID。
+
 | status | 含义 |
 | --- | --- |
 | processing | 已记录接收，尚未确认结果；进程中断或数据库故障可能保留此状态，不保证仍在处理 |
@@ -138,7 +140,7 @@ accepted 与新执行入队/幂等返回在同一事务内提交。异常结束�
 
 TRIGGER_DELIVERY_RETENTION_DAYS 默认 30，范围 1–365，由 AppConfig.trigger 管理。写入时确定 expires_at，MongoDB TTL 异步删除；列表和详情立即排除已过期记录。修改配置只影响新记录。删除投递记录不删除执行、快照或审计，也不改变执行幂等键。
 
-POST /api/workflows/{workflow_id}/triggers/{node_id}/deliveries/{delivery_id}/retry 接收 revision（关联执行当前 revision）和 request_key。只允许关联的执行为 failed/cancelled，复用整条路径重跑能力；当前调用者还需执行与凭据权限。原投递记录保持不变，新执行 retry_of 指向原 execution_id。没有创建执行的拒绝/过滤/入队失败记录不能在服务端重放，应修正配置后由发送方重新投递；重跑已执行的路径可能再次产生外部副作用。
+POST /api/workflows/{workflow_id}/triggers/{node_id}/deliveries/{delivery_id}/retry 接收 revision（关联执行当前 revision）和 request_key。关联执行为 failed/cancelled 时，复用已完成步骤的输出并继续执行，受执行与凭据权限约束。原投递记录保持不变，新执行 retry_of 指向原 execution_id。未创建执行的拒绝、过滤或入队失败需由发送方修正后重新投递。
 
 ```powershell
 $deliveryBase = "$base/api/workflows/$workflowId/triggers/$nodeId/deliveries"

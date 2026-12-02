@@ -255,6 +255,7 @@ impl MongoExecutionRepository {
         &self,
         source: ExecutionSource,
         execution: &Execution,
+        reason: &str,
         session: &mut ClientSession,
     ) -> Result<(), Error> {
         if let ExecutionSource::Triggered {
@@ -262,7 +263,7 @@ impl MongoExecutionRepository {
             ..
         } = source
         {
-            let changed = self.database.collection::<Document>("webhook_deliveries").update_one(doc! {"id":id.to_string(),"workflow_id":execution.workflow_id.to_string(),"node_id":execution.entry_node_id.map(|id| id.to_string()),"status":"processing"}, doc! {"$set":{"status":"accepted","execution_id":execution.id.to_string(),"finished_at":bson::DateTime::now()}}).session(session).await.map_err(storage)?;
+            let changed = self.database.collection::<Document>("webhook_deliveries").update_one(doc! {"id":id.to_string(),"workflow_id":execution.workflow_id.to_string(),"node_id":execution.entry_node_id.map(|id| id.to_string()),"status":"processing"}, doc! {"$set":{"status":"accepted","reason":reason,"execution_id":execution.id.to_string(),"finished_at":bson::DateTime::now()}}).session(session).await.map_err(storage)?;
             if changed.matched_count != 1 {
                 return Err(Error::Conflict);
             }
@@ -548,7 +549,7 @@ impl ExecutionRepository for MongoExecutionRepository {
         if let Some(existing) = executions.find_one(doc! {"workflow_id": workflow.to_string(), "started_by": actor.to_string(), "request_key": &request_key}).session(&mut session).await.map(|record| record.map(ExecutionDocument::into_domain)).map_err(storage)? {
             if existing.archived { return Err(Error::Archived); }
             if existing.retry_of != retry_of || existing.webhook_body_hash != webhook_body_hash || existing.trigger_revision != trigger_revision || existing.mode != mode || existing.version != version || source_revision.is_some_and(|revision| existing.source_revision != revision) || existing.input != input || entry_node_id.is_some_and(|id| existing.entry_node_id != Some(id)) || existing.task_id != task.map(|(id, _)| id) { return Err(Error::Conflict); }
-            self.accept_webhook_delivery(source, &existing, &mut session).await?;
+            self.accept_webhook_delivery(source, &existing, "duplicate_delivery", &mut session).await?;
             WorkspaceTransaction::commit(&mut session).await?;
             return Ok(existing);
         }
@@ -643,23 +644,45 @@ impl ExecutionRepository for MongoExecutionRepository {
         execution.mode = mode;
         execution.version = version;
         execution.task_id = task.map(|(id, _)| id);
+        if let Some(original) = &retry {
+            if executions
+                .find_one(
+                    doc! {"workflow_id": workflow.to_string(), "retry_of": original.id.to_string()},
+                )
+                .session(&mut session)
+                .await
+                .map_err(storage)?
+                .is_some()
+            {
+                return Err(Error::AlreadyRetried);
+            }
+            if !execution.resume_from(original, &snapshot) {
+                return Err(Error::DeliveryUncertain);
+            }
+        }
         let scope = match (mode, execution.task_id) {
             (ExecutionMode::Draft, _) => crate::modules::execution::infrastructure::execution_prediction::PredictionScope::Draft,
             (_, Some(id)) => crate::modules::execution::infrastructure::execution_prediction::PredictionScope::Task(id, actor),
             _ => crate::modules::execution::infrastructure::execution_prediction::PredictionScope::Published,
         };
-        execution.estimate = Some(
-            self.predict(
-                &snapshot,
-                &crate::modules::workflow::domain::input_contract::with_defaults(
-                    &snapshot.inputs,
-                    &execution.input,
-                ),
-                &mut session,
-                scope,
-            )
+        if !execution
+            .nodes
+            .iter()
+            .any(|node| node.reused_from.is_some())
+        {
+            execution.estimate = Some(
+                self.predict(
+                    &snapshot,
+                    &crate::modules::workflow::domain::input_contract::with_defaults(
+                        &snapshot.inputs,
+                        &execution.input,
+                    ),
+                    &mut session,
+                    scope,
+                )
                 .await?,
-        );
+            );
+        }
         {
             let mut document =
                 bson::serialize_to_document(&WorkflowVersionDocument::from(&snapshot))
@@ -714,7 +737,7 @@ impl ExecutionRepository for MongoExecutionRepository {
             .await
             .map_err(storage)?;
         self.count(&execution, 1, &mut session).await?;
-        self.accept_webhook_delivery(source, &execution, &mut session)
+        self.accept_webhook_delivery(source, &execution, "execution_queued", &mut session)
             .await?;
         WorkspaceTransaction::commit(&mut session).await?;
         Ok(execution)
@@ -1100,10 +1123,12 @@ impl ExecutionRepository for MongoExecutionRepository {
                 .await?;
             WorkspaceTransaction::commit(&mut session).await?;
             let mut variables: Map<_, _> = snapshot.variables.into_iter().collect();
-            variables.extend(crate::modules::workflow::domain::input_contract::with_defaults(
-                &snapshot.inputs,
-                &current.input,
-            ));
+            variables.extend(
+                crate::modules::workflow::domain::input_contract::with_defaults(
+                    &snapshot.inputs,
+                    &current.input,
+                ),
+            );
             return Ok(ExecutionClaim::Job(Box::new(ExecutionJob {
                 execution: current,
                 index,

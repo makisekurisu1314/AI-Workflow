@@ -14,7 +14,7 @@ use crate::{
         },
         domain::NotificationQuery,
     },
-    shared::types::id::NotificationId,
+    shared::types::id::{NotificationId, WorkspaceId},
 };
 use axum::{
     Router,
@@ -31,7 +31,6 @@ pub fn router() -> Router<AppState> {
             "/api/notifications/preferences",
             get(preferences).put(update_preferences),
         )
-        .route("/api/notifications/stream", get(stream))
         .route("/api/notifications/unread-count", get(count))
         .route("/api/notifications/read-all", put(read_all))
         .route(
@@ -54,18 +53,16 @@ async fn list(
 ) -> Result<Response, ApiError> {
     let actor = user(&s, &headers).await?;
     let Query(query) = query.map_err(|_| Error::InvalidInput)?;
-    let items = NotificationService {
+    let (items, total) = NotificationService {
         repository: s.notification_repository.as_ref(),
     }
     .list(actor, query)
     .await?;
-    Ok(success(
-        items
-            .into_iter()
-            .map(NotificationResponse::from)
-            .collect::<Vec<_>>(),
-    )
-    .into_response())
+    let items: Vec<_> = items.into_iter().map(NotificationResponse::from).collect();
+    Ok(match total {
+        Some(total) => success(serde_json::json!({"items": items, "total": total})).into_response(),
+        None => success(items).into_response(),
+    })
 }
 async fn detail(
     State(s): State<AppState>,
@@ -111,12 +108,23 @@ async fn delete(
     .await?;
     Ok(message("Notification deleted").into_response())
 }
-async fn read_all(State(s): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReadAllQuery {
+    workspace_id: Option<WorkspaceId>,
+}
+
+async fn read_all(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    query: Result<Query<ReadAllQuery>, axum::extract::rejection::QueryRejection>,
+) -> Result<Response, ApiError> {
     let actor = user(&s, &headers).await?;
+    let Query(query) = query.map_err(|_| Error::InvalidInput)?;
     let count = NotificationService {
         repository: s.notification_repository.as_ref(),
     }
-    .read_all(actor)
+    .read_all(actor, query.workspace_id)
     .await?;
     Ok(success(serde_json::json!({"updated_count":count})).into_response())
 }
@@ -182,64 +190,4 @@ async fn update_preferences(
         .set_preferences(actor, value.clone(), event)
         .await?;
     Ok(success(value).into_response())
-}
-async fn stream(State(s): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
-    use axum::response::{
-        Sse,
-        sse::{Event, KeepAlive},
-    };
-    user(&s, &headers).await?;
-    let permit = s
-        .notification_stream_slots
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| {
-            ApiError::new(
-                StatusCode::TOO_MANY_REQUESTS,
-                "NOTIFICATION_STREAM_LIMIT",
-                "Notification stream capacity reached",
-            )
-        })?;
-    let events = futures_util::stream::unfold(
-        (s, headers, 0_u32, permit),
-        |(state, headers, tick, permit)| async move {
-            if tick >= 60 {
-                return None;
-            }
-            if tick > 0 {
-                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-            }
-            let actor = match user(&state, &headers).await {
-                Ok(actor) => actor,
-                Err(_) => {
-                    return Some((
-                        Ok::<_, std::convert::Infallible>(
-                            Event::default().event("reauthenticate").data("{}"),
-                        ),
-                        (state, headers, 60, permit),
-                    ));
-                }
-            };
-            let event = match state.notification_repository.unread_count(actor).await {
-                Ok(count) => Event::default()
-                    .event("inbox")
-                    .data(serde_json::json!({"unread_count":count,"refresh":true}).to_string()),
-                Err(_) => {
-                    return Some((
-                        Ok(Event::default().event("unavailable").data("{}")),
-                        (state, headers, 60, permit),
-                    ));
-                }
-            };
-            Some((Ok(event), (state, headers, tick + 1, permit)))
-        },
-    );
-    let mut response = Sse::new(events)
-        .keep_alive(KeepAlive::default())
-        .into_response();
-    response.headers_mut().insert(
-        "x-accel-buffering",
-        axum::http::HeaderValue::from_static("no"),
-    );
-    Ok(response)
 }

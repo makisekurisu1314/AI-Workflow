@@ -857,7 +857,7 @@ Task、通知与 analytics 已实现，分别见 [任务](tasks.md)、[通知](n
 
 通知列表、未读数、已读和删除命令见 [notifications.md](notifications.md#powershell)。使用任务收件人的 access token。
 
-通知偏好 GET/PUT /api/notifications/preferences 与 SSE GET /api/notifications/stream 的 Shell 命令见 [通知文档](notifications.md)。
+通知偏好 GET/PUT /api/notifications/preferences 与 SSE GET /api/updates/stream 的 Shell 命令见 [通知文档](notifications.md)。
 
 
 ## Workflow 统计与执行趋势

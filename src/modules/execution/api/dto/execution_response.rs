@@ -83,6 +83,8 @@ pub struct NodeRunResponse {
     output: serde_json::Map<String, serde_json::Value>,
     selected_ports: Vec<String>,
     error_code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reused_from: Option<ExecutionId>,
 }
 
 impl From<NodeRun> for NodeRunResponse {
@@ -95,6 +97,7 @@ impl From<NodeRun> for NodeRunResponse {
             output: value.outputs,
             selected_ports: value.selected_ports,
             error_code: value.error_code,
+            reused_from: value.reused_from,
         }
     }
 }

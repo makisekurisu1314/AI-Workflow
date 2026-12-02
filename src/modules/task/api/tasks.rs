@@ -215,13 +215,7 @@ async fn list(
         query,
     )
     .await?;
-    Ok(success(
-        tasks
-            .into_iter()
-            .map(TaskSummaryResponse::from)
-            .collect::<Vec<_>>(),
-    )
-    .into_response())
+    Ok(task_list_response(tasks))
 }
 
 async fn my(
@@ -232,13 +226,17 @@ async fn my(
     let actor = user(&s, &headers).await?;
     let Query(query) = query.map_err(|_| Error::InvalidInput)?;
     let tasks = TaskService::list(&s.task_service(), None, actor, query).await?;
-    Ok(success(
-        tasks
-            .into_iter()
-            .map(TaskSummaryResponse::from)
-            .collect::<Vec<_>>(),
-    )
-    .into_response())
+    Ok(task_list_response(tasks))
+}
+
+fn task_list_response(
+    (tasks, total): (Vec<crate::modules::task::domain::TaskSummary>, Option<u64>),
+) -> Response {
+    let items: Vec<_> = tasks.into_iter().map(TaskSummaryResponse::from).collect();
+    match total {
+        Some(total) => success(serde_json::json!({"items": items, "total": total})).into_response(),
+        None => success(items).into_response(),
+    }
 }
 
 async fn detail(

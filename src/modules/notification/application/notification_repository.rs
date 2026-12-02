@@ -3,7 +3,7 @@ use crate::{
         audit::domain::AuditEvent,
         notification::domain::{Notification, NotificationQuery},
     },
-    shared::types::id::{NotificationId, UserId},
+    shared::types::id::{NotificationId, UserId, WorkspaceId},
 };
 
 #[derive(Debug)]
@@ -54,7 +54,7 @@ pub trait NotificationRepository: Send + Sync {
         &self,
         actor: UserId,
         query: NotificationQuery,
-    ) -> Result<Vec<Notification>, NotificationError>;
+    ) -> Result<(Vec<Notification>, Option<u64>), NotificationError>;
     async fn get(
         &self,
         actor: UserId,
@@ -68,5 +68,10 @@ pub trait NotificationRepository: Send + Sync {
         delete: bool,
         event: AuditEvent,
     ) -> Result<(), NotificationError>;
-    async fn read_all(&self, actor: UserId, event: AuditEvent) -> Result<u64, NotificationError>;
+    async fn read_all(
+        &self,
+        actor: UserId,
+        workspace: Option<WorkspaceId>,
+        event: AuditEvent,
+    ) -> Result<u64, NotificationError>;
 }

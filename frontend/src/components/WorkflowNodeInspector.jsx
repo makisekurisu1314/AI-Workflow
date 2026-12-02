@@ -1,6 +1,7 @@
 import { FormFeedback } from './FormFeedback'
 import { roundCoordinateUp } from '../utils/workflowGraph'
 import React, { useEffect, useRef, useState } from 'react'
+import { listById } from '../services/listById'
 import { api } from '../api'
 import { Icon } from './Icon'
 import { NodeIcon } from './NodeIcon'
@@ -241,26 +242,26 @@ export function WorkflowNodeInspector({
       setCredentialsError('')
       return
     }
-    let active = true
+    const controller = new AbortController()
     const kind = credentialMode === 'api_key' ? 'api_key' : 'bearer_token'
-    api(
-      `/api/workspaces/${encodeURIComponent(workspaceId)}/credentials?kind=${kind}&limit=100`,
+    setCredentials([])
+    setCredentialsError('')
+    listById(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/credentials?kind=${kind}`, controller.signal,
     )
       .then((rows) => {
-        if (active) {
+        if (!controller.signal.aborted) {
           setCredentials(rows || [])
           setCredentialsError('')
         }
       })
       .catch((err) => {
-        if (active) {
+        if (!controller.signal.aborted) {
           setCredentials([])
           setCredentialsError(err.message)
         }
       })
-    return () => {
-      active = false
-    }
+    return () => controller.abort()
   }, [workspaceId, credentialField, credentialMode, aiConnectionField])
 
   const nodeService =

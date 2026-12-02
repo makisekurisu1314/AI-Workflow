@@ -47,7 +47,7 @@ pub trait TaskRepository: Send + Sync {
         actor: UserId,
         personal: bool,
         query: TaskListQuery,
-    ) -> Result<Vec<TaskSummary>, TaskError>;
+    ) -> Result<(Vec<TaskSummary>, Option<u64>), TaskError>;
     async fn change(
         &self,
         id: TaskId,

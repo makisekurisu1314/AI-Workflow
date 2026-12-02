@@ -335,14 +335,8 @@ mod input_contract_tests {
         (workflow, definitions.to_vec())
     }
 
-    #[test]
-    fn invoice_contract_and_scheduler_run_all_three_branches() {
-        let (workflow, definitions) = invoice();
-        assert!(input_contract::valid_contract(&workflow.inputs));
-        assert!(validate_nodes(&workflow, &definitions, true).is_empty());
-        assert!(input_contract::validate_input(&workflow.inputs, &Map::new()).is_err());
-        let now = chrono::Utc::now();
-        let snapshot = WorkflowVersion {
+    fn invoice_snapshot(workflow: Workflow, definitions: Vec<NodeType>) -> WorkflowVersion {
+        WorkflowVersion {
             summary: WorkflowVersionSummary {
                 workflow_id: workflow.id,
                 workspace_id: workflow.workspace_id,
@@ -350,7 +344,7 @@ mod input_contract_tests {
                 source_revision: 1,
                 published_revision: 2,
                 published_by: workflow.created_by,
-                published_at: now,
+                published_at: chrono::Utc::now(),
                 version_note: None,
                 name: workflow.name,
                 description: None,
@@ -361,7 +355,71 @@ mod input_contract_tests {
             variables: workflow.variables,
             node_definitions: definitions,
             credential_ids: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn retry_reuses_successful_outputs_and_blocks_uncertain_delivery() {
+        let (workflow, definitions) = invoice();
+        let mut snapshot = invoice_snapshot(workflow, definitions);
+        let entry = snapshot.nodes[0].id;
+        let next = snapshot
+            .edges
+            .iter()
+            .find(|edge| edge.source_node_id == entry)
+            .unwrap();
+        let port = next.source_port.clone();
+        let delivery = snapshot
+            .nodes
+            .iter()
+            .position(|node| node.id == next.target_node_id)
+            .unwrap();
+        snapshot.nodes[delivery].node_type = "discord_send_message".into();
+        let now = chrono::Utc::now();
+        let create = || {
+            Execution::new(
+                &snapshot,
+                snapshot.summary.published_by,
+                "test".into(),
+                Map::new(),
+                now,
+            )
         };
+        let mut original = create();
+        original.nodes[0].status = NodeStatus::Completed;
+        original.nodes[0].selected_ports = vec![port];
+        original.nodes[0].outputs.insert("sent".into(), json!(true));
+
+        let mut retry = create();
+        assert!(retry.resume_from(&original, &snapshot));
+        assert_eq!(retry.nodes[0].reused_from, Some(original.id));
+        assert_eq!(retry.nodes[0].outputs["sent"], json!(true));
+        assert_eq!(retry.schedule(&snapshot, now), Some(delivery));
+
+        original.nodes[delivery].status = NodeStatus::Failed;
+        original.nodes[delivery].started_at = Some(now);
+        original.nodes[delivery].error_code = Some("HTTP_TRANSPORT_FAILED".into());
+        assert!(!create().resume_from(&original, &snapshot));
+
+        original.nodes[delivery].error_code = Some("HTTP_RESPONSE_STATUS_429".into());
+        assert!(create().resume_from(&original, &snapshot));
+
+        original.nodes[delivery].status = NodeStatus::Completed;
+        original.nodes[delivery].error_code = None;
+        let mut retry = create();
+        assert!(retry.resume_from(&original, &snapshot));
+        assert!(retry.nodes[delivery].status == NodeStatus::Completed);
+        assert_ne!(retry.schedule(&snapshot, now), Some(delivery));
+    }
+
+    #[test]
+    fn invoice_contract_and_scheduler_run_all_three_branches() {
+        let (workflow, definitions) = invoice();
+        assert!(input_contract::valid_contract(&workflow.inputs));
+        assert!(validate_nodes(&workflow, &definitions, true).is_empty());
+        assert!(input_contract::validate_input(&workflow.inputs, &Map::new()).is_err());
+        let now = chrono::Utc::now();
+        let snapshot = invoice_snapshot(workflow, definitions);
         for (status, expected) in [
             ("paid", "RECONCILE"),
             ("overdue", "FOLLOW UP"),

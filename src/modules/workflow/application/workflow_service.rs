@@ -118,7 +118,7 @@ impl WorkflowService {
         workspace: WorkspaceId,
         actor: UserId,
         permission: WorkspacePermission,
-    ) -> Result<(), WorkflowRepositoryError> {
+    ) -> Result<crate::modules::workspace::domain::Workspace, WorkflowRepositoryError> {
         let workspace = s
             .workspace_repository
             .get(workspace, actor)
@@ -128,7 +128,7 @@ impl WorkflowService {
         if !workspace.can(actor, permission) {
             return Err(WorkflowRepositoryError::Forbidden);
         }
-        Ok(())
+        Ok(workspace)
     }
 
     fn event(action: &str, workflow: &Workflow) -> AuditEvent {
@@ -145,15 +145,17 @@ impl WorkflowService {
         actor: UserId,
         name: String,
         description: Option<String>,
+        folder_id: Option<WorkflowFolderId>,
     ) -> Result<Workflow, WorkflowRepositoryError> {
         Self::authorize(s, workspace, actor, WorkspacePermission::CreateWorkflows).await?;
         Self::input(&name, description.as_deref())?;
-        let workflow = Workflow::new(
+        let mut workflow = Workflow::new(
             workspace,
             actor,
             name.trim().to_owned(),
             description.map(|value| value.trim().to_owned()),
         );
+        workflow.folder_id = folder_id;
         s.workflow_repository
             .create(
                 &workflow,
@@ -184,9 +186,20 @@ impl WorkflowService {
         actor: UserId,
         after: Option<WorkflowId>,
         limit: u32,
-    ) -> Result<Vec<Workflow>, WorkflowRepositoryError> {
-        Self::authorize(s, workspace, actor, WorkspacePermission::ReadWorkflows).await?;
-        s.workflow_repository.list(workspace, after, limit).await
+    ) -> Result<
+        Vec<(Workflow, super::workflow_repository::WorkflowTriggerStatus)>,
+        WorkflowRepositoryError,
+    > {
+        let scope =
+            Self::authorize(s, workspace, actor, WorkspacePermission::ReadWorkflows).await?;
+        s.workflow_repository
+            .list(
+                workspace,
+                after,
+                limit,
+                scope.can(actor, WorkspacePermission::PublishWorkflows),
+            )
+            .await
     }
 
     pub async fn update(

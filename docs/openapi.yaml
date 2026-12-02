@@ -159,6 +159,44 @@ paths:
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/Error"
+  /api/workflows/{workflow_id}/webhook-deliveries:
+    get:
+      operationId: listWorkflowWebhookDeliveries
+      tags: [Workflows]
+      summary: List recorded webhook deliveries for a workflow
+      description: Requires workflows.read and workflows.publish. Includes unexpired deliveries from webhook nodes removed from later versions. Accepted deliveries can indicate a new execution or an existing one for a duplicate.
+      parameters:
+      - name: workflow_id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+      - name: before
+        in: query
+        schema:
+          $ref: '#/components/schemas/Id'
+      - name: status
+        in: query
+        schema:
+          $ref: '#/components/schemas/WebhookDeliveryStatus'
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      responses:
+        '200':
+          description: Recorded deliveries in descending ID order
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookDeliveryListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/workflows/{workflow_id}/triggers/{node_id}/deliveries:
     "parameters":
       -
@@ -335,7 +373,7 @@ paths:
       "tags":
         - "Executions"
       "summary": "Restart the failed or cancelled execution linked to a delivery"
-      "description": "Requires delivery read permission plus current execution/credential permissions. Body revision belongs to the linked execution. Delegates to manual full-path execution retry, preserving the original snapshot and input and returning retry_of. Original receipt stays unchanged. External side effects may repeat. Receipts without an execution (ignored, rejected or failed intake) cannot be replayed because request bodies are not stored; correct the sender/configuration and resend. Uses request_key for idempotency and does not reactivate triggers or advance schedules."
+      "description": "Requires delivery read permission plus current execution/credential permissions. Body revision belongs to the linked execution. Preserves the original snapshot and input, reuses completed steps, and returns retry_of. Original receipt stays unchanged. Receipts without an execution (ignored, rejected or failed intake) need to be resent after correcting the sender or configuration. Uses request_key for idempotency and does not reactivate triggers or advance schedules."
       "requestBody":
         "required": true
         "content":
@@ -395,8 +433,8 @@ paths:
     post:
       operationId: retryExecution
       tags: [Executions]
-      summary: Restart a failed or cancelled execution from its saved snapshot
-      description: Creates a new execution using the exact original input, entry and snapshot. Repeats all reachable nodes, including prior successes; external side effects may occur again. Does not resume a failed node or change input. Requires current read/execute permissions, update permission for draft runs, and credential permission when needed. Task runs require the current assignee, tasks.work, a runnable task with no active execution, and task_revision. Rechecking uses the enqueue transaction. Trigger retries are manual, do not require an enabled trigger, and do not advance its schedule. Same request_key scoped to workflow and caller returns the existing retry; a different origin or request content conflicts. New keys create independent retries subject to capacity and task guards. Original records remain unchanged; credentials are resolved at execution time.
+      summary: Resume a failed or cancelled execution from its saved snapshot
+      description: Creates a new execution with the original input, entry and snapshot. Completed steps retain their outputs and selected ports. Remaining steps are scheduled normally. An uncertain email or Discord delivery blocks automatic retry. Requires current read and execution permissions, update permission for draft runs, and credential permission when needed. Task runs require the current assignee, tasks.work, a runnable task with no active execution, and task_revision. Trigger retries are manual and do not advance the schedule. The same request_key and request return the existing retry. Each original execution allows one direct retry. Original records stay unchanged.
       requestBody:
         required: true
         content:
@@ -441,7 +479,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: Non-retryable status, stale revision, task state, capacity, idempotency or transaction conflict
+          description: Non-retryable status, stale revision, existing retry, uncertain delivery, task state, capacity, idempotency or transaction conflict
           content:
             application/json:
               schema:
@@ -2536,6 +2574,37 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/JoinWorkspaceRequest'
+  /api/workspaces/{workspace_id}/activity:
+    get:
+      operationId: listWorkspaceActivity
+      tags: [Workspaces]
+      summary: List workspace activity
+      description: With page, returns data.items and data.total for the selected audit activity type. Otherwise returns the recent workspace audit events as an array.
+      parameters:
+      - name: workspace_id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+      - name: page
+        in: query
+        schema: {type: integer, minimum: 1}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100}
+      - name: type
+        in: query
+        description: Audit activity type for numbered pages.
+        schema: {type: string, enum: [all, workflows, executions, tasks, workspace, credentials], default: all}
+      responses:
+        '200':
+          description: Workspace activity
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/workspaces/{workspace_id}/members:
     get:
       operationId: listMembers
@@ -3289,7 +3358,7 @@ paths:
       tags: [Workflows]
       summary: List workflows
       description: >-
-        Requires workflows.read in an active workspace. Lists undeleted workflows by ascending ID using after and limit (1-100, default 100). Returns a data array; use its last ID for the next page. Pagination is not a snapshot. Nonmembers and deleted workspaces return 404.
+        Requires workflows.read in an active workspace. Lists undeleted workflows by ascending ID using after and limit (1-100, default 100). Returns a data array with trigger_status; use its last ID for the next page. Automatic trigger activation status requires workflows.publish. Pagination is not a snapshot. Nonmembers and deleted workspaces return 404.
       x-implementation-status: implemented
       parameters:
       - name: workspace_id
@@ -5193,32 +5262,29 @@ paths:
           $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/ServerError'
-  /api/notifications/stream:
+  /api/updates/stream:
     get:
-      operationId: streamNotifications
-      tags: [Notifications]
-      summary: Stream inbox refresh hints over SSE
-      description: Bearer Authorization header required. Sends inbox events with unread_count and refresh=true immediately and every 5 seconds. Rechecks authentication each cycle. Ends after about 5 minutes; reconnect and reload the inbox. No Last-Event-ID replay. On reauthenticate refresh credentials; on unavailable reconnect with backoff. Browser clients must use fetch streaming to supply the Authorization header. Each instance caps concurrent streams using NOTIFICATION_STREAM_MAX_CONNECTIONS.
-      x-implementation-status: implemented
+      operationId: streamUpdates
+      tags: [Workspaces, Notifications]
+      summary: Stream inbox and workspace refresh hints
+      description: Requires a bearer token and MongoDB change streams. Sends ready and then update events containing a topic only. Workspace updates require membership and applicable permissions. Reconnect after expiry and reread current data.
+      parameters:
+      - name: workspace_id
+        in: query
+        schema:
+          $ref: '#/components/schemas/Id'
       responses:
         '200':
-          description: SSE events inbox, reauthenticate or unavailable. Not a JSON success envelope.
-          headers:
-            X-Accel-Buffering:
-              schema:
-                type: string
-                enum: ['no']
+          description: Server-sent refresh hints
           content:
             text/event-stream:
-              schema:
-                type: string
-              example: "event: inbox\ndata: {\"unread_count\":2,\"refresh\":true}\n\n"
+              schema: {type: string}
         '401':
           $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/TooManyRequests'
-        '500':
-          $ref: '#/components/responses/ServerError'
+        '503':
+          description: Update stream unavailable
   /api/notifications:
     get:
       operationId: listNotifications
@@ -5245,6 +5311,20 @@ paths:
         '500':
           $ref: '#/components/responses/ServerError'
       parameters:
+      - name: page
+        in: query
+        description: Page number. Returns data.items and data.total. Cannot be combined with before.
+        schema: {type: integer, minimum: 1}
+      - name: workspace_id
+        in: query
+        schema:
+          $ref: '#/components/schemas/Id'
+      - name: read
+        in: query
+        schema: {type: boolean}
+      - name: period
+        in: query
+        schema: {type: string, enum: [day, week, month]}
       - name: before
         in: query
         schema:
@@ -5385,8 +5465,13 @@ paths:
       tags:
       - Notifications
       summary: Mark all notifications read
-      description: Atomically mark the current user inbox snapshot as read. Concurrent new arrivals may remain unread. Requires MongoDB replica set or mongos. Retry 409 conflicts.
+      description: Atomically mark the current user's notifications as read. Supplying workspace_id limits the operation to that workspace. Concurrent arrivals may remain unread. Requires MongoDB replica set or mongos. Retry 409 conflicts.
       x-implementation-status: implemented
+      parameters:
+      - name: workspace_id
+        in: query
+        schema:
+          $ref: '#/components/schemas/Id'
       responses:
         '200':
           description: Success
@@ -5929,6 +6014,17 @@ paths:
         description: Manager-only filter. Both values restrict results to nonterminal tasks. True selects tasks whose assignee or reviewer has left or lacks workflows.read and the corresponding tasks.work/tasks.review permission; false selects the complement. Applied before pagination. Does not check credential access. Not accepted by /api/tasks/my.
         schema:
           type: boolean
+      - name: page
+        in: query
+        description: Page number. Returns data.items and data.total. Cannot be combined with before or needs_handoff. Requires a workspace_id for personal tasks.
+        schema: {type: integer, minimum: 1}
+      - name: sort
+        in: query
+        description: Applies to numbered pages.
+        schema: {type: string, enum: [created, due, priority, title]}
+      - name: active_only
+        in: query
+        schema: {type: boolean}
       - name: before
         in: query
         schema:
@@ -6059,6 +6155,17 @@ paths:
         in: query
         schema:
           $ref: '#/components/schemas/Id'
+      - name: page
+        in: query
+        description: Page number. Returns data.items and data.total. Cannot be combined with before or needs_handoff. Requires a workspace_id for personal tasks.
+        schema: {type: integer, minimum: 1}
+      - name: sort
+        in: query
+        description: Applies to numbered pages.
+        schema: {type: string, enum: [created, due, priority, title]}
+      - name: active_only
+        in: query
+        schema: {type: boolean}
       - name: before
         in: query
         schema:
@@ -11595,6 +11702,9 @@ components:
           minimum: 1
         published_by:
           $ref: '#/components/schemas/Id'
+        published_by_name:
+          type: string
+          description: Current display name of the publisher, included in the version list when available.
         published_at:
           type: string
           format: date-time
@@ -12860,6 +12970,10 @@ components:
           nullable: true
           minimum: 1
           description: Latest published version, or null before first publication. Publishing leaves status draft.
+        trigger_status:
+          type: string
+          enum: [draft, manual_only, enabled, disabled, no_access, unavailable]
+          description: Run status included in workspace workflow listings. Enabled and disabled describe the automatic trigger switch.
         folder_id:
           type: string
           nullable: true
@@ -13935,7 +14049,7 @@ components:
         retry_of:
           type: string
           nullable: true
-          description: Original failed or cancelled execution ID for a manual full-path retry; null for other executions.
+          description: Failed or cancelled execution from which this run was resumed, if any.
         trigger_revision:
           type: integer
           format: int64
@@ -14019,6 +14133,8 @@ components:
       type: object
       additionalProperties: false
       properties:
+        reused_from:
+          $ref: '#/components/schemas/Id'
         started_at:
           type: string
           format: date-time
@@ -14465,7 +14581,7 @@ components:
         retry_of:
           type: string
           nullable: true
-          description: Original failed or cancelled execution ID for a manual full-path retry; null for other executions.
+          description: Failed or cancelled execution from which this run was resumed, if any.
         trigger_revision:
           type: integer
           format: int64
@@ -15562,9 +15678,18 @@ components:
           enum:
           - true
         data:
-          type: array
-          items:
-            $ref: '#/components/schemas/TaskSummary'
+          oneOf:
+          - type: array
+            items:
+              $ref: '#/components/schemas/TaskSummary'
+          - type: object
+            required: [items, total]
+            properties:
+              items:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TaskSummary'
+              total: {type: integer, minimum: 0}
       required:
       - success
       - data
@@ -15577,9 +15702,18 @@ components:
           enum:
           - true
         data:
-          type: array
-          items:
-            $ref: '#/components/schemas/Notification'
+          oneOf:
+          - type: array
+            items:
+              $ref: '#/components/schemas/Notification'
+          - type: object
+            required: [items, total]
+            properties:
+              items:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Notification'
+              total: {type: integer, minimum: 0}
       required:
       - success
       - data
@@ -15816,6 +15950,10 @@ components:
       additionalProperties: false
       required: [name]
       properties:
+        folder_id:
+          type: string
+          nullable: true
+          description: Optional folder in the same workspace. Assigned atomically when the workflow is created.
         name:
           type: string
           minLength: 1

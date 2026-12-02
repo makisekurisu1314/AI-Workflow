@@ -105,6 +105,16 @@ select.form-control:not([multiple]):not([size]):is(:focus-visible, :open) {
       font-size: 12px;
     }
 
+    @supports (position-area: block-end span-inline-end) and (position-try-order: normal) {
+      select.form-control:not([multiple]):not([size])::picker(select) {
+        position-area: block-end span-inline-end;
+        position-try-order: normal;
+        position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+        min-block-size: 38px;
+        max-block-size: min(264px, 50dvh, calc(100% - 8px));
+      }
+    }
+
     select.form-control:not([multiple]):not([size]) option {
       min-block-size: 28px;
       gap: 6px;

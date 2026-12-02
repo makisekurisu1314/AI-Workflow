@@ -135,3 +135,6 @@ Invoke-RestMethod "$base/api/tasks/$taskId/assignment" -Method Put -Headers $hea
 ```
 
 本轮只做编译与格式检查，没有执行上述请求或创建测试数据。
+# Task list pagination
+
+Both task list endpoints accept `page` and `limit` for numbered pages and return `data.items` and `data.total`. Numbered personal pages also require `workspace_id`. Visibility and filters are applied before sorting and paging. `sort` accepts `created`, `due`, `priority` or `title`. `active_only=true` excludes completed and cancelled tasks. Legacy callers can omit `page` and still use `before` or the manager-only `needs_handoff` filter with the array response.

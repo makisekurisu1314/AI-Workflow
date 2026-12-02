@@ -171,6 +171,19 @@ pub struct TaskListQuery {
     pub q: Option<String>,
     pub before: Option<TaskId>,
     pub limit: Option<u32>,
+    pub page: Option<u32>,
+    pub sort: Option<TaskSort>,
+    pub active_only: Option<bool>,
+}
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskSort {
+    #[default]
+    Created,
+    Due,
+    Priority,
+    Title,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

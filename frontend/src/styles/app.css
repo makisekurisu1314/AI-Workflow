@@ -692,8 +692,7 @@
   color: #777e8a;
 }
 
-.status-unavailable,
-.status-pending {
+.status-unavailable {
   background: #fff5e8;
   color: #98631f;
 }

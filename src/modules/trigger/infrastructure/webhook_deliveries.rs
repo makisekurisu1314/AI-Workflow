@@ -10,7 +10,7 @@ use crate::{
         workspace::domain::WorkspacePermission,
     },
     platform::workspace_transaction::WorkspaceTransaction,
-    shared::types::id::{ExecutionId, NodeId, UserId, WebhookDeliveryId, WorkflowId},
+    shared::types::id::{ExecutionId, NodeId, UserId, WebhookDeliveryId, WorkflowId, WorkspaceId},
 };
 use chrono::{DateTime, Utc};
 use mongodb::{
@@ -25,6 +25,8 @@ use serde_with::serde_as;
 struct DeliveryDocument {
     id: WebhookDeliveryId,
     workflow_id: WorkflowId,
+    #[serde(default)]
+    workspace_id: Option<WorkspaceId>,
     node_id: NodeId,
     provider: crate::modules::trigger::domain::webhook::WebhookProvider,
     activation_revision: i64,
@@ -77,6 +79,12 @@ impl MongoTriggerRepository {
                     .keys(doc! {"workflow_id":1,"node_id":1,"status":1,"id":-1})
                     .build(),
                 IndexModel::builder()
+                    .keys(doc! {"workflow_id":1,"id":-1})
+                    .build(),
+                IndexModel::builder()
+                    .keys(doc! {"workflow_id":1,"status":1,"id":-1})
+                    .build(),
+                IndexModel::builder()
                     .keys(doc! {"expires_at":1})
                     .options(
                         IndexOptions::builder()
@@ -112,6 +120,13 @@ impl MongoTriggerRepository {
             .insert_one(DeliveryDocument {
                 id,
                 workflow_id: workflow,
+                workspace_id: Some(
+                    document
+                        .get_str("workspace_id")
+                        .map_err(|_| Error::Storage)?
+                        .parse()
+                        .map_err(|_| Error::Storage)?,
+                ),
                 node_id: node,
                 provider,
                 activation_revision: activation.revision,
@@ -137,6 +152,7 @@ impl MongoTriggerRepository {
             Err(Error::Conflict) => (DeliveryStatus::Failed, "dispatch_conflict"),
             Err(Error::Capacity) => (DeliveryStatus::Failed, "execution_capacity"),
             Err(Error::NotFound) => (DeliveryStatus::Failed, "resource_unavailable"),
+            Err(Error::InputContract(_)) => (DeliveryStatus::Failed, "input_contract_mismatch"),
             Err(_) => (DeliveryStatus::Failed, "storage_or_executor_unavailable"),
         };
         collection.update_one(doc! {"id":id.to_string(),"status":"processing"}, doc! {"$set":{"status":bson::serialize_to_bson(&status).map_err(|_| Error::Storage)?,"reason":reason,"finished_at":bson::DateTime::now()}}).await.map_err(storage)?;
@@ -171,7 +187,7 @@ impl MongoTriggerRepository {
     pub(super) async fn list_deliveries(
         &self,
         workflow: WorkflowId,
-        node: NodeId,
+        node: Option<NodeId>,
         actor: UserId,
         before: Option<WebhookDeliveryId>,
         status: Option<DeliveryStatus>,
@@ -183,7 +199,11 @@ impl MongoTriggerRepository {
         let tx = WorkspaceTransaction::new(self.database.clone());
         let mut session = tx.begin().await?;
         self.delivery_access(workflow, actor, &mut session).await?;
-        let mut filter = doc! {"workflow_id":workflow.to_string(),"node_id":node.to_string(),"expires_at":{"$gt":bson::DateTime::now()}};
+        let mut filter =
+            doc! {"workflow_id":workflow.to_string(),"expires_at":{"$gt":bson::DateTime::now()}};
+        if let Some(node) = node {
+            filter.insert("node_id", node.to_string());
+        }
         if let Some(before) = before {
             filter.insert("id", doc! {"$lt":before.to_string()});
         }
