@@ -9,7 +9,9 @@ use crate::{
             domain::{ActorKind, AuditActor, AuditEvent, AuditOutcome, action},
         },
         credential::{
-            application::oauth_store::{AccessClaim, OAuthError as Error},
+            application::oauth_store::{
+                AccessClaim, CredentialExecutionGrant, OAuthError as Error,
+            },
             domain::{
                 Credential, EncryptedSecret,
                 oauth::{OAuthMetadata, OAuthState},
@@ -41,9 +43,10 @@ impl MongoOAuthStore {
         actor: UserId,
         id: CredentialId,
         force: Option<i64>,
+        grant: Option<CredentialExecutionGrant<'_>>,
     ) -> Result<AccessClaim, Error> {
         let mut session = self.begin_tx().await?;
-        self.authorize(workspace, actor, force.is_some(), &mut session)
+        self.authorize_execution_use(workspace, actor, id, force.is_some(), grant, &mut session)
             .await?;
         let current = self.load(workspace, id, &mut session).await?;
         if force.is_some_and(|revision| revision != current.revision) {
@@ -112,9 +115,10 @@ impl MongoOAuthStore {
         secret: EncryptedSecret,
         metadata: OAuthMetadata,
         event: AuditEvent,
+        grant: Option<CredentialExecutionGrant<'_>>,
     ) -> Result<Credential, Error> {
         let mut session = self.begin_tx().await?;
-        self.authorize(workspace, actor, false, &mut session)
+        self.authorize_execution_use(workspace, actor, id, false, grant, &mut session)
             .await?;
         let current = self.load(workspace, id, &mut session).await?;
         if current.revision != revision
@@ -137,9 +141,10 @@ impl MongoOAuthStore {
         revision: i64,
         reason: &str,
         event: AuditEvent,
+        grant: Option<CredentialExecutionGrant<'_>>,
     ) -> Result<(), Error> {
         let mut session = self.begin_tx().await?;
-        self.authorize(workspace, actor, false, &mut session)
+        self.authorize_execution_use(workspace, actor, id, false, grant, &mut session)
             .await?;
         let current = self.load(workspace, id, &mut session).await?;
         if current.revision != revision {

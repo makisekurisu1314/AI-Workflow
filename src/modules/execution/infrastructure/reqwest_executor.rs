@@ -39,9 +39,29 @@ impl HttpNodeExecutor for ReqwestNodeExecutor {
         job: &ExecutionJob,
     ) -> Result<Map<String, Value>, &'static str> {
         let mut oauth_revision = None;
+        let grant = if job.delegated_credential {
+            use crate::modules::node_catalog::domain::node_type::ExecutionDefinition;
+            let Some(ExecutionDefinition::Http {
+                credential_field: Some(field),
+                ..
+            }) = &job.definition.execution
+            else {
+                return Err("CREDENTIAL_ACCESS_DENIED");
+            };
+            Some(
+                crate::modules::credential::application::oauth_store::CredentialExecutionGrant {
+                    execution_id: job.execution.id,
+                    node_id: job.execution.nodes[job.index].node_id,
+                    lease_id: &job.lease_id,
+                    credential_field: field,
+                },
+            )
+        } else {
+            None
+        };
         let credential = if let Some(credential) = &job.credential {
             let secret = if credential.oauth.is_some() {
-                let resolved = self.oauth.as_ref().ok_or("OAUTH_UNAVAILABLE")?.access(credential.workspace_id,job.execution.started_by,credential.id,None).await.map_err(|error| match error {
+                let resolved = self.oauth.as_ref().ok_or("OAUTH_UNAVAILABLE")?.access_for_execution(credential.workspace_id,job.execution.started_by,credential.id,None,grant).await.map_err(|error| match error {
                     crate::modules::credential::application::oauth_store::OAuthError::ReauthRequired => "OAUTH_REAUTH_REQUIRED",
                     crate::modules::credential::application::oauth_store::OAuthError::Conflict => "OAUTH_REFRESH_BUSY",
                     _ => "OAUTH_TOKEN_UNAVAILABLE",
@@ -154,12 +174,13 @@ impl HttpNodeExecutor for ReqwestNodeExecutor {
                     (&self.oauth, oauth_revision, &job.credential)
                 {
                     let _ = oauth
-                        .reject(
+                        .reject_for_execution(
                             credential.workspace_id,
                             job.execution.started_by,
                             credential.id,
                             revision,
                             "provider_rejected",
+                            grant,
                         )
                         .await;
                     return Err("OAUTH_REAUTH_REQUIRED");

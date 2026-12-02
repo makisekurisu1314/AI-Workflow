@@ -1,3 +1,4 @@
+use crate::api::allowed_actions::ActionContext;
 use crate::{
     api::routes::{
         request_auth::user,
@@ -142,7 +143,11 @@ async fn create(
     let actor = user(&s, &headers).await?;
     let task =
         TaskService::create(&s.task_service(), workspace_id(&workspace)?, actor, body).await?;
-    Ok((StatusCode::CREATED, success(TaskResponse::from(task))).into_response())
+    Ok((
+        StatusCode::CREATED,
+        success(TaskResponse::for_actor(task, &s, actor).await),
+    )
+        .into_response())
 }
 
 #[derive(Deserialize)]
@@ -175,7 +180,7 @@ async fn update(
         },
     )
     .await?;
-    Ok(success(TaskResponse::from(task)).into_response())
+    Ok(success(TaskResponse::for_actor(task, &s, actor).await).into_response())
 }
 
 async fn batch(
@@ -188,16 +193,16 @@ async fn batch(
     let tasks =
         TaskService::create_batch(&s.task_service(), workspace_id(&workspace)?, actor, body)
             .await?;
-    Ok((
-        StatusCode::CREATED,
-        success(
-            tasks
-                .into_iter()
-                .map(TaskResponse::from)
-                .collect::<Vec<_>>(),
-        ),
-    )
-        .into_response())
+    let mut context = ActionContext::new(&s, actor);
+    let mut items = Vec::with_capacity(tasks.len());
+    for task in tasks {
+        items.push(
+            TaskResponse::from(task)
+                .with_actions(&mut context, actor)
+                .await,
+        );
+    }
+    Ok((StatusCode::CREATED, success(items)).into_response())
 }
 
 async fn list(
@@ -215,7 +220,7 @@ async fn list(
         query,
     )
     .await?;
-    Ok(task_list_response(tasks))
+    Ok(task_list_response(tasks, &s, actor).await)
 }
 
 async fn my(
@@ -226,13 +231,23 @@ async fn my(
     let actor = user(&s, &headers).await?;
     let Query(query) = query.map_err(|_| Error::InvalidInput)?;
     let tasks = TaskService::list(&s.task_service(), None, actor, query).await?;
-    Ok(task_list_response(tasks))
+    Ok(task_list_response(tasks, &s, actor).await)
 }
 
-fn task_list_response(
+async fn task_list_response(
     (tasks, total): (Vec<crate::modules::task::domain::TaskSummary>, Option<u64>),
+    state: &AppState,
+    actor: crate::shared::types::id::UserId,
 ) -> Response {
-    let items: Vec<_> = tasks.into_iter().map(TaskSummaryResponse::from).collect();
+    let mut context = ActionContext::new(state, actor);
+    let mut items = Vec::with_capacity(tasks.len());
+    for task in tasks {
+        items.push(
+            TaskSummaryResponse::from(task)
+                .with_actions(&mut context, actor)
+                .await,
+        );
+    }
     match total {
         Some(total) => success(serde_json::json!({"items": items, "total": total})).into_response(),
         None => success(items).into_response(),
@@ -245,10 +260,8 @@ async fn detail(
     Path(task): Path<String>,
 ) -> Result<Response, ApiError> {
     let actor = user(&s, &headers).await?;
-    Ok(success(TaskResponse::from(
-        TaskService::get(&s.task_service(), id(&task)?, actor).await?,
-    ))
-    .into_response())
+    let task = TaskService::get(&s.task_service(), id(&task)?, actor).await?;
+    Ok(success(TaskResponse::for_actor(task, &s, actor).await).into_response())
 }
 
 async fn assign(
@@ -269,7 +282,7 @@ async fn assign(
         },
     )
     .await?;
-    Ok(success(TaskResponse::from(task)).into_response())
+    Ok(success(TaskResponse::for_actor(task, &s, actor).await).into_response())
 }
 
 async fn execute(
@@ -293,7 +306,7 @@ async fn execute(
     .await?;
     Ok((
         StatusCode::ACCEPTED,
-        success(ExecutionResponse::from(execution)),
+        success(ExecutionResponse::for_actor(execution, &s, actor).await),
     )
         .into_response())
 }
@@ -317,7 +330,7 @@ async fn submit(
         },
     )
     .await?;
-    Ok(success(TaskResponse::from(task)).into_response())
+    Ok(success(TaskResponse::for_actor(task, &s, actor).await).into_response())
 }
 
 async fn review(
@@ -338,7 +351,7 @@ async fn review(
         },
     )
     .await?;
-    Ok(success(TaskResponse::from(task)).into_response())
+    Ok(success(TaskResponse::for_actor(task, &s, actor).await).into_response())
 }
 
 async fn cancel(
@@ -356,7 +369,7 @@ async fn cancel(
         TaskChange::Cancel,
     )
     .await?;
-    Ok(success(TaskResponse::from(task)).into_response())
+    Ok(success(TaskResponse::for_actor(task, &s, actor).await).into_response())
 }
 
 impl From<Error> for ApiError {
@@ -438,13 +451,16 @@ async fn executions(
         limit,
     )
     .await?;
-    Ok(success(
-        executions
-            .into_iter()
-            .map(ExecutionSummaryResponse::from)
-            .collect::<Vec<_>>(),
-    )
-    .into_response())
+    let mut context = crate::api::allowed_actions::ActionContext::new(&s, actor);
+    let mut items = Vec::with_capacity(executions.len());
+    for execution in executions {
+        items.push(
+            ExecutionSummaryResponse::from(execution)
+                .with_actions(&mut context, actor, Some(&task))
+                .await,
+        );
+    }
+    Ok(success(items).into_response())
 }
 
 #[derive(Deserialize)]
@@ -490,7 +506,11 @@ async fn upload(
         },
     )
     .await?;
-    Ok((StatusCode::CREATED, success(TaskResponse::from(task))).into_response())
+    Ok((
+        StatusCode::CREATED,
+        success(TaskResponse::for_actor(task, &s, actor).await),
+    )
+        .into_response())
 }
 
 async fn download(
@@ -549,5 +569,5 @@ async fn delete_attachment(
         },
     )
     .await?;
-    Ok(success(TaskResponse::from(task)).into_response())
+    Ok(success(TaskResponse::for_actor(task, &s, actor).await).into_response())
 }

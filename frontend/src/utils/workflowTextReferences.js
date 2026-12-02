@@ -118,7 +118,7 @@ export async function fetchRecentNodeOutputs(api, workflowId, nodeIds) {
     api(`${workflow}/executions?limit=4`),
   ])
   const candidates = lists.flatMap((result) => result.status === 'fulfilled' ? result.value ?? [] : [])
-    .filter((execution) => ['completed', 'failed', 'cancelled'].includes(execution.status))
+    .filter((execution) => !execution.preview && ['completed', 'failed', 'cancelled'].includes(execution.status))
     .sort((first, second) => second.created_at.localeCompare(first.created_at))
     .slice(0, 4)
   const executions = await Promise.allSettled(candidates.map((execution) =>

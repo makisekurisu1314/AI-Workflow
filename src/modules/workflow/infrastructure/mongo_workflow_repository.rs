@@ -16,24 +16,91 @@ use crate::{
         audit::domain::AuditEvent,
         workflow::{
             application::workflow_repository::{
-                WorkflowRepository, WorkflowRepositoryError, WorkflowTriggerStatus, WorkflowWrite,
+                CanvasPresence, WorkflowRepository, WorkflowRepositoryError, WorkflowTriggerStatus,
+                WorkflowWrite,
             },
-            domain::{Workflow, entities::WorkflowFolder},
+            domain::{Node, Workflow, entities::WorkflowFolder},
         },
         workspace::domain::{Workspace, WorkspacePermission},
     },
-    shared::types::id::{UserId, WorkflowFolderId, WorkflowId, WorkspaceId},
+    shared::types::id::{NodeId, UserId, WorkflowFolderId, WorkflowId, WorkspaceId},
 };
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum SnapshotCredentialPolicy {
+    Require,
+    RetainDraftBindings,
+    CheckAtExecution,
+}
 
 pub struct MongoWorkflowRepository {
     pub(super) collection: Collection<WorkflowDocument>,
     pub(super) database: Database,
 }
 
+fn retains_credential_binding(previous: &[Node], node: &Node, field: &str) -> bool {
+    previous.iter().any(|existing| {
+        existing.id == node.id
+            && existing.node_type == node.node_type
+            && existing.node_type_version == node.node_type_version
+            && existing.setting.get(field) == node.setting.get(field)
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn preserving_a_credential_binding_requires_the_same_node_and_credential() {
+    let credential = crate::shared::types::id::CredentialId::new();
+    let previous = [Node {
+        id: crate::shared::types::id::NodeId::new(),
+        node_type: "send_message".into(),
+        node_type_version: 1,
+        name: "Send message".into(),
+        position: crate::modules::workflow::domain::entities::Position { x: 0.0, y: 0.0 },
+        setting: [("credential".into(), serde_json::json!(credential))]
+            .into_iter()
+            .collect(),
+        bindings: Default::default(),
+    }];
+    let mut changed = previous[0].clone();
+    changed.name = "Notify team".into();
+    changed.position.x = 40.0;
+    assert!(retains_credential_binding(
+        &previous,
+        &changed,
+        "credential"
+    ));
+
+    let mut copied = changed.clone();
+    copied.id = crate::shared::types::id::NodeId::new();
+    assert!(!retains_credential_binding(
+        &previous,
+        &copied,
+        "credential"
+    ));
+
+    let mut upgraded = changed.clone();
+    upgraded.node_type_version += 1;
+    assert!(!retains_credential_binding(
+        &previous,
+        &upgraded,
+        "credential"
+    ));
+
+    changed.setting.insert(
+        "credential".into(),
+        serde_json::json!(crate::shared::types::id::CredentialId::new()),
+    );
+    assert!(!retains_credential_binding(
+        &previous,
+        &changed,
+        "credential"
+    ));
+}
+
 fn workflow_trigger_status(
     published: bool,
     trigger_kinds: Option<&[Bson]>,
-    can_manage: bool,
     enabled: bool,
 ) -> WorkflowTriggerStatus {
     use WorkflowTriggerStatus::*;
@@ -46,34 +113,27 @@ fn workflow_trigger_status(
     if !kinds.is_empty() && kinds.iter().all(|kind| kind.as_str() == Some("manual")) {
         return ManualOnly;
     }
-    if !can_manage {
-        return NoAccess;
-    }
     if enabled { Enabled } else { Disabled }
 }
 
 #[cfg(test)]
 #[test]
-fn list_status_uses_the_published_trigger_types_and_preserves_permissions() {
+fn list_status_uses_published_trigger_types_and_activation() {
     use WorkflowTriggerStatus::*;
     let manual = [Bson::from("manual")];
     let mixed = [Bson::from("manual"), Bson::from("webhook")];
-    assert_eq!(workflow_trigger_status(false, None, true, true), Draft);
-    assert_eq!(workflow_trigger_status(true, None, true, true), Unavailable);
+    assert_eq!(workflow_trigger_status(false, None, true), Draft);
+    assert_eq!(workflow_trigger_status(true, None, true), Unavailable);
     assert_eq!(
-        workflow_trigger_status(true, Some(&manual), false, false),
+        workflow_trigger_status(true, Some(&manual), false),
         ManualOnly
     );
     assert_eq!(
-        workflow_trigger_status(true, Some(&mixed), false, true),
-        NoAccess
-    );
-    assert_eq!(
-        workflow_trigger_status(true, Some(&mixed), true, false),
+        workflow_trigger_status(true, Some(&mixed), false),
         Disabled
     );
     assert_eq!(
-        workflow_trigger_status(true, Some(&mixed), true, true),
+        workflow_trigger_status(true, Some(&mixed), true),
         Enabled
     );
 }
@@ -135,6 +195,26 @@ impl MongoWorkflowRepository {
                 IndexModel::builder()
                     .keys(doc! {"workspace_id": 1, "name_key": 1})
                     .options(IndexOptions::builder().unique(true).build())
+                    .build(),
+            ])
+            .await?;
+        Ok(())
+    }
+
+    pub async fn ensure_canvas_presence_indexes(&self) -> mongodb::error::Result<()> {
+        self.database
+            .collection::<Document>("workflow_canvas_presence")
+            .create_indexes([
+                IndexModel::builder()
+                    .keys(doc! {"workflow_id": 1, "expires_at": -1})
+                    .build(),
+                IndexModel::builder()
+                    .keys(doc! {"expires_at": 1})
+                    .options(
+                        IndexOptions::builder()
+                            .expire_after(std::time::Duration::ZERO)
+                            .build(),
+                    )
                     .build(),
             ])
             .await?;
@@ -222,6 +302,7 @@ impl MongoWorkflowRepository {
         actor: UserId,
         workspace: &Workspace,
         complete: bool,
+        credential_policy: SnapshotCredentialPolicy,
         session: &mut ClientSession,
     ) -> Result<
         (
@@ -256,8 +337,43 @@ impl MongoWorkflowRepository {
         }
         let ids = crate::modules::credential::domain::references(workflow, &types)
             .map_err(WorkflowRepositoryError::NodeSettings)?;
-        if !ids.is_empty() && !workspace.can(actor, WorkspacePermission::UseCredentials) {
-            return Err(WorkflowRepositoryError::Forbidden);
+        if credential_policy != SnapshotCredentialPolicy::CheckAtExecution
+            && !ids.is_empty()
+            && !workspace.can(actor, WorkspacePermission::UseCredentials)
+        {
+            let retained = if credential_policy == SnapshotCredentialPolicy::RetainDraftBindings {
+                // Compare with the exact draft revision inside the write transaction.
+                let previous = self
+                    .collection
+                    .find_one(doc! {
+                        "id": Self::value(&workflow.id)?,
+                        "workspace_id": Self::value(&workflow.workspace_id)?,
+                        "deleted": false,
+                        "status": "draft",
+                        "revision": workflow.revision,
+                    })
+                    .session(&mut *session)
+                    .await
+                    .map_err(storage)?
+                    .ok_or(WorkflowRepositoryError::Conflict)?
+                    .into_domain();
+                workflow.nodes.iter().all(|node| {
+                    crate::modules::credential::domain::credential_field(node, &types)
+                        .filter(|field| node.setting.contains_key(*field))
+                        .is_none_or(|field| {
+                            retains_credential_binding(&previous.nodes, node, field)
+                        })
+                })
+            } else {
+                false
+            };
+            if !retained {
+                return Err(if complete {
+                    WorkflowRepositoryError::CredentialUseRequired
+                } else {
+                    WorkflowRepositoryError::CredentialPermissionRequired
+                });
+            }
         }
         for id in ids {
             let credential = self.database.collection::<CredentialDocument>("credentials").find_one(doc! {"id": id.to_string(), "workspace_id": workflow.workspace_id.to_string(), "deleted": false})
@@ -307,10 +423,15 @@ impl MongoWorkflowRepository {
             .map(|record| record.map(WorkspaceDocument::into_domain))
             .map_err(storage)?
             .ok_or(WorkflowRepositoryError::NotFound)?;
-        if !workspace.can(actor, permission)
-            || (updates_canvas && !workspace.can(actor, WorkspacePermission::ReadWorkflows))
-        {
-            return Err(WorkflowRepositoryError::Forbidden);
+        if !workspace.can(actor, permission) {
+            return Err(WorkflowRepositoryError::PermissionRequired(
+                permission.as_str(),
+            ));
+        }
+        if updates_canvas && !workspace.can(actor, WorkspacePermission::ReadWorkflows) {
+            return Err(WorkflowRepositoryError::PermissionRequired(
+                WorkspacePermission::ReadWorkflows.as_str(),
+            ));
         }
         let locked = workspaces
             .update_one(filter, doc! { "$inc": { "workflow_write_version": 1_i64 } })
@@ -323,7 +444,18 @@ impl MongoWorkflowRepository {
         let mut credential_ids = Vec::<String>::new();
         if updates_canvas {
             let (_, ids) = self
-                .validate_snapshot(workflow, actor, &workspace, restoring, session)
+                .validate_snapshot(
+                    workflow,
+                    actor,
+                    &workspace,
+                    restoring,
+                    if write == WorkflowWrite::Canvas {
+                        SnapshotCredentialPolicy::RetainDraftBindings
+                    } else {
+                        SnapshotCredentialPolicy::Require
+                    },
+                    session,
+                )
                 .await?;
             credential_ids = ids;
         }
@@ -710,13 +842,12 @@ impl WorkflowRepository for MongoWorkflowRepository {
         workspace: WorkspaceId,
         after: Option<WorkflowId>,
         limit: u32,
-        can_manage_triggers: bool,
     ) -> Result<Vec<(Workflow, WorkflowTriggerStatus)>, WorkflowRepositoryError> {
         let mut filter = doc! { "workspace_id": Self::value(&workspace)?, "deleted": false };
         if let Some(after) = after {
             filter.insert("id", doc! { "$gt": Self::value(&after)? });
         }
-        let mut pipeline = vec![
+        let pipeline = vec![
             doc! {"$match": filter},
             doc! {"$sort": {"id": 1}},
             doc! {"$limit": i64::from(limit)},
@@ -728,13 +859,11 @@ impl WorkflowRepository for MongoWorkflowRepository {
                     {"$project": {"_id": 0, "kinds": {"$ifNull": ["$node_definitions.execution.trigger", []]}}}
                 ], "as": "_runtime_version"
             }},
-        ];
-        if can_manage_triggers {
-            pipeline.push(doc! {"$lookup": {
+            doc! {"$lookup": {
                 "from": "workflow_triggers", "localField": "id", "foreignField": "_id",
                 "pipeline": [{"$project": {"_id": 0, "enabled": 1}}], "as": "_runtime_activation"
-            }});
-        }
+            }},
+        ];
         let mut cursor = self.collection.aggregate(pipeline).await.map_err(storage)?;
         let mut items = Vec::new();
         while cursor.advance().await.map_err(storage)? {
@@ -748,17 +877,50 @@ impl WorkflowRepository for MongoWorkflowRepository {
             let published = document
                 .get("published_version")
                 .is_some_and(|value| *value != Bson::Null);
-            let status = workflow_trigger_status(
-                published,
-                kinds.map(Vec::as_slice),
-                can_manage_triggers,
-                enabled,
-            );
+            let status = workflow_trigger_status(published, kinds.map(Vec::as_slice), enabled);
             let workflow: WorkflowDocument = bson::deserialize_from_document(document)
                 .map_err(|_| WorkflowRepositoryError::Storage)?;
             items.push((workflow.into(), status));
         }
         Ok(items)
+    }
+
+    async fn update_canvas_presence(
+        &self,
+        workflow: WorkflowId,
+        actor: UserId,
+        node_id: Option<NodeId>,
+    ) -> Result<Vec<CanvasPresence>, WorkflowRepositoryError> {
+        use futures_util::TryStreamExt;
+        let now = chrono::Utc::now();
+        let collection = self
+            .database
+            .collection::<CanvasPresence>("workflow_canvas_presence");
+        collection
+            .update_one(
+                doc! {"_id": format!("{workflow}:{actor}")},
+                doc! {"$set": {
+                    "workflow_id": workflow.to_string(),
+                    "actor": actor.to_string(),
+                    "node_id": node_id.map(|id| id.to_string()),
+                    "expires_at": bson::DateTime::from_chrono(now + chrono::Duration::seconds(12)),
+                }},
+            )
+            .upsert(true)
+            .await
+            .map_err(storage)?;
+        collection
+            .find(doc! {
+                "workflow_id": workflow.to_string(),
+                "expires_at": {"$gt": bson::DateTime::from_chrono(now)},
+            })
+            .sort(doc! {"expires_at": -1})
+            .limit(100)
+            .await
+            .map_err(storage)?
+            .try_collect()
+            .await
+            .map_err(storage)
     }
 
     async fn save(

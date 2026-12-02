@@ -9,7 +9,62 @@ import { activityDetail } from '../src/utils/activityDetails.js'
 import { readLogoStyle, writeLogoStyle } from '../src/utils/logoStyle.js'
 import { downloadBlob } from '../src/utils/download.js'
 import { fetchExecutionMetrics, cancelExecution, retryExecution } from '../src/services/executions.js'
-import { mount, nodes, text, field, button } from './helpers/component-harness.mjs'
+import { mount, nodes, text, field, button, event } from './helpers/component-harness.mjs'
+
+test('workflow folders survive a reload and stay scoped to each workspace', async () => {
+  const original = globalThis.localStorage
+  const stored = new Map()
+  globalThis.localStorage = {
+    getItem: (key) => stored.get(key) ?? null,
+    setItem: (key, value) => stored.set(key, value),
+    removeItem: (key) => stored.delete(key),
+  }
+  const open = (workspaceId) => mount('hooks/useWorkflowFolderSelection.js', 'useWorkflowFolderSelection', {
+    userId: 'member', workspaceId,
+  })
+  try {
+    const key = 'workflow-folder:member:team-a'
+    const first = await open('team-a')
+    first.render()[1]('invoice-folder')
+    first.dispose()
+    assert.equal(stored.get(key), 'invoice-folder')
+    const reloaded = await open('team-a')
+    const another = await open('team-b')
+    try {
+      assert.equal(reloaded.render()[0], 'invoice-folder')
+      assert.equal(another.render()[0], 'all')
+    } finally {
+      reloaded.dispose()
+      another.dispose()
+    }
+  } finally {
+    if (original === undefined) delete globalThis.localStorage
+    else globalThis.localStorage = original
+  }
+})
+
+test('workspace test delivery settings read and save only the selected workspace', async () => {
+  const requests = []
+  const view = await mount('components/WorkspaceTestDeliverySettings.jsx', 'WorkspaceTestDeliverySettings', {
+    workspaceId: 'team-a',
+  }, async (path, options) => {
+    requests.push({ path, options })
+    return options?.body ? JSON.parse(options.body) : { email: 'team-a@example.com', discord_channel: '12345' }
+  })
+  try {
+    await view.flush()
+    assert.equal(field(view.render(), 'Test email address').props.value, 'team-a@example.com')
+    field(view.render(), 'Test Discord channel ID').props.onChange({ target: { value: '' } })
+    await nodes(view.render(), (node) => node.type === 'form')[0].props.onSubmit(event)
+    assert.deepEqual(requests.map(({ path }) => path), [
+      '/api/workspaces/team-a/test-delivery', '/api/workspaces/team-a/test-delivery',
+    ])
+    assert.deepEqual(JSON.parse(requests[1].options.body), { email: 'team-a@example.com', discord_channel: null })
+    assert.match(text(view.render()), /Test destinations saved/)
+  } finally {
+    view.dispose()
+  }
+})
 
 test('activity uses recorded and current names and falls back to resource types', () => {
   const folders = [{ id: 'f', name: 'Current folder' }]
@@ -88,9 +143,9 @@ test('workflow versions show the publisher and note and open the selected versio
 })
 
 test('the first publication updates the workflow used by controls without replacing newer draft metadata', () => {
-  const workflow = { id: 'invoice', status: 'draft', revision: 3, published_version: null }
-  const version = { workflow_id: 'invoice', version: 1, published_revision: 4 }
-  assert.deepEqual(applyPublishedVersion(workflow, version), { ...workflow, revision: 4, published_version: 1 })
+  const workflow = { id: 'invoice', status: 'draft', revision: 3, published_version: null, allowed_actions: ['publish'] }
+  const version = { workflow_id: 'invoice', version: 1, published_revision: 4, allowed_actions: ['publish', 'run', 'manage_triggers'] }
+  assert.deepEqual(applyPublishedVersion(workflow, version), { ...workflow, revision: 4, published_version: 1, allowed_actions: version.allowed_actions })
   assert.equal(applyPublishedVersion({ ...workflow, revision: 5 }, version).revision, 5)
   const unrelated = { ...workflow, id: 'other' }
   assert.equal(applyPublishedVersion(unrelated, version), unrelated)
@@ -285,16 +340,68 @@ test('webhook settings show the callback and save mapped inputs through the node
   view.dispose()
 })
 
+test('AI Edit explains failures and keeps diagnostic codes in collapsed details', async () => {
+  const cases = [
+    ['AI_FORBIDDEN', /does not allow AI Edit/, {}],
+    ['AI_CONNECTION_UNAVAILABLE', /default AI connection.*no longer available/, {}],
+    ['AI_CAPABILITY_UNSUPPORTED', /does not support structured output/, {}],
+    ['AI_TIMEOUT', /took too long to respond/, {}],
+    ['AI_REPAIR_FAILED', /took too long to respond/, { last_error: { code: 'AI_TIMEOUT' } }],
+    ['AI_PROVIDER_FAILED', /provider rejected the request/, { provider_http_status: 400 }],
+    ['AI_PROVIDER_FAILED', /check the connection address/, { provider_http_status: 404 }],
+    ['AI_PROVIDER_FAILED', /provider’s service returned an error/, { provider_http_status: 503 }],
+    ['AI_AUTH_REJECTED', /credentials are missing, disabled, or rejected/, { provider_http_status: 401 }],
+  ]
+  for (const [code, reason, details] of cases) {
+    const view = await mount('components/WorkflowAiEditDialog.jsx', 'default', {
+      workflow: { id: 'weekly-report', name: 'Weekly Report', revision: 1 },
+    }, async (path) => {
+      assert.equal(path, '/api/workflows/weekly-report/ai/edits')
+      throw Object.assign(new Error('AI request could not be completed'), { code, details })
+    })
+    try {
+      const prompt = 'Add a reporting step'
+      nodes(view.render(), (node) => node.type === 'textarea')[0].props.onChange({ target: { value: prompt } })
+      await nodes(view.render(), (node) => node.type === 'form')[0].props.onSubmit(event)
+      const rendered = view.render()
+      const [alert] = nodes(rendered, (node) => node.props.role === 'alert')
+      const [diagnostics] = nodes(rendered, (node) => node.type === 'details')
+      assert.match(text(alert), reason)
+      assert.ok(!text(alert).includes(code))
+      assert.equal(diagnostics.props.open, undefined)
+      assert.deepEqual(nodes(diagnostics, (node) => node.type === 'code').map(text),
+        details.last_error ? [code, details.last_error.code] : [code])
+      if (details.provider_http_status) {
+        assert.ok(text(diagnostics).includes(`Provider HTTP status ${details.provider_http_status}`))
+        assert.ok(!text(alert).includes(String(details.provider_http_status)))
+      }
+      assert.equal(nodes(rendered, (node) => node.type === 'textarea')[0].props.value, prompt)
+    } finally { view.dispose() }
+  }
+})
+
 test('workflow cards show list statuses on the first render', async () => {
-  const workflows = ['enabled', 'disabled', 'manual_only', 'no_access'].map((trigger_status, index) => ({
-    id: `workflow-${index}`, name: `Workflow ${index}`, published_version: 2, trigger_status,
+  const workflows = [
+    { trigger_status: 'enabled', allowed_actions: ['manage_triggers'] },
+    { trigger_status: 'enabled', allowed_actions: [] },
+    { trigger_status: 'disabled', allowed_actions: [] },
+    { trigger_status: 'manual_only', allowed_actions: [] },
+    { trigger_status: 'draft', allowed_actions: [] },
+  ].map((workflow, index) => ({
+    id: `workflow-${index}`, name: `Workflow ${index}`,
+    published_version: workflow.trigger_status === 'draft' ? null : 2,
+    ...workflow,
   }))
   const view = await mount('pages/WorkspaceWorkflowsPage.jsx', 'default', {
     workflows, matchedWorkflows: workflows, visibleWorkflows: workflows, folders: [], folderFilter: 'all',
     search: '', page: 1, pageCount: 1, pageSize: 12,
   })
   const badges = nodes(view.render(), (node) => node.props.className?.startsWith('status-badge '))
-  assert.deepEqual(badges.map(text), ['Enabled', 'Disabled', 'Manual only', 'No access'])
+  assert.deepEqual(badges.map(text), [
+    'Published', 'Enabled', 'Published', 'Enabled', 'Published', 'Disabled',
+    'Published', 'Manual only', 'Draft',
+  ])
+  assert.equal(badges[1].props.className, badges[3].props.className)
   view.dispose()
 })
 
@@ -620,13 +727,72 @@ test('custom role deletion requires confirmation and explains member and invitat
     assert.equal(requests, 0)
     assert.equal(getConfirmation().props.title, 'Delete Finance?')
     await getConfirmation().props.onConfirm()
-    const body = text(getConfirmation())
+    assert.equal(getConfirmation(), undefined)
+    const blocked = nodes(view.render(), (node) => node.type === 'dialog-shell')[0]
+    assert.equal(blocked.props.title, 'Can’t delete “Finance”')
+    const body = text(blocked)
     assert.match(body, /Reassign 1 member.*Aisha/)
     assert.match(body, /Resolve 2 pending invitations.*sam@example.test/)
     assert.match(body, /Ask a workspace owner to check the remaining invitations/)
+    assert.equal(requests, 1)
+    button(blocked, 'Close').props.onClick()
+    button(view.render(), 'Delete role').props.onClick()
     await getConfirmation().props.onConfirm()
     assert.equal(requests, 2)
     assert.equal(getConfirmation(), undefined)
+  } finally { view.dispose() }
+})
+
+test('role deletion keeps successful reassignments and requires a separate delete confirmation', async () => {
+  const assignments = []
+  let deletes = 0
+  const view = await mount('components/WorkspaceRoleManager.jsx', 'default', {
+    canManage: true,
+    roles: [
+      { id: 'owner', name: 'Owner', builtin: true, permissions: [] },
+      { id: 'viewer', name: 'Viewer', builtin: true, permissions: [] },
+      { id: 'finance', name: 'Finance', permissions: [] },
+    ],
+    async onDelete() {
+      if (++deletes > 1) return
+      throw Object.assign(new Error('Role in use'), {
+        code: 'ROLE_IN_USE',
+        details: {
+          member_count: 2,
+          members: [
+            { user_id: 'aisha', name: 'Aisha', can_reassign: true },
+            { user_id: 'sam', name: 'Sam', can_reassign: true },
+          ],
+          replacement_role_ids: ['viewer'],
+          pending_invitation_count: 0,
+          pending_invitation_emails: [],
+        },
+      })
+    },
+    async onAssignRole(memberId, roleId, expectedRoleId) {
+      assignments.push([memberId, roleId, expectedRoleId])
+      if (assignments.length === 2) throw new Error('Please retry this role change.')
+    },
+  })
+  const confirmation = () => nodes(view.render(), (node) => node.type === 'confirmation-dialog')[0]
+  const selects = () => nodes(view.render(), (node) => node.type === 'select')
+  try {
+    nodes(view.render(), (node) => node.props['aria-label'] === 'Edit Finance role')[0].props.onClick()
+    button(view.render(), 'Delete role').props.onClick()
+    await confirmation().props.onConfirm()
+    assert.deepEqual(nodes(selects()[0], (node) => node.type === 'option').map((node) => node.props.value), ['', 'viewer'])
+    for (const select of selects()) select.props.onChange({ target: { value: 'viewer' } })
+    await button(view.render(), 'Save role changes').props.onClick()
+    assert.match(text(view.render()), /Please retry this role change/)
+    assert.deepEqual(selects().map((node) => node.props['aria-label']), ['New role for Sam'])
+    assert.equal(confirmation(), undefined)
+    await button(view.render(), 'Save role changes').props.onClick()
+    assert.deepEqual(assignments, [
+      ['aisha', 'viewer', 'finance'], ['sam', 'viewer', 'finance'], ['sam', 'viewer', 'finance'],
+    ])
+    assert.equal(deletes, 1)
+    await confirmation().props.onConfirm()
+    assert.equal(deletes, 2)
   } finally { view.dispose() }
 })
 

@@ -336,6 +336,7 @@ impl MembershipService {
         id: WorkspaceId,
         member: UserId,
         role: String,
+        expected_role_id: Option<String>,
     ) -> Result<(), WorkspaceError> {
         let mut workspace = Self::workspace(s, id, actor).await?;
         if !workspace.can(actor, WorkspacePermission::AssignMemberRole) {
@@ -354,6 +355,9 @@ impl MembershipService {
             .role_id(member)
             .ok_or(WorkspaceError::MemberNotFound)?
             .to_owned();
+        if expected_role_id.is_some_and(|expected| expected != previous) {
+            return Err(WorkspaceError::Conflict);
+        }
         let target = workspace
             .role_definitions
             .iter()
@@ -536,7 +540,7 @@ impl MembershipService {
             })
             .collect();
         if !members.is_empty() || !invitations.is_empty() {
-            let member_ids = if workspace.can(actor, WorkspacePermission::ReadMembers) {
+            let member_ids: Vec<UserId> = if workspace.can(actor, WorkspacePermission::ReadMembers) {
                 members.iter().filter_map(|id| id.parse().ok()).collect()
             } else {
                 vec![]
@@ -551,9 +555,32 @@ impl MembershipService {
                 } else {
                     vec![]
                 };
+            let mut reassignable_member_ids = vec![];
+            let mut replacement_role_ids = vec![];
+            if workspace.can(actor, WorkspacePermission::AssignMemberRole) {
+                reassignable_member_ids.extend(
+                    member_ids
+                        .iter()
+                        .copied()
+                        .filter(|member| workspace.can_manage_member(actor, *member)),
+                );
+                if !reassignable_member_ids.is_empty() {
+                    replacement_role_ids.extend(
+                        workspace
+                            .role_definitions
+                            .iter()
+                            .filter(|role| {
+                                role.id != role_id && workspace.can_assign_role(actor, role)
+                            })
+                            .map(|role| role.id.clone()),
+                    );
+                }
+            }
             return Err(WorkspaceError::RoleInUse {
                 member_count: members.len(),
                 member_ids,
+                reassignable_member_ids,
+                replacement_role_ids,
                 pending_invitation_count: invitations.len(),
                 pending_invitation_emails,
             });

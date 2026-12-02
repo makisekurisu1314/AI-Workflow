@@ -126,7 +126,9 @@ impl WorkflowService {
             .map_err(|_| WorkflowRepositoryError::Storage)?
             .ok_or(WorkflowRepositoryError::NotFound)?;
         if !workspace.can(actor, permission) {
-            return Err(WorkflowRepositoryError::Forbidden);
+            return Err(WorkflowRepositoryError::PermissionRequired(
+                permission.as_str(),
+            ));
         }
         Ok(workspace)
     }
@@ -190,16 +192,8 @@ impl WorkflowService {
         Vec<(Workflow, super::workflow_repository::WorkflowTriggerStatus)>,
         WorkflowRepositoryError,
     > {
-        let scope =
-            Self::authorize(s, workspace, actor, WorkspacePermission::ReadWorkflows).await?;
-        s.workflow_repository
-            .list(
-                workspace,
-                after,
-                limit,
-                scope.can(actor, WorkspacePermission::PublishWorkflows),
-            )
-            .await
+        Self::authorize(s, workspace, actor, WorkspacePermission::ReadWorkflows).await?;
+        s.workflow_repository.list(workspace, after, limit).await
     }
 
     pub async fn update(

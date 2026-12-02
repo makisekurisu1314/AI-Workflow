@@ -16,6 +16,8 @@ pub struct ExecutionSummary {
     pub workspace_id: WorkspaceId,
     pub version: Option<u32>,
     pub mode: crate::modules::execution::domain::execution::ExecutionMode,
+    #[serde(default)]
+    pub preview: bool,
     pub source_revision: i64,
     pub started_by: UserId,
     pub status: ExecutionStatus,
@@ -40,6 +42,7 @@ impl From<&Execution> for ExecutionSummary {
             workspace_id: value.workspace_id,
             version: value.version,
             mode: value.mode,
+            preview: value.preview,
             source_revision: value.source_revision,
             started_by: value.started_by,
             status: value.status,

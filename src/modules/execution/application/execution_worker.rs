@@ -77,6 +77,11 @@ async fn execute(
     {
         return NodeResult::Failed("EXECUTION_INTERRUPTED");
     }
+    if job.execution.preview {
+        if let Some(result) = preview_external_step(job) {
+            return result;
+        }
+    }
     match &job.definition.execution {
         Some(ExecutionDefinition::Trigger { .. }) => NodeResult::Completed {
             outputs: Map::new(),
@@ -209,6 +214,50 @@ async fn execute(
     }
 }
 
+fn preview_external_step(job: &ExecutionJob) -> Option<NodeResult> {
+    let outputs = match &job.definition.execution {
+        Some(ExecutionDefinition::AiText) => Map::from_iter([
+            ("text".into(), json!("Sample AI response")),
+            ("model".into(), json!("preview")),
+            (
+                "usage".into(),
+                json!({"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}),
+            ),
+        ]),
+        Some(ExecutionDefinition::Email) => Map::from_iter([("sent".into(), json!(true))]),
+        Some(ExecutionDefinition::Http { .. })
+            if job.definition.builtin
+                && job.definition.version == 1
+                && job.definition.node_type == "microsoft_365_send_email" =>
+        {
+            Map::from_iter([("accepted_status".into(), json!(202))])
+        }
+        Some(ExecutionDefinition::Http { .. })
+            if job.definition.builtin
+                && job.definition.version == 1
+                && job.definition.node_type == "discord_send_message" =>
+        {
+            Map::from_iter([
+                ("message_id".into(), json!("preview-message")),
+                ("channel_id".into(), json!("preview-channel")),
+            ])
+        }
+        Some(ExecutionDefinition::Http { .. } | ExecutionDefinition::AiStructured) => {
+            return Some(NodeResult::Failed("PREVIEW_STEP_UNSUPPORTED"));
+        }
+        _ => return None,
+    };
+    Some(NodeResult::Completed {
+        outputs,
+        ports: job
+            .definition
+            .outputs
+            .iter()
+            .map(|port| port.id.clone())
+            .collect(),
+    })
+}
+
 fn execute_condition(job: &ExecutionJob) -> NodeResult {
     let Some(variable) = job.settings.get("variable").and_then(Value::as_str) else {
         return NodeResult::Failed("INVALID_CONDITION");
@@ -297,6 +346,203 @@ mod input_contract_tests {
         },
     };
     use crate::shared::types::id::{EdgeId, UserId, WorkspaceId};
+
+    #[test]
+    fn basic_test_supplies_ai_text_without_a_connection() {
+        let (workflow, definitions) = invoice();
+        let snapshot = invoice_snapshot(workflow, definitions);
+        let now = chrono::Utc::now();
+        let mut execution = Execution::new(
+            &snapshot,
+            snapshot.summary.published_by,
+            "preview".into(),
+            Map::new(),
+            now,
+        );
+        execution.preview = true;
+        let mut definition = snapshot.node_definitions[0].clone();
+        definition.execution = Some(ExecutionDefinition::AiText);
+        let job = ExecutionJob {
+            execution,
+            index: 0,
+            definition,
+            settings: Map::new(),
+            variables: Map::new(),
+            credential: None,
+            delegated_credential: false,
+            lease_id: String::new(),
+            lease_until: now,
+        };
+        let Some(NodeResult::Completed { outputs, .. }) = preview_external_step(&job) else {
+            panic!("Basic test must supply sample output");
+        };
+        assert_eq!(outputs["text"], "Sample AI response");
+        assert_eq!(outputs["usage"]["total_tokens"], 0);
+    }
+
+    #[test]
+    fn delegated_ai_test_requires_the_published_nodes_explicit_connection_and_model() {
+        use crate::modules::execution::domain::draft_delivery::verify_delegated_delivery;
+        use crate::modules::workspace::domain::TestDeliveryTargets;
+        use crate::shared::types::id::AiConnectionId;
+
+        let (mut workflow, mut definitions) = invoice();
+        let raw: Value = serde_json::from_str(include_str!(
+            "../../../../resources/node-types/ai_generate_text.v1.json"
+        ))
+        .unwrap();
+        let mut definition = raw["definition"].as_object().unwrap().clone();
+        definition.extend(
+            json!({
+                "node_type": raw["node_type"], "version": raw["version"],
+                "status": "published", "revision": 1, "builtin": true
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        );
+        definitions.push(serde_json::from_value(Value::Object(definition)).unwrap());
+        let index = workflow.nodes.len() - 1;
+        let node = &mut workflow.nodes[index];
+        node.node_type = "ai_generate_text".into();
+        node.node_type_version = 1;
+        node.setting
+            .insert("connection".into(), json!(AiConnectionId::new()));
+        node.setting.insert("model".into(), json!("approved-model"));
+        let published = invoice_snapshot(workflow, definitions);
+        let targets = TestDeliveryTargets::default();
+        let mut draft = published.clone();
+        draft.nodes[index]
+            .setting
+            .insert("instruction".into(), json!("Changed prompt"));
+        assert!(verify_delegated_delivery(&draft, &published, &targets).is_ok());
+        draft.nodes[index]
+            .setting
+            .insert("model".into(), json!("other-model"));
+        assert!(verify_delegated_delivery(&draft, &published, &targets).is_err());
+        draft.nodes[index]
+            .setting
+            .insert("model".into(), json!("approved-model"));
+        draft.nodes[index]
+            .setting
+            .insert("connection".into(), json!(AiConnectionId::new()));
+        assert!(verify_delegated_delivery(&draft, &published, &targets).is_err());
+        draft.nodes[index].setting.remove("connection");
+        assert!(verify_delegated_delivery(&draft, &published, &targets).is_err());
+    }
+
+    #[test]
+    fn delegated_discord_test_requires_an_approved_channel_and_the_published_binding() {
+        use crate::modules::execution::domain::draft_delivery::verify_delegated_delivery;
+        use crate::modules::workspace::domain::TestDeliveryTargets;
+        let (mut workflow, mut definitions) = invoice();
+        let raw: Value = serde_json::from_str(include_str!(
+            "../../../../resources/node-types/discord_send_message.v1.json"
+        ))
+        .unwrap();
+        let mut definition = raw["definition"].as_object().unwrap().clone();
+        definition.extend(
+            json!({
+                "node_type": raw["node_type"], "version": raw["version"],
+                "status": "published", "revision": 1, "builtin": true
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        );
+        let definition: NodeType = serde_json::from_value(Value::Object(definition)).unwrap();
+        let Some(ExecutionDefinition::Http {
+            credential_field: Some(field),
+            ..
+        }) = &definition.execution
+        else {
+            panic!("Discord must declare its credential field");
+        };
+        let field = field.clone();
+        definitions.push(definition);
+        let index = workflow.nodes.len() - 1;
+        let node = &mut workflow.nodes[index];
+        node.node_type = "discord_send_message".into();
+        node.node_type_version = 1;
+        node.setting
+            .insert(field.clone(), json!("original-credential"));
+        node.setting.insert("channel_id".into(), json!("1234"));
+        let published = invoice_snapshot(workflow, definitions);
+        let approved = TestDeliveryTargets {
+            email: None,
+            discord_channel: Some("1234".into()),
+        };
+        let mut draft = published.clone();
+        assert!(verify_delegated_delivery(&draft, &published, &approved).is_ok());
+        draft.nodes[index]
+            .setting
+            .insert("channel_id".into(), json!("5678"));
+        assert!(verify_delegated_delivery(&draft, &published, &approved).is_err());
+        draft.nodes[index]
+            .setting
+            .insert("channel_id".into(), json!("1234"));
+        draft.nodes[index]
+            .setting
+            .insert(field, json!("other-credential"));
+        assert!(verify_delegated_delivery(&draft, &published, &approved).is_err());
+    }
+
+    #[test]
+    fn draft_email_overrides_dynamic_recipients_and_requires_confirmation_for_live_delivery() {
+        use crate::modules::execution::domain::draft_delivery::DraftDelivery;
+        let (mut workflow, mut definitions) = invoice();
+        let raw: Value = serde_json::from_str(include_str!(
+            "../../../../resources/node-types/email_send.v1.json"
+        ))
+        .unwrap();
+        let mut definition = raw["definition"].as_object().unwrap().clone();
+        definition.extend(
+            json!({
+                "node_type": raw["node_type"], "version": raw["version"],
+                "status": "published", "revision": 1, "builtin": true
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        );
+        definitions.push(serde_json::from_value(Value::Object(definition)).unwrap());
+        let index = workflow.nodes.len() - 1;
+        workflow.nodes[index].node_type = "email_send".into();
+        workflow.nodes[index].node_type_version = 1;
+        workflow.nodes[index]
+            .setting
+            .insert("to".into(), json!("customer@example.com"));
+        let mut snapshot = invoice_snapshot(workflow, definitions);
+        assert!(
+            DraftDelivery::Workflow { confirmed: false }
+                .apply(&mut snapshot)
+                .is_err()
+        );
+        DraftDelivery::Workflow { confirmed: true }
+            .apply(&mut snapshot)
+            .unwrap();
+        snapshot.nodes[index].bindings.insert(
+            "to".into(),
+            DataBinding::Input {
+                field: "customer_email".into(),
+                pointer: String::new(),
+            },
+        );
+        assert!(
+            DraftDelivery::Workflow { confirmed: true }
+                .apply(&mut snapshot)
+                .is_err()
+        );
+        DraftDelivery::Test {
+            email: Some("qa@example.com".into()),
+            discord_channel: None,
+            confirmed: true,
+        }
+        .apply(&mut snapshot)
+        .unwrap();
+        assert_eq!(snapshot.nodes[index].setting["to"], "qa@example.com");
+        assert!(!snapshot.nodes[index].bindings.contains_key("to"));
+    }
 
     fn invoice() -> (Workflow, Vec<NodeType>) {
         let package: WorkflowPackage = serde_json::from_str(include_str!(
@@ -456,6 +702,7 @@ mod input_contract_tests {
                     settings,
                     variables: input.clone(),
                     credential: None,
+                    delegated_credential: false,
                     lease_id: String::new(),
                     lease_until: now,
                 };

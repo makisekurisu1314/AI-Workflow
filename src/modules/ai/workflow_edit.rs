@@ -132,7 +132,7 @@ pub async fn generate(
     if base.nodes.len() > workflow_draft::MAX_DRAFT_NODES
         || base.edges.len() > workflow_draft::MAX_DRAFT_EDGES
     {
-        return Err(DraftError::Ai("AI_INVALID_INPUT"));
+        return Err(DraftError::Ai("AI_INVALID_INPUT".into()));
     }
     let auto_select = input.node_types.is_empty();
     let mut types = input.node_types;

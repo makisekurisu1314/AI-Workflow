@@ -1,3 +1,4 @@
+import { allows } from '../utils/allowedActions'
 import { ExecutionRetryDialog } from './ExecutionRetryDialog'
 import { FormFeedback } from './FormFeedback'
 import { ExecutionDetails } from './ExecutionDetails'
@@ -11,14 +12,12 @@ import {
 import React, { useEffect, useState } from 'react'
 import { api } from '../api'
 import { DialogShell } from './DialogShell'
+import { assignmentCredentialHint } from '../hooks/useTaskAssignmentRequirements'
 
 export function TaskDetailsTools({
   task,
-  canManage,
-  canWork,
-  canExecuteWorkflow = false,
-  userId,
-  assignees,
+  assignees = [],
+  assignmentRequirement,
   reviewers,
   busy,
   setBusy,
@@ -40,13 +39,8 @@ export function TaskDetailsTools({
   const [executionProgress, setExecutionProgress] = useState(null)
   const [executionAnalysis, setExecutionAnalysis] = useState(null)
   const [executionBusy, setExecutionBusy] = useState(false)
-  const terminal = ['completed', 'cancelled'].includes(task.status)
-  const active = task.active_execution_count > 0
-  const attachmentAccess =
-    !terminal &&
-    !active &&
-    ['pending', 'in_progress', 'changes_requested'].includes(task.status) &&
-    (canManage || (canWork && task.assigned_to === userId))
+  const assignmentReady = typeof assignmentRequirement === 'boolean' && assignees.some((member) => member.user_id === form.assigned_to)
+  const attachmentAccess = allows(task, 'attach')
   const submittedIds = new Set(
     (task.submissions || []).flatMap((item) => item.attachment_ids || []),
   )
@@ -117,6 +111,7 @@ export function TaskDetailsTools({
     setError('')
     try {
       const assignment = dialog === 'assignment'
+      if (assignment && !assignmentReady) throw new Error(assignmentCredentialHint(assignmentRequirement) || 'Choose an eligible assignee.')
       const body = assignment
         ? {
             revision: form.revision,
@@ -237,7 +232,7 @@ export function TaskDetailsTools({
   }
 
   async function cancelExecution() {
-    if (!execution || executionBusy) return
+    if (!allows(execution, 'cancel') || executionBusy) return
     setExecutionBusy(true)
     setError('')
     try {
@@ -255,7 +250,7 @@ export function TaskDetailsTools({
   }
 
   async function retryExecution() {
-    if (!execution || executionBusy) return
+    if (!allows(execution, 'retry') || executionBusy) return
     setExecutionBusy(true)
     setError('')
     try {
@@ -275,7 +270,7 @@ export function TaskDetailsTools({
 
   return (
     <div className="task-details-tools">
-      {canManage && !terminal && ['all', 'overview'].includes(activeTab) && (
+      {allows(task, 'edit') && ['all', 'overview'].includes(activeTab) && (
         <div className="workspace-task-review-actions task-management-actions">
           <button
             className="button button-outline"
@@ -285,14 +280,14 @@ export function TaskDetailsTools({
           >
             Edit task
           </button>
-          <button
+          {allows(task, 'assign') && <button
             className="button button-outline"
             type="button"
-            disabled={busy || active}
+            disabled={busy}
             onClick={() => edit('assignment')}
           >
             Reassign
-          </button>
+          </button>}
         </div>
       )}
       {!dialog && error && (
@@ -319,9 +314,7 @@ export function TaskDetailsTools({
         {!task.attachments?.length && <p>No attachments.</p>}
         {(task.attachments || []).map((file) => (
           <div className="task-attachment-row" key={file.id}>
-            {canWork &&
-              task.assigned_to === userId &&
-              task.status === 'in_progress' && (
+            {allows(task, 'submit') && (
                 <input
                   type="checkbox"
                   aria-label={`Include ${file.filename} in submission`}
@@ -347,9 +340,7 @@ export function TaskDetailsTools({
               {Math.ceil(file.size / 1024)} KB
               {submittedIds.has(file.id) ? ' · Submitted' : ''}
             </small>
-            {attachmentAccess &&
-              !submittedIds.has(file.id) &&
-              (canManage || file.uploaded_by === userId) && (
+            {allows(file, 'delete') && (
                 <button
                   className="text-button"
                   type="button"
@@ -365,9 +356,7 @@ export function TaskDetailsTools({
               )}
           </div>
         ))}
-        {canWork &&
-          task.assigned_to === userId &&
-          task.status === 'in_progress' &&
+        {allows(task, 'submit') &&
           !!task.attachments?.length && (
             <small>
               Select attachments to include when submitting for review.
@@ -487,7 +476,8 @@ export function TaskDetailsTools({
                     <select
                       className="form-control"
                       required
-                      value={form.assigned_to}
+                      disabled={typeof assignmentRequirement !== 'boolean'}
+                      value={assignmentReady ? form.assigned_to : ''}
                       onChange={(event) =>
                         setForm({
                           ...form,
@@ -507,6 +497,7 @@ export function TaskDetailsTools({
                       ))}
                     </select>
                   </label>
+                  {assignmentCredentialHint(assignmentRequirement) && <p className="muted" role="status">{assignmentCredentialHint(assignmentRequirement)}</p>}
                   <label className="form-field">
                     Reviewer
                     <select
@@ -545,7 +536,7 @@ export function TaskDetailsTools({
                 </button>
                 <button
                   className="button button-primary button-compact"
-                  disabled={busy}
+                  disabled={busy || (dialog === 'assignment' && !assignmentReady)}
                 >
                   {busy ? 'Saving...' : 'Save changes'}
                 </button>
@@ -580,8 +571,7 @@ export function TaskDetailsTools({
                 Status: <strong>{execution?.status}</strong>
               </p>
               <div className="modal-actions">
-                {canExecuteWorkflow &&
-                  ['queued', 'running'].includes(execution?.status) && (
+                {allows(execution, 'cancel') && (
                     <button
                       className="button button-danger button-compact"
                       type="button"
@@ -591,10 +581,7 @@ export function TaskDetailsTools({
                       Cancel execution
                     </button>
                   )}
-                {execution?.task_id &&
-                  canWork &&
-                  task.assigned_to === userId &&
-                  ['failed', 'cancelled'].includes(execution?.status) && (
+                {allows(execution, 'retry') && (
                     <button
                       className="button button-primary button-compact"
                       type="button"

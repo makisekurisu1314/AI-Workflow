@@ -1,3 +1,8 @@
+import { useWorkflowFolderSelection } from '../hooks/useWorkflowFolderSelection'
+import { WorkspaceTestDeliverySettings } from '../components/WorkspaceTestDeliverySettings'
+import { DraftTestDeliveryFields } from '../components/DraftTestDeliveryFields'
+import { draftDeliveryPlan, draftTestAiConnectionIssue, initialDraftTestDelivery } from '../utils/draftTestDelivery'
+import { allows } from '../utils/allowedActions'
 import { useDismissableLayer } from '../hooks/useDismissableLayer'
 import { readSiteAppearance } from '../utils/appearance'
 import { SignOutDialog } from '../components/SignOutDialog'
@@ -167,7 +172,10 @@ export default function AppShell({ session }) {
   const [, setWorkflowLogoRevision] = useState(0)
   const [workflowLogoDialogOpen, setWorkflowLogoDialogOpen] = useState(false)
   const [workflowFolderData, setWorkflowFolderData] = useState(null)
-  const [workflowFolderFilter, setWorkflowFolderFilter] = useState('all')
+  const [workflowFolderFilter, setWorkflowFolderFilter] = useWorkflowFolderSelection({
+    userId: user.id || user.user_id,
+    workspaceId,
+  })
   const [workflowPage, setWorkflowPage] = useState(1)
   const [membersPage, setMembersPage] = useState(1)
   const [folderNameDialog, setFolderNameDialog] = useState(null)
@@ -184,8 +192,9 @@ export default function AppShell({ session }) {
   const [memberData, setMemberData] = useState(null)
   const members = memberData?.workspaceId === workspaceId ? memberData.items : emptyWorkspaceItems
   const [roleData, setRoleData] = useState(null)
-  const workspaceRoles = roleData?.workspaceId === workspaceId ? roleData.roles : emptyWorkspaceItems
-  const workspacePermissions = roleData?.workspaceId === workspaceId ? roleData.permissions : emptyWorkspaceItems
+  const hasWorkspaceRoleData = roleData?.workspaceId === workspaceId
+  const workspaceRoles = hasWorkspaceRoleData ? roleData.roles : emptyWorkspaceItems
+  const workspacePermissions = hasWorkspaceRoleData ? roleData.permissions : emptyWorkspaceItems
   const [workspaceMembership, setWorkspaceMembership] = useState(null)
   const [workspacePageLoading, setWorkspacePageLoading] = useState(
     initialRoute.page === 'workspace',
@@ -229,8 +238,12 @@ export default function AppShell({ session }) {
   const [testPanel, setTestPanel] = useState('collapsed')
   const testStatusButton = useRef(null)
   const draftTest = !routeWorkflowVersion && testRun?.workflow_id === routeWorkflowId ? testRun : null
-  const showTestStatus = Boolean(draftTest && testPanel === 'hidden')
+  const showTestStatus = Boolean(draftTest && testPanel === 'hidden' &&
+    draftTest.source_revision === canvas?.workflow?.revision)
   const [testInputDialog, setTestInputDialog] = useState(null)
+  const [testMode, setTestMode] = useState('preview')
+  const [testDelivery, setTestDelivery] = useState({ mode: 'test', email: '', discordChannel: '', confirmed: false })
+
   const [inputContractDraft, setInputContractDraft] = useState(null)
   const [testInput, setTestInput] = useState({ mode: 'fields', values: {} })
   const [testEntry, setTestEntry] = useState('')
@@ -597,17 +610,18 @@ export default function AppShell({ session }) {
     setNotice('Role deleted.')
   }
 
-  async function assignWorkspaceRole(memberId, roleId) {
+  async function assignWorkspaceRole(memberId, roleId, expectedRoleId) {
     await api(
       `/api/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(memberId)}/role`,
-      { method: 'PUT', body: JSON.stringify({ role_id: roleId }) },
-    )
-    const updatedMembers = await listById(
-      `/api/workspaces/${encodeURIComponent(workspaceId)}/members`, undefined, 'user_id',
+      { method: 'PUT', body: JSON.stringify({ role_id: roleId, expected_role_id: expectedRoleId }) },
     )
     if (routeStateRef.current.workspaceId !== workspaceId) return
-    setMemberData({ workspaceId, items: updatedMembers || [] })
-    await loadWorkspaceRoleData()
+    const role = workspaceRoles.find((item) => item.id === roleId)
+    if (role) setMemberData((current) => current?.workspaceId === workspaceId
+      ? { ...current, items: current.items.map((item) => item.user_id === memberId
+        ? { ...item, role_id: role.id, role: role.name }
+        : item) }
+      : current)
     setNotice('Member role updated.')
   }
 
@@ -748,7 +762,6 @@ export default function AppShell({ session }) {
   }, [workspaceId, page])
 
   useEffect(() => {
-    setWorkflowFolderFilter('all')
     setFolderNameDialog(null)
     setFolderToDelete(null)
   }, [workspaceId])
@@ -770,6 +783,13 @@ export default function AppShell({ session }) {
   const workflowFoldersReady = canReadWorkflowFolders && workflowFolderData?.workspaceId === workspaceId
   const workflowFolders = workflowFoldersReady ? workflowFolderData.items : []
   useEffect(() => {
+    if (workflowFoldersReady && workflowFolderFilter !== 'all' &&
+      !workflowFolders.some((folder) => folder.id === workflowFolderFilter)) {
+      setWorkflowFolderFilter('all')
+    }
+  }, [workflowFoldersReady, workflowFolders, workflowFolderFilter, setWorkflowFolderFilter])
+
+  useEffect(() => {
     loadUnreadNotifications().catch(() => {})
   }, [liveUpdates.inbox])
 
@@ -780,21 +800,6 @@ export default function AppShell({ session }) {
     return () => controller.abort()
   }, [workspaceId, page, tab, canReadWorkflowFolders, liveUpdates.workflows])
 
-  useEffect(() => {
-    if (page !== 'editor' || routeWorkflowVersion || !liveUpdates.workflows || canvas?.workflow?.id !== routeWorkflowId) return
-    const controller = new AbortController()
-    api(`/api/workflows/${encodeURIComponent(routeWorkflowId)}`, { signal: controller.signal })
-      .then((latest) => {
-        if (controller.signal.aborted || routeStateRef.current.workflowId !== routeWorkflowId) return
-        if (latest.published_version > (canvas.workflow.published_version || 0)) {
-          setNotice(`Version ${latest.published_version} was published. Your draft is still open.`)
-        } else if (latest.revision > canvas.workflow.revision && workflowDirtyRef.current) {
-          setNotice('A newer saved draft is available. Review your changes before saving.')
-        }
-      })
-      .catch(() => {})
-    return () => controller.abort()
-  }, [page, routeWorkflowId, routeWorkflowVersion, liveUpdates.workflows])
   useEffect(() => {
     if (page !== 'home') return undefined
     if (!workspaces.length) {
@@ -934,6 +939,7 @@ export default function AppShell({ session }) {
                     status: 'active',
                     revision: result.published_revision,
                     published_version: result.version,
+                    allowed_actions: result.allowed_actions,
                   },
                   nodes: result.nodes || [],
                   edges: result.edges || [],
@@ -1072,9 +1078,13 @@ export default function AppShell({ session }) {
     navigate('editor', 'workflows', targetId, workflow.id, true)
   }
 
-  async function openWorkflow(item) {
+  function openWorkflow(item, fromTasks = false) {
     setSelectedWorkflow(item)
     navigate('editor', 'workflows', workspaceId, item.id)
+    if (fromTasks) {
+      window.history.replaceState({ ...window.history.state, fromTaskDraft: true }, '')
+      setNotice('')
+    }
     setError('')
     setCanvas(null)
   }
@@ -1123,17 +1133,11 @@ export default function AppShell({ session }) {
   }
 
   async function restoreWorkflowVersion() {
-    const workflow = workflows.find((item) => item.id === routeWorkflowId)
-    if (
-      !routeWorkflowId ||
-      !routeWorkflowVersion ||
-      !workflow ||
-      restoringVersion
-    )
-      return
+    if (!routeWorkflowId || !routeWorkflowVersion || !allows(activeWorkflowForHeader, 'restore_version') || restoringVersion) return
     setRestoringVersion(true)
     setError('')
     try {
+      const workflow = await api(`/api/workflows/${encodeURIComponent(routeWorkflowId)}`)
       const restored = await api(
         `/api/workflows/${encodeURIComponent(routeWorkflowId)}/versions/${encodeURIComponent(routeWorkflowVersion)}/restore`,
         {
@@ -1164,19 +1168,17 @@ export default function AppShell({ session }) {
     setError('')
     setNotice('')
     try {
-      const saved = await workflowBuilderRef.current?.saveChanges()
-      if (!saved)
-        throw new Error(
-          'Could not save the workflow changes. Fix the save error and try again.',
-        )
-      const currentCanvas = await api(
-        `/api/workflows/${encodeURIComponent(draft.id)}/canvas`,
-      )
+      let revision = draft.revision
+      if (canEditWorkflow) {
+        const saved = await workflowBuilderRef.current?.saveChanges()
+        if (!saved) throw new Error('Could not save the workflow changes. Fix the save error and try again.')
+        revision = workflowBuilderRef.current?.savedRevision() ?? revision
+      }
       const version = await api(
         `/api/workflows/${encodeURIComponent(draft.id)}/publish`,
         {
           method: 'POST',
-          body: JSON.stringify({ revision: currentCanvas.workflow.revision }),
+          body: JSON.stringify({ revision }),
         },
       )
       setCanvas((current) => current?.workflow?.id === draft.id
@@ -1205,6 +1207,10 @@ export default function AppShell({ session }) {
     }
   }
 
+  const testDestinationKey = `workflow-test-destinations:${user.id || user.user_id}:${workspaceId}`
+  const testPlan = testInputDialog ? draftDeliveryPlan(testInputDialog.canvas, testEntry) : null
+  const testDeliveryNeedsConfirmation = testMode === 'live' && testPlan?.deliveries.length > 0 && !testDelivery.confirmed
+
   async function loadDraftTest(draftId) {
     setTestingWorkflow(true)
     setError('')
@@ -1224,10 +1230,24 @@ export default function AppShell({ session }) {
         return
       }
       const entries = getTriggerNodes(currentCanvas, definitions)
+      const testCanvas = { ...currentCanvas, node_definitions: definitions }
+      const version = currentCanvas.workflow.published_version
+      const published = version && !hasConfirmedWorkspacePermission('credentials.use') &&
+        draftDeliveryPlan(testCanvas).aiNodes.length
+        ? await api(`${path}/versions/${encodeURIComponent(version)}`).catch(() => null)
+        : null
       setTestInput({ mode: 'fields', values: {} })
+      let savedDestinations = {}
+      try {
+        savedDestinations = JSON.parse(localStorage.getItem(testDestinationKey) ?? '{}') || {}
+      } catch {
+        // Testing still works if preferences are unavailable.
+      }
+      setTestMode(hasConfirmedWorkspacePermission('credentials.use') ? 'live' : 'preview')
+      setTestDelivery(initialDraftTestDelivery(validation.approved_test_targets, savedDestinations, user.email))
       setTestInputError('')
       setTestEntry(entries.length === 1 ? entries[0].id : '')
-      setTestInputDialog({ canvas: { ...currentCanvas, node_definitions: definitions }, entries })
+      setTestInputDialog({ canvas: testCanvas, entries, approvedTargets: validation.approved_test_targets, published })
     } catch (err) {
       if (Array.isArray(err.details)) setTestBlocker(draftTestBlocker({ canvas, issues: err.details }))
       else setTestBlocker({ message: err.message || 'Could not check the draft for testing.' })
@@ -1289,7 +1309,7 @@ export default function AppShell({ session }) {
   async function runWorkflowTest(event) {
     event.preventDefault()
     const draft = testInputDialog?.canvas.workflow
-    if (!draft?.id || testingWorkflow || !testInputDialog) return
+    if (!draft?.id || !testInputDialog || testRunBlocked) return
     let input
     try {
       input = buildWorkflowInput(declaredWorkflowInputs(testInputDialog.canvas), testInput)
@@ -1313,10 +1333,27 @@ export default function AppShell({ session }) {
             request_key: createRequestKey(),
             input,
             entry_node_id: testEntry || null,
+            delivery: testMode === 'preview'
+              ? { mode: 'preview' }
+              : approvedTestTargets
+              ? { mode: 'test', email: approvedTestTargets.email, discord_channel: approvedTestTargets.discord_channel, confirmed: testDelivery.confirmed }
+              : testDelivery.mode === 'workflow'
+                ? { mode: 'workflow', confirmed: testDelivery.confirmed }
+                : { mode: 'test', email: testDelivery.email.trim() || null, discord_channel: testDelivery.discordChannel.trim() || null, confirmed: testDelivery.confirmed },
           }),
         },
       )
       started = true
+      if (testMode === 'live' && !approvedTestTargets && testDelivery.mode === 'test' && testPlan.deliveries.length) {
+        try {
+          localStorage.setItem(testDestinationKey, JSON.stringify({
+            email: testDelivery.email.trim(),
+            discordChannel: testDelivery.discordChannel.trim(),
+          }))
+        } catch {
+          // A successful test does not depend on preference storage.
+        }
+      }
       setTestInputDialog(null)
       setTestRun(run)
       setNotice(`Test run ${run.status}.`)
@@ -1338,7 +1375,7 @@ export default function AppShell({ session }) {
           : `Test run is still ${latestRun.status}.`,
       )
     } catch (err) {
-      if (!started && err.code === 'EXECUTION_INPUT_CONTRACT') {
+      if (!started && ['EXECUTION_INPUT_CONTRACT', 'DRAFT_TEST_DELIVERY'].includes(err.code)) {
         setTestInputError(err.details?.message || err.message)
       } else {
         setTestInputDialog(null)
@@ -1387,7 +1424,7 @@ export default function AppShell({ session }) {
     setCanvas((current) => current?.workflow?.folder_id === folder.id
       ? { ...current, workflow: { ...current.workflow, folder_id: null } }
       : current)
-    setWorkflowFolderFilter((current) => current === folder.id ? 'all' : current)
+    if (workflowFolderFilter === folder.id) setWorkflowFolderFilter('all')
     setFolderToDelete(null)
     setNotice('Folder deleted. Its workflows are in All workflows.')
   }
@@ -1741,20 +1778,29 @@ export default function AppShell({ session }) {
     workspaceMembership?.workspace_id === workspaceId &&
     (workspaceMembership?.is_owner ||
       workspaceMembership?.permissions?.includes(permission))
-  const canEditWorkflow =
-    workspaceMembership?.workspace_id === workspaceId &&
-    (workspaceMembership?.is_owner ||
-      workspaceMembership?.permissions?.includes('workflows.update'))
-  const canPublishWorkflow =
-    workspaceMembership?.workspace_id === workspaceId &&
-    (workspaceMembership?.is_owner ||
-      workspaceMembership?.permissions?.includes('workflows.publish'))
+  const canEditWorkflow = allows(activeWorkflowForHeader, 'edit')
+  const canPublishWorkflow = allows(activeWorkflowForHeader, 'publish')
+  const canTestWorkflow = allows(activeWorkflowForHeader, 'test')
+  const usesRestrictedTestConnection = testMode === 'live' && !hasConfirmedWorkspacePermission('credentials.use') &&
+    (testInputDialog && (testInputDialog.entries.length <= 1 || Boolean(testEntry)))
+  const testRequiresPublishedConnections = usesRestrictedTestConnection &&
+    (testPlan.deliveries.some((item) => item.usesCredential) || testPlan.aiNodes.length > 0)
+  const testUsesApprovedTargets = usesRestrictedTestConnection &&
+    (testPlan.deliveries.length > 0 || testRequiresPublishedConnections)
+  const testAiConnectionIssue = usesRestrictedTestConnection
+    ? draftTestAiConnectionIssue(testPlan.aiNodes, testInputDialog.published)
+    : ''
+  const approvedTestTargets = testUsesApprovedTargets ? testInputDialog.approvedTargets || {} : null
+  const testDeliveryUnavailable = approvedTestTargets && (
+    (testRequiresPublishedConnections && !testInputDialog.canvas.workflow.published_version) ||
+    testPlan.deliveries.some(({ kind }) => !(kind === 'email' ? approvedTestTargets.email : approvedTestTargets.discord_channel))
+  )
+  const testRunBlocked = testingWorkflow || testDeliveryNeedsConfirmation || Boolean(testAiConnectionIssue) ||
+    Boolean(testDeliveryUnavailable) || (testMode === 'live' && Boolean(testPlan?.unsupported.length)) ||
+    (testInputDialog?.entries.length > 1 && !testEntry)
   const workspaceMembershipReady =
     workspaceMembership?.workspace_id === workspaceId
-  const canExecuteWorkflow =
-    workspaceMembership?.workspace_id === workspaceId &&
-    (workspaceMembership?.is_owner ||
-      workspaceMembership?.permissions?.includes('workflows.execute'))
+  const canManageTestDelivery = workspaceMembershipReady && workspaceMembership.can_manage_test_delivery
   const canUpdateWorkspace =
     workspaceMembership?.workspace_id === workspaceId &&
     (workspaceMembership?.is_owner ||
@@ -2425,36 +2471,30 @@ export default function AppShell({ session }) {
                     onLogoChange={saveWorkflowLogo}
                     onDelete={deleteWorkflowItem}
                     onDuplicateWorkflow={duplicateWorkflow}
-                    canExecuteWorkflow={hasConfirmedWorkspacePermission(
-                      'workflows.execute',
-                    )}
-                    onToggle={canPublishWorkflow ? toggleWorkflow : undefined}
-                    onMoveToFolder={canEditWorkflow && workflowFoldersReady ? moveWorkflowToFolder : undefined}
+                    onToggle={toggleWorkflow}
+                    onMoveToFolder={workflowFoldersReady ? moveWorkflowToFolder : undefined}
                     onCreateFolder={canCreateWorkflow && workflowFoldersReady ? createWorkflowFolder : undefined}
                     page={workflowPage}
                     pageCount={workflowPageCount}
                     pageSize={workflowPageSize}
                     onPageChange={setWorkflowPage}
                     onAddFolder={canCreateWorkflow && workflowFoldersReady ? () => openFolderNameDialog() : undefined}
-                    onRenameFolder={canEditWorkflow && workflowFoldersReady ? openFolderNameDialog : undefined}
-                    onDeleteFolder={canEditWorkflow && workflowFoldersReady ? setFolderToDelete : undefined}
+                    onRenameFolder={hasConfirmedWorkspacePermission('workflows.update') && workflowFoldersReady ? openFolderNameDialog : undefined}
+                    onDeleteFolder={hasConfirmedWorkspacePermission('workflows.update') && workflowFoldersReady ? setFolderToDelete : undefined}
                   />
                 )}
                 {tab === 'tasks' && (
                   <WorkspaceTasksPage
                     liveRevision={liveUpdates.tasks}
                     executionRevision={liveUpdates.executions}
+                    workflowRevision={liveUpdates.workflows}
                     key={workspaceId}
                     workspaceId={workspaceId}
                     workflows={workflows}
                     members={members}
                     userId={user.id || user.user_id}
                     canManage={hasConfirmedWorkspacePermission('tasks.manage')}
-                    canWork={hasConfirmedWorkspacePermission('tasks.work')}
-                    canExecuteWorkflow={hasConfirmedWorkspacePermission(
-                      'workflows.execute',
-                    )}
-                    canReview={hasConfirmedWorkspacePermission('tasks.review')}
+                    onEditWorkflowDraft={(workflow) => openWorkflow(workflow, true)}
                     onOpenWorkflow={(task) => {
                       setError('')
                       setNotice('')
@@ -2495,14 +2535,16 @@ export default function AppShell({ session }) {
                 )}
                 {tab === 'members' && (
                   <WorkspaceMembersPage
+                    key={workspaceId}
                     roles={workspaceRoles}
                     permissions={workspaceMembership?.permissions || []}
                     canManageRoles={Boolean(
                       workspaceMembership?.can_manage_roles,
                     )}
-                    rolesLoading={rolesLoading}
+                    rolesLoading={rolesLoading && !hasWorkspaceRoleData}
                     onSaveRole={saveWorkspaceRole}
                     onDeleteRole={deleteWorkspaceRole}
+                    onAssignRole={assignWorkspaceRole}
                     canInvite={Boolean(
                       workspaceMembership?.permissions?.includes(
                         'members.invite',
@@ -2589,12 +2631,15 @@ export default function AppShell({ session }) {
                           </button>
                         </form>
                       )}
+                      {canManageTestDelivery && (
+                        <WorkspaceTestDeliverySettings key={workspaceId} workspaceId={workspaceId} />
+                      )}
                       {canManageJoinCode && (
                         <WorkspaceInvitationCode workspaceId={workspaceId} />
                       )}
                       {workspaceMembership?.workspace_id === workspaceId &&
                         !canUpdateWorkspace &&
-                        !canManageJoinCode && (
+                        !canManageJoinCode && !canManageTestDelivery && (
                           <p className="muted">
                             You don't have permission to manage workspace
                             settings.
@@ -2613,7 +2658,7 @@ export default function AppShell({ session }) {
               <button
                 className="back-link"
                 onClick={() => {
-                  if (taskViewer) {
+                  if (taskViewer || window.history.state?.fromTaskDraft) {
                     navigate('workspace', 'tasks', workspaceId)
                     return
                   }
@@ -2624,7 +2669,7 @@ export default function AppShell({ session }) {
                   setTab('workflows')
                 }}
               >
-                &larr; {taskViewer ? 'Tasks' : routeWorkflowVersion && window.history.state?.fromWorkflowVersions ? 'Workflow versions' : 'Workflows'}
+                &larr; {taskViewer || window.history.state?.fromTaskDraft ? 'Tasks' : routeWorkflowVersion && window.history.state?.fromWorkflowVersions ? 'Workflow versions' : 'Workflows'}
               </button>
               <div className="editor-heading">
                 <button
@@ -2660,61 +2705,58 @@ export default function AppShell({ session }) {
                       : `Draft revision ${canvas?.workflow?.revision || selectedWorkflow?.revision || 1}`}
                   </p>
                 </div>
-                {canEditWorkflow && !routeWorkflowVersion && (
+                {activeWorkflowForHeader && !routeWorkflowVersion && (
                   <div className="editor-actions">
-                    <button className="button button-outline button-compact" type="button"
-                      onClick={() => openInputContract()} disabled={!canvas || testingWorkflow}
-                    >Workflow inputs</button>
-                    <button
-                      className="button button-outline button-compact"
-                      type="button"
-                      onClick={async () => {
-                        const saved =
-                          await workflowBuilderRef.current?.saveChanges()
-                        if (saved) setWorkflowAiEditOpen(true)
-                      }}
-                      disabled={!canvas || testingWorkflow}
-                    >
-                      <Icon name="spark" size={14} /> AI Edit
-                    </button>
-                    <button
+                    {canEditWorkflow && (
+                      <>
+                        <button className="button button-outline button-compact" type="button"
+                          onClick={() => openInputContract()} disabled={!canvas || testingWorkflow}
+                        >Workflow inputs</button>
+                        <button
+                          className="button button-outline button-compact"
+                          type="button"
+                          onClick={async () => {
+                            const saved =
+                              await workflowBuilderRef.current?.saveChanges()
+                            if (saved) setWorkflowAiEditOpen(true)
+                          }}
+                          disabled={!canvas || testingWorkflow}
+                        >
+                          <Icon name="spark" size={14} /> AI Edit
+                        </button>
+                      </>
+                    )}
+                    {(canTestWorkflow || showTestStatus) && <button
                       ref={testStatusButton}
                       className="button button-outline button-compact"
                       type="button"
                       onClick={showTestStatus ? () => setTestPanel('expanded') : prepareWorkflowTest}
-                      disabled={!showTestStatus && (testingWorkflow || !canExecuteWorkflow)}
+                      disabled={!showTestStatus && testingWorkflow}
                       aria-expanded={showTestStatus ? false : undefined}
                       title={
                         showTestStatus
                           ? 'Open draft test results'
-                          : !canExecuteWorkflow
-                          ? 'You need workflows.execute permission.'
                           : 'Runs the current draft and can make real external API calls.'
                       }
                     >
                       {showTestStatus
-                        ? `Test ${draftTest.status === 'completed' ? 'passed' : draftTest.status}`
+                        ? `${draftTest.preview ? 'Basic test' : 'Test'} ${draftTest.status === 'completed' ? 'passed' : draftTest.status}`
                         : testingWorkflow && !draftTest ? 'Preparing test…' : 'Test Workflow'}
-                    </button>
-                    <button
+                    </button>}
+                    {canEditWorkflow && <button
                       className="button button-outline button-compact"
                       onClick={() => workflowBuilderRef.current?.saveChanges()}
                       disabled={!workflowDirty || !canvas}
                     >
                       Save
-                    </button>
-                    <button
+                    </button>}
+                    {canPublishWorkflow && <button
                       className="button button-primary button-compact"
                       onClick={publishCurrentWorkflow}
-                      disabled={publishing || !canPublishWorkflow}
-                      title={
-                        !canPublishWorkflow
-                          ? 'You need workflows.publish permission.'
-                          : undefined
-                      }
+                      disabled={publishing}
                     >
                       {publishing ? 'Publishing' : 'Publish'}
-                    </button>
+                    </button>}
                     <WorkflowActions
                       liveUpdates={liveUpdates}
                       workflow={canvas?.workflow || selectedWorkflow}
@@ -2725,27 +2767,21 @@ export default function AppShell({ session }) {
                       onRename={renameWorkflow}
                       onAnalytics={() => setWorkflowAnalyticsOpen(true)}
                       onDelete={deleteWorkflow}
-                      onDuplicate={
-                        canCreateWorkflow ? duplicateWorkflow : undefined
-                      }
-                      canExecuteWorkflow={canExecuteWorkflow}
-                      onToggle={canPublishWorkflow ? toggleWorkflow : undefined}
-                      onFolder={canEditWorkflow && workflowFoldersReady ? moveWorkflowToFolder : undefined}
+                      onDuplicate={duplicateWorkflow}
+                      onToggle={toggleWorkflow}
+                      onFolder={workflowFoldersReady ? moveWorkflowToFolder : undefined}
                       onCreateFolder={canCreateWorkflow && workflowFoldersReady ? createWorkflowFolder : undefined}
                       folders={workflowFolders}
                     />
                   </div>
                 )}
-                {canEditWorkflow && routeWorkflowVersion && !taskViewer && (
+                {allows(activeWorkflowForHeader, 'restore_version') && routeWorkflowVersion && !taskViewer && (
                   <div className="editor-actions">
                     <button
                       className="button button-primary button-compact"
                       type="button"
                       onClick={() => setConfirmRestoreVersion(true)}
-                      disabled={
-                        restoringVersion ||
-                        !workflows.some((item) => item.id === routeWorkflowId)
-                      }
+                      disabled={restoringVersion}
                     >
                       Restore version
                     </button>
@@ -2759,10 +2795,6 @@ export default function AppShell({ session }) {
                   task={taskViewer}
                   canvas={canvas}
                   loading={canvasLoading || Boolean(canvasLoadError) || !canvas}
-                  canExecute={
-                    hasConfirmedWorkspacePermission('tasks.work') &&
-                    taskViewer.assigned_to === (user.id || user.user_id)
-                  }
                   onTaskChange={setTaskViewer}
                   testRun={testRun}
                 />
@@ -2796,7 +2828,9 @@ export default function AppShell({ session }) {
                 />
               )}
               <WorkflowBuilder
+                key={`${routeWorkflowId}:${routeWorkflowVersion || 'draft'}`}
                 ref={workflowBuilderRef}
+                workflowRevision={liveUpdates.workflows}
                 workflowId={routeWorkflowId || selectedWorkflow?.id}
                 workspaceId={workspaceId}
                 canvas={canvas}
@@ -2812,6 +2846,11 @@ export default function AppShell({ session }) {
                   taskViewer && routeWorkflowVersion
                     ? 'Viewing the published version for this task.'
                     : undefined
+                }
+                canUseCredentials={hasConfirmedWorkspacePermission('credentials.use')}
+                canListAiConnections={
+                  hasConfirmedWorkspacePermission('credentials.use') ||
+                  hasConfirmedWorkspacePermission('credentials.manage')
                 }
                 canManageNodeTypes={hasConfirmedWorkspacePermission(
                   'node_types.manage',
@@ -2943,11 +2982,43 @@ export default function AppShell({ session }) {
         >
           <form className="workflow-input-form" onSubmit={runWorkflowTest}>
             <div className="workflow-input-scroll workflow-test-input-scroll">
+              <fieldset className="workflow-test-mode">
+                <legend>Test mode</legend>
+                <div className="workflow-test-mode-options">
+                  {[['preview', 'Basic test'], ['live', 'Live test']].map(([mode, label]) => (
+                    <label key={mode}>
+                      <input type="radio" name="workflow-test-mode" value={mode}
+                        checked={testMode === mode} disabled={testingWorkflow}
+                        onChange={() => {
+                          setTestMode(mode)
+                          setTestDelivery((current) => ({ ...current, confirmed: false }))
+                          setTestInputError('')
+                        }} />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+                <small>{testMode === 'preview'
+                  ? 'Runs workflow logic with sample AI output. No messages are sent.'
+                  : 'Uses connected services and sends to the selected destinations.'}</small>
+                {testAiConnectionIssue && (
+                  <div className="workflow-test-mode-warning" role="status">
+                    <strong>Live AI connection required</strong>
+                    <span>{testAiConnectionIssue}</span>
+                  </div>
+                )}
+                {!testAiConnectionIssue && testRequiresPublishedConnections && !testInputDialog.canvas.workflow.published_version && (
+                  <small role="status">Publish the draft with these connections to run a live test.</small>
+                )}
+              </fieldset>
               {testInputDialog.entries.length > 1 && (
                 <label className="form-field">
                   <span>Start from</span>
                   <select className="form-control form-control-compact" required value={testEntry}
-                    onChange={(event) => setTestEntry(event.target.value)}
+                    onChange={(event) => {
+                      setTestEntry(event.target.value)
+                      setTestDelivery((current) => ({ ...current, mode: 'test', confirmed: false }))
+                    }}
                   >
                     <option value="">Choose an entry trigger</option>
                     {testInputDialog.entries.map((item) => (
@@ -2963,13 +3034,16 @@ export default function AppShell({ session }) {
                   onChange={setTestInput}
                 />
               )}
+              {testMode === 'live' && (testInputDialog.entries.length <= 1 || testEntry) && (
+                <DraftTestDeliveryFields plan={testPlan} value={testDelivery} onChange={setTestDelivery}
+                  approvedTargets={approvedTestTargets} disabled={testingWorkflow || Boolean(testDeliveryUnavailable)} />
+              )}
             </div>
             <div className="workflow-input-footer">
               {testInputError && <p role="alert">{testInputError}</p>}
               <div className="modal-actions workflow-test-input-actions">
-                <small>This test may call connected services.</small>
                 <button className="button button-primary button-compact" type="submit"
-                  disabled={testingWorkflow || (testInputDialog.entries.length > 1 && !testEntry)}
+                  disabled={testRunBlocked}
                 >Run test</button>
               </div>
             </div>

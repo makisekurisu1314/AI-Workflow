@@ -3,6 +3,35 @@ use crate::shared::types::id::{
 };
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug)]
+pub struct AiError {
+    pub code: &'static str,
+    pub provider_http_status: Option<u16>,
+}
+
+impl AiError {
+    pub fn from_provider_status(status: u16) -> Self {
+        let code = match status {
+            401 | 403 => "AI_AUTH_REJECTED",
+            429 => "AI_PROVIDER_RATE_LIMITED",
+            _ => "AI_PROVIDER_FAILED",
+        };
+        Self {
+            code,
+            provider_http_status: Some(status),
+        }
+    }
+}
+
+impl From<&'static str> for AiError {
+    fn from(code: &'static str) -> Self {
+        Self {
+            code,
+            provider_http_status: None,
+        }
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AiFeedbackTag {

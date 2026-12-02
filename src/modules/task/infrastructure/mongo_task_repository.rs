@@ -658,9 +658,11 @@ impl TaskRepository for MongoTaskRepository {
         match change {
             TaskChange::Attach { filename, bytes } => {
                 use sha2::{Digest, Sha256};
-                if !scope.can(actor, Permission::ManageTasks)
-                    && !(task.assigned_to == actor && scope.can(actor, Permission::WorkTasks))
-                {
+                if !crate::modules::task::domain::can_manage_execution(
+                    &scope,
+                    actor,
+                    task.assigned_to,
+                ) {
                     return Err(Error::Forbidden);
                 }
                 if !task.status.runnable() {
@@ -695,9 +697,11 @@ impl TaskRepository for MongoTaskRepository {
                 task.attachments.push(attachment);
             }
             TaskChange::DeleteAttachment { attachment_id } => {
-                if !scope.can(actor, Permission::ManageTasks)
-                    && !(task.assigned_to == actor && scope.can(actor, Permission::WorkTasks))
-                {
+                if !crate::modules::task::domain::can_manage_execution(
+                    &scope,
+                    actor,
+                    task.assigned_to,
+                ) {
                     return Err(Error::Forbidden);
                 }
                 if !task.status.runnable() {

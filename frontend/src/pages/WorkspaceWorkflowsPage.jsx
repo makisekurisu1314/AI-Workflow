@@ -12,11 +12,9 @@ import { api } from '../api'
 
 const importBodyLimit = 8 * 1024 * 1024
 const triggerBadges = {
-  draft: { label: 'Draft', className: 'status-draft' },
   enabled: { label: 'Enabled', className: 'status-live' },
   disabled: { label: 'Disabled', className: 'status-draft' },
-  manual_only: { label: 'Manual only', className: 'status-live' },
-  no_access: { label: 'No access', className: 'status-unavailable' },
+  manual_only: { label: 'Manual only', className: 'status-live', title: 'Published and available to run manually' },
   unavailable: { label: 'Unavailable', className: 'status-unavailable' },
 }
 
@@ -45,7 +43,6 @@ export default function WorkspaceWorkflowsPage({
   onMoveToFolder,
   onCreateFolder,
   onDuplicateWorkflow,
-  canExecuteWorkflow = false,
   page,
   pageCount,
   pageSize,
@@ -273,8 +270,9 @@ export default function WorkspaceWorkflowsPage({
           <div className="workflow-card-grid">
             {visibleWorkflows.map((item, index) => {
               const logoColors = readLogoStyle('workflow', item.id)
-              const status = item.published_version ? item.trigger_status : 'draft'
-              const badge = triggerBadges[status] || triggerBadges.unavailable
+              const isPublished = Boolean(item.published_version)
+              const triggerBadge = triggerBadges[item.trigger_status] || triggerBadges.unavailable
+              const description = item.description || `Revision ${item.revision}`
               return (
                 <article className="reference-workflow-card" key={item.id}>
                   <button
@@ -293,19 +291,18 @@ export default function WorkspaceWorkflowsPage({
                       <Icon name={logoColors.icon || 'spark'} />
                     </span>
                     <strong title={item.name}>{item.name}</strong>
-                    <small
-                      title={
-                        item.description ||
-                        `${item.published_version ? 'Published' : 'Draft'} · revision ${item.revision}`
-                      }
-                    >
-                      {item.description ||
-                        `${item.published_version ? 'Published' : 'Draft'} · revision ${item.revision}`}
-                    </small>
-                    <span className={`status-badge ${badge.className}`}
-                      title={status === 'manual_only' ? 'Published and available to run manually' : undefined}>
-                      <i />
-                      {badge.label}
+                    <small title={description}>{description}</small>
+                    <span className="workflow-card-statuses">
+                      <span className={`status-badge ${isPublished ? 'status-live' : 'status-draft'}`}>
+                        <i />
+                        {isPublished ? 'Published' : 'Draft'}
+                      </span>
+                      {isPublished && (
+                        <span className={`status-badge ${triggerBadge.className}`} title={triggerBadge.title}>
+                          <i />
+                          {triggerBadge.label}
+                        </span>
+                      )}
                     </span>
                   </button>
                   <WorkflowActions
@@ -320,10 +317,7 @@ export default function WorkspaceWorkflowsPage({
                       onRename(item, name, description)
                     }
                     onDelete={onDelete}
-                    onDuplicate={
-                      canCreateWorkflow ? onDuplicateWorkflow : undefined
-                    }
-                    canExecuteWorkflow={canExecuteWorkflow}
+                    onDuplicate={onDuplicateWorkflow}
                     onToggle={onToggle}
                     onTriggerStatusChange={(enabled) =>
                       onTriggerStatusChange(item, enabled)

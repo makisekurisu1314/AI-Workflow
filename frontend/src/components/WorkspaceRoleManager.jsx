@@ -1,6 +1,7 @@
 import { ToggleSwitch } from './ToggleSwitch'
 import { DialogShell } from './DialogShell'
 import { ConfirmationDialog } from './ConfirmationDialog'
+import { FormFeedback } from './FormFeedback'
 import React, { useState } from 'react'
 import { Icon } from './Icon'
 import '../styles/workspace-roles.css'
@@ -88,6 +89,7 @@ export default function WorkspaceRoleManager({
   loading = false,
   onSave,
   onDelete,
+  onAssignRole,
 }) {
   const [editorOpen, setEditorOpen] = useState(false)
   const [editingRole, setEditingRole] = useState(null)
@@ -97,8 +99,14 @@ export default function WorkspaceRoleManager({
   const [dialogError, setDialogError] = useState('')
   const [roleToDelete, setRoleToDelete] = useState(null)
   const [deleteUsage, setDeleteUsage] = useState(null)
+  const [replacementRolesByMember, setReplacementRolesByMember] = useState({})
+  const [reassigning, setReassigning] = useState(false)
+  const [reassignmentErrors, setReassignmentErrors] = useState({})
 
   const visibleRoles = roles
+  const replacementRoles = roles.filter((role) => deleteUsage?.replacement_role_ids?.includes(role.id))
+  const chosenReassignments = (deleteUsage?.members || []).filter((member) =>
+    member.can_reassign && replacementRoles.some((role) => role.id === replacementRolesByMember[member.user_id]))
   const availableSections = roleSections
     .map((section) => ({
       ...section,
@@ -174,14 +182,41 @@ export default function WorkspaceRoleManager({
   }
 
   async function confirmDelete() {
-    setDeleteUsage(null)
     try {
       await onDelete(roleToDelete)
       setRoleToDelete(null)
       setEditorOpen(false)
     } catch (error) {
       if (error.code !== 'ROLE_IN_USE' || !error.details) throw error
+      setReplacementRolesByMember({})
+      setReassignmentErrors({})
       setDeleteUsage(error.details)
+    }
+  }
+
+  async function applyReassignments() {
+    if (reassigning || !chosenReassignments.length) return
+    setReassigning(true)
+    const errors = {}
+    const updatedMembers = new Set()
+    try {
+      for (const { user_id: memberId } of chosenReassignments) {
+        try {
+          await onAssignRole(memberId, replacementRolesByMember[memberId], roleToDelete.id)
+          updatedMembers.add(memberId)
+        } catch (error) {
+          errors[memberId] = error.message || 'Could not change this member’s role.'
+        }
+      }
+      setReassignmentErrors(errors)
+      const memberCount = deleteUsage.member_count - updatedMembers.size
+      setDeleteUsage(memberCount > 0 ? {
+        ...deleteUsage,
+        member_count: memberCount,
+        members: deleteUsage.members.filter((member) => !updatedMembers.has(member.user_id)),
+      } : null)
+    } finally {
+      setReassigning(false)
     }
   }
 
@@ -262,7 +297,72 @@ export default function WorkspaceRoleManager({
         )}
       </div>
 
-      {roleToDelete && (
+      {roleToDelete && deleteUsage && (
+        <DialogShell
+          title={replacementRoles.length ? `Reassign members before deleting “${roleToDelete.name}”` : `Can’t delete “${roleToDelete.name}”`}
+          closeDisabled={reassigning}
+          onClose={() => setRoleToDelete(null)}
+        >
+          <div className="modal-form workspace-action-form">
+            <div className="role-delete-usage">
+              {deleteUsage.member_count > 0 && (
+                <section className="role-delete-group">
+                  <h3>Reassign {deleteUsage.member_count} {deleteUsage.member_count === 1 ? 'member' : 'members'}</h3>
+                  <p>{replacementRoles.length
+                    ? 'Choose a replacement role for each member you can reassign.'
+                    : 'A workspace owner or someone with role assignment access must handle these members.'}</p>
+                  {!!deleteUsage.members.length && <ul className="role-delete-list">{deleteUsage.members.map((member) => (
+                    <li key={member.user_id || member.email}>
+                      <strong>{member.name || member.email}</strong>
+                      {member.name && member.email && <small>{member.email}</small>}
+                      {member.can_reassign && replacementRoles.length > 0 ? (
+                        <select
+                          className="form-control form-control-compact"
+                          aria-label={`New role for ${member.name || member.email}`}
+                          value={replacementRolesByMember[member.user_id] || ''}
+                          disabled={reassigning}
+                          onChange={(event) => {
+                            const roleId = event.target.value
+                            setReplacementRolesByMember((current) => ({ ...current, [member.user_id]: roleId }))
+                          }}
+                        >
+                          <option value="">Choose a role</option>
+                          {replacementRoles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+                        </select>
+                      ) : replacementRoles.length > 0 && <small>Ask a workspace owner to reassign this member.</small>}
+                      <FormFeedback error={reassignmentErrors[member.user_id]} />
+                    </li>
+                  ))}</ul>}
+                  {deleteUsage.member_count > deleteUsage.members.length && <p>Ask a workspace owner to check the remaining members.</p>}
+                </section>
+              )}
+              {deleteUsage.pending_invitation_count > 0 && (
+                <section className="role-delete-group">
+                  <h3>Resolve {deleteUsage.pending_invitation_count} pending {deleteUsage.pending_invitation_count === 1 ? 'invitation' : 'invitations'}</h3>
+                  <p>Revoke these invitations, or reassign the members after they accept.</p>
+                  {!!deleteUsage.pending_invitation_emails.length && <ul className="role-delete-list">{deleteUsage.pending_invitation_emails.map((email) => (
+                    <li key={email}>{email}</li>
+                  ))}</ul>}
+                  {deleteUsage.pending_invitation_count > deleteUsage.pending_invitation_emails.length && <p>Ask a workspace owner to check the remaining invitations.</p>}
+                </section>
+              )}
+            </div>
+            <div className="modal-actions">
+              <button className="button button-outline button-compact" type="button" disabled={reassigning} onClick={() => setRoleToDelete(null)}>
+                Close
+              </button>
+              {replacementRoles.length > 0 && deleteUsage.members.some((member) => member.can_reassign) && (
+                <button className="button button-primary button-compact" type="button"
+                  disabled={reassigning || !chosenReassignments.length} onClick={applyReassignments}>
+                  {reassigning ? 'Saving…' : 'Save role changes'}
+                </button>
+              )}
+            </div>
+          </div>
+        </DialogShell>
+      )}
+
+      {roleToDelete && !deleteUsage && (
         <ConfirmationDialog
           title={`Delete ${roleToDelete.name}?`}
           confirmLabel="Delete role"
@@ -270,29 +370,7 @@ export default function WorkspaceRoleManager({
           onClose={() => setRoleToDelete(null)}
           onConfirm={confirmDelete}
         >
-          {deleteUsage ? (
-            <div role="alert" className="role-delete-usage">
-              {deleteUsage.member_count > 0 && (
-                <section>
-                  <strong>Reassign {deleteUsage.member_count} {deleteUsage.member_count === 1 ? 'member' : 'members'}</strong>
-                  {!!deleteUsage.members.length && <ul>{deleteUsage.members.map((member) => (
-                    <li key={member.email}>{member.name || member.email}{member.name && member.email && ` (${member.email})`}</li>
-                  ))}</ul>}
-                  {deleteUsage.member_count > deleteUsage.members.length && <p>Ask a workspace owner to check the remaining members.</p>}
-                </section>
-              )}
-              {deleteUsage.pending_invitation_count > 0 && (
-                <section>
-                  <strong>Resolve {deleteUsage.pending_invitation_count} pending {deleteUsage.pending_invitation_count === 1 ? 'invitation' : 'invitations'}</strong>
-                  {!!deleteUsage.pending_invitation_emails.length && <ul>{deleteUsage.pending_invitation_emails.map((email) => (
-                    <li key={email}>{email}</li>
-                  ))}</ul>}
-                  <p>Revoke these invitations, or reassign the members after they accept.</p>
-                  {deleteUsage.pending_invitation_count > deleteUsage.pending_invitation_emails.length && <p>Ask a workspace owner to check the remaining invitations.</p>}
-                </section>
-              )}
-            </div>
-          ) : <p>Remove this custom role from the workspace?</p>}
+          <p>Remove this custom role from the workspace?</p>
         </ConfirmationDialog>
       )}
 

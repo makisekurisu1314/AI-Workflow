@@ -81,6 +81,9 @@ impl MongoExecutionRepository {
         if parent.status != WorkflowStatus::Draft {
             return Err(Error::Validation(ValidationError::NotDraft));
         }
+        if !workspace.can(actor, Permission::ReadWorkflows) {
+            return Err(Error::Forbidden);
+        }
         let validated = self
             .snapshot_validator
             .validate(parent, actor, workspace, session)
@@ -214,6 +217,8 @@ impl MongoExecutionRepository {
     ) -> Result<Workspace, Error> {
         let permission = if execution.task_id.is_some() {
             Permission::WorkTasks
+        } else if execution.mode == ExecutionMode::Draft {
+            Permission::UpdateWorkflows
         } else {
             Permission::ExecuteWorkflows
         };
@@ -227,7 +232,7 @@ impl MongoExecutionRepository {
             )
             .await?;
         if execution.mode == ExecutionMode::Draft
-            && !workspace.can(execution.started_by, Permission::UpdateWorkflows)
+            && !workspace.can(execution.started_by, Permission::ReadWorkflows)
         {
             return Err(Error::Forbidden);
         }
@@ -275,11 +280,21 @@ impl MongoExecutionRepository {
         &self,
         execution: &Execution,
         session: &mut ClientSession,
-    ) -> Result<WorkflowVersion, Error> {
-        self.database.collection::<WorkflowVersionDocument>("execution_snapshots")
+    ) -> Result<(WorkflowVersion, bool), Error> {
+        let record = self.database.collection::<Document>("execution_snapshots")
             .find_one(doc! {"execution_id":execution.id.to_string(),"workflow_id":execution.workflow_id.to_string(),"workspace_id":execution.workspace_id.to_string()})
-            .session(session).await.map(|record| record.map(WorkflowVersionDocument::into_domain))
-            .map_err(storage)?.ok_or(Error::NotFound)
+            .session(session).await.map_err(storage)?.ok_or(Error::NotFound)?;
+        let delegated = record
+            .get_bool("delegated_draft_credentials")
+            .unwrap_or(false)
+            || record.get_bool("delegated_draft_ai").unwrap_or(false)
+            || record
+                .get_bool("restricted_draft_delivery")
+                .unwrap_or(false);
+        let snapshot = bson::deserialize_from_document::<WorkflowVersionDocument>(record)
+            .map_err(|_| Error::Storage)?
+            .into_domain();
+        Ok((snapshot, delegated))
     }
 
     async fn load(&self, id: ExecutionId, session: &mut ClientSession) -> Result<Execution, Error> {
@@ -465,9 +480,21 @@ impl ExecutionRepository for MongoExecutionRepository {
             ExecutionSource::Triggered { revision, .. } => Some(revision),
             _ => None,
         };
+        let preview = matches!(
+            &source,
+            ExecutionSource::Draft {
+                delivery: crate::modules::execution::domain::draft_delivery::DraftDelivery::Preview,
+                ..
+            }
+        );
         let mut session = self.transaction.begin().await?;
         let retry = if let ExecutionSource::Retry { id, revision } = source {
             let original = self.load(id, &mut session).await?;
+            if original.mode == ExecutionMode::Draft {
+                return Err(Error::DraftDelivery(
+                    "Start a new test to review its delivery destinations.",
+                ));
+            }
             if original.revision != revision
                 || !matches!(
                     original.status,
@@ -506,7 +533,7 @@ impl ExecutionRepository for MongoExecutionRepository {
             ExecutionSource::Published(version) if version > 0 => {
                 (ExecutionMode::Published, Some(version), None)
             }
-            ExecutionSource::Draft(revision) if revision > 0 && task.is_none() => {
+            ExecutionSource::Draft { revision, .. } if revision > 0 && task.is_none() => {
                 (ExecutionMode::Draft, None, Some(revision))
             }
             _ => return Err(Error::InvalidInput),
@@ -527,13 +554,15 @@ impl ExecutionRepository for MongoExecutionRepository {
                 actor,
                 if task.is_some() {
                     Permission::WorkTasks
+                } else if mode == ExecutionMode::Draft {
+                    Permission::UpdateWorkflows
                 } else {
                     Permission::ExecuteWorkflows
                 },
                 &mut session,
             )
             .await?;
-        if mode == ExecutionMode::Draft && !workspace.can(actor, Permission::UpdateWorkflows) {
+        if mode == ExecutionMode::Draft && !workspace.can(actor, Permission::ReadWorkflows) {
             return Err(Error::Forbidden);
         }
         let mut assignment = if let Some((id, _)) = task {
@@ -548,7 +577,7 @@ impl ExecutionRepository for MongoExecutionRepository {
         let executions = self.database.collection::<ExecutionDocument>("executions");
         if let Some(existing) = executions.find_one(doc! {"workflow_id": workflow.to_string(), "started_by": actor.to_string(), "request_key": &request_key}).session(&mut session).await.map(|record| record.map(ExecutionDocument::into_domain)).map_err(storage)? {
             if existing.archived { return Err(Error::Archived); }
-            if existing.retry_of != retry_of || existing.webhook_body_hash != webhook_body_hash || existing.trigger_revision != trigger_revision || existing.mode != mode || existing.version != version || source_revision.is_some_and(|revision| existing.source_revision != revision) || existing.input != input || entry_node_id.is_some_and(|id| existing.entry_node_id != Some(id)) || existing.task_id != task.map(|(id, _)| id) { return Err(Error::Conflict); }
+            if existing.retry_of != retry_of || existing.webhook_body_hash != webhook_body_hash || existing.trigger_revision != trigger_revision || existing.mode != mode || existing.preview != preview || existing.version != version || source_revision.is_some_and(|revision| existing.source_revision != revision) || existing.input != input || entry_node_id.is_some_and(|id| existing.entry_node_id != Some(id)) || existing.task_id != task.map(|(id, _)| id) { return Err(Error::Conflict); }
             self.accept_webhook_delivery(source, &existing, "duplicate_delivery", &mut session).await?;
             WorkspaceTransaction::commit(&mut session).await?;
             return Ok(existing);
@@ -565,16 +594,21 @@ impl ExecutionRepository for MongoExecutionRepository {
             return Err(Error::Archived);
         }
         let snapshot = if let Some(original) = &retry {
-            self.snapshot(original, &mut session).await?
+            self.snapshot(original, &mut session).await?.0
         } else if let Some(revision) = source_revision {
             self.draft_snapshot(&parent, actor, revision, &workspace, &mut session)
                 .await?
         } else {
             self.database.collection::<WorkflowVersionDocument>("workflow_versions").find_one(doc! {"workflow_id":workflow.to_string(),"workspace_id":parent.workspace_id.to_string(),"version":i64::from(version.ok_or(Error::InvalidInput)?)}).session(&mut session).await.map(|record| record.map(WorkflowVersionDocument::into_domain)).map_err(storage)?.ok_or(Error::NotFound)?
         };
-        let (snapshot, entry_node_id) =
+        let (mut snapshot, entry_node_id) =
             crate::modules::workflow::domain::entry::select(&snapshot, entry_node_id)
                 .map_err(|_| Error::InvalidInput)?;
+        if let ExecutionSource::Draft { delivery, .. } = &source {
+            delivery
+                .apply(&mut snapshot)
+                .map_err(Error::DraftDelivery)?;
+        }
         crate::modules::workflow::domain::input_contract::validate_input(&snapshot.inputs, &input)
             .map_err(Error::InputContract)?;
         if snapshot.nodes.is_empty()
@@ -585,9 +619,63 @@ impl ExecutionRepository for MongoExecutionRepository {
         {
             return Err(Error::Unsupported);
         }
-        if !snapshot.credential_ids.is_empty() && !workspace.can(actor, Permission::UseCredentials)
-        {
-            return Err(Error::Forbidden);
+        use crate::modules::execution::domain::draft_delivery::{
+            DraftDelivery, delivery_field, is_ai_test_node, verify_delegated_delivery,
+        };
+        let use_credentials = workspace.can(actor, Permission::UseCredentials);
+        let delegated_credentials =
+            !preview && !snapshot.credential_ids.is_empty() && !use_credentials;
+        let delegated_ai = !preview
+            && mode == ExecutionMode::Draft
+            && !use_credentials
+            && snapshot.node_definitions.iter().any(is_ai_test_node);
+        let restricted_delivery = !preview
+            && mode == ExecutionMode::Draft
+            && !use_credentials
+            && snapshot
+                .node_definitions
+                .iter()
+                .any(|definition| delivery_field(definition).is_some());
+        if delegated_credentials || delegated_ai || restricted_delivery {
+            if !matches!(
+                &source,
+                ExecutionSource::Draft {
+                    delivery: DraftDelivery::Test { .. },
+                    ..
+                }
+            ) {
+                if mode == ExecutionMode::Draft {
+                    return Err(Error::DraftDelivery(
+                        "This test can use existing credentials only with approved test destinations.",
+                    ));
+                }
+                return Err(Error::Forbidden);
+            }
+            if delegated_credentials || delegated_ai {
+                let published_version = parent.published_version.ok_or(Error::DraftDelivery(
+                    "Publish the workflow with these connections before using them in a restricted test.",
+                ))?;
+                let published = self
+                    .database
+                    .collection::<WorkflowVersionDocument>("workflow_versions")
+                    .find_one(doc! {
+                        "workflow_id": workflow.to_string(),
+                        "workspace_id": parent.workspace_id.to_string(),
+                        "version": i64::from(published_version),
+                    })
+                    .session(&mut session)
+                    .await
+                    .map_err(storage)?
+                    .ok_or(Error::NotFound)?
+                    .into_domain();
+                verify_delegated_delivery(&snapshot, &published, &workspace.test_delivery_targets)
+                    .map_err(Error::DraftDelivery)?;
+            } else {
+                workspace
+                    .test_delivery_targets
+                    .verify_snapshot(&snapshot)
+                    .map_err(Error::DraftDelivery)?;
+            }
         }
         if let ExecutionSource::Triggered {
             activation_revision,
@@ -642,6 +730,7 @@ impl ExecutionRepository for MongoExecutionRepository {
         execution.webhook_body_hash = webhook_body_hash;
         execution.entry_node_id = entry_node_id;
         execution.mode = mode;
+        execution.preview = preview;
         execution.version = version;
         execution.task_id = task.map(|(id, _)| id);
         if let Some(original) = &retry {
@@ -688,6 +777,15 @@ impl ExecutionRepository for MongoExecutionRepository {
                 bson::serialize_to_document(&WorkflowVersionDocument::from(&snapshot))
                     .map_err(|_| Error::Storage)?;
             document.insert("execution_id", execution.id.to_string());
+            if delegated_credentials {
+                document.insert("delegated_draft_credentials", true);
+            }
+            if delegated_ai {
+                document.insert("delegated_draft_ai", true);
+            }
+            if restricted_delivery {
+                document.insert("restricted_draft_delivery", true);
+            }
             self.database
                 .collection::<Document>("execution_snapshots")
                 .insert_one(document)
@@ -876,26 +974,23 @@ impl ExecutionRepository for MongoExecutionRepository {
                 .map(|record| record.map(TaskDocument::into_domain))
                 .map_err(storage)?
                 .ok_or(Error::NotFound)?;
-            if !scope.can(actor, Permission::ManageTasks)
-                && !(task.assigned_to == actor && scope.can(actor, Permission::WorkTasks))
+            if !crate::modules::task::domain::can_manage_execution(&scope, actor, task.assigned_to)
             {
                 return Err(Error::Forbidden);
             }
         } else {
-            let scope = self
-                .transaction
+            self.transaction
                 .workspace(
                     previous.workspace_id,
                     actor,
-                    Permission::ExecuteWorkflows,
+                    if previous.mode == ExecutionMode::Draft {
+                        Permission::UpdateWorkflows
+                    } else {
+                        Permission::ExecuteWorkflows
+                    },
                     &mut session,
                 )
                 .await?;
-            if previous.mode == ExecutionMode::Draft
-                && !scope.can(actor, Permission::UpdateWorkflows)
-            {
-                return Err(Error::Forbidden);
-            }
         }
         if previous.archived {
             return Err(Error::Archived);
@@ -989,7 +1084,7 @@ impl ExecutionRepository for MongoExecutionRepository {
                 }
                 Err(error) => return Err(error),
             };
-            let snapshot = self.snapshot(&current, &mut session).await?;
+            let (snapshot, delegated_test) = self.snapshot(&current, &mut session).await?;
             let scheduled_index = current.schedule(&snapshot, now);
             let Some(index) = scheduled_index else {
                 let pending = current
@@ -1062,16 +1157,53 @@ impl ExecutionRepository for MongoExecutionRepository {
                 }
             };
             let mut credential = None;
-            let mut error = None;
-            if let Some(ExecutionDefinition::Http {
-                credential_field: Some(field),
-                credential_injection: Some(injection),
-                ..
-            }) = &definition.execution
+            let mut delegated_credential = false;
+            let mut error = (current.mode == ExecutionMode::Draft
+                && delegated_test
+                && crate::modules::execution::domain::draft_delivery::delivery_field(&definition)
+                    .is_some()
+                && !workspace
+                    .test_delivery_targets
+                    .allows(&definition, &settings))
+            .then_some("TEST_DESTINATION_UNAVAILABLE");
+            if !current.preview
+                && error.is_none()
+                && let Some(ExecutionDefinition::Http {
+                    credential_field: Some(field),
+                    credential_injection: Some(injection),
+                    ..
+                }) = &definition.execution
             {
-                if !workspace.can(current.started_by, Permission::UseCredentials) {
+                let delegated = if current.mode == ExecutionMode::Draft
+                    && !workspace.can(current.started_by, Permission::UseCredentials)
+                    && workspace
+                        .test_delivery_targets
+                        .allows(&definition, &settings)
+                    && snapshot.nodes.iter().any(|node| {
+                        node.id == current.nodes[index].node_id
+                            && !node.bindings.contains_key(field)
+                            && node.setting.get(field) == settings.get(field)
+                    }) {
+                    self.database
+                        .collection::<Document>("execution_snapshots")
+                        .find_one(doc! {
+                            "execution_id": current.id.to_string(),
+                            "workflow_id": current.workflow_id.to_string(),
+                            "workspace_id": current.workspace_id.to_string(),
+                            "delegated_draft_credentials": true,
+                        })
+                        .projection(doc! { "_id": 1 })
+                        .session(&mut session)
+                        .await
+                        .map_err(storage)?
+                        .is_some()
+                } else {
+                    false
+                };
+                if !workspace.can(current.started_by, Permission::UseCredentials) && !delegated {
                     error = Some("CREDENTIAL_ACCESS_DENIED");
                 } else {
+                    delegated_credential = delegated;
                     credential = self.database.collection::<CredentialDocument>("credentials").find_one(doc! {"id": settings.get(field).and_then(Value::as_str).unwrap_or(""), "workspace_id": current.workspace_id.to_string(), "deleted": false}).session(&mut session).await.map(|record| record.map(CredentialDocument::into_domain)).map_err(storage)?;
                     if credential.as_ref().is_none_or(|item| {
                         item.kind != injection.kind() || item.encrypted_secret.is_none()
@@ -1136,6 +1268,7 @@ impl ExecutionRepository for MongoExecutionRepository {
                 settings,
                 variables,
                 credential,
+                delegated_credential,
                 lease_id,
                 lease_until,
             })));

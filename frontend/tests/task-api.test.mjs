@@ -41,7 +41,7 @@ const task = { id: 't', revision: 7, title: 'Send update', description: '', prio
 
 test('task editing and reassignment send current revision and correct fields', async () => {
   const requests = []
-  const props = { task: { ...task }, canManage: true, userId: 'u', assignees: [{ user_id: 'u' }, { user_id: 'v' }], reviewers: [{ user_id: 'r' }], selectedAttachments: [], onSelectAttachments() {}, setBusy() {}, onChange(updated) { props.task = updated } }
+  const props = { task: { ...task, allowed_actions: ['edit', 'assign'] }, assignmentRequirement: false, assignees: [{ user_id: 'u' }, { user_id: 'v' }], reviewers: [{ user_id: 'r' }], selectedAttachments: [], onSelectAttachments() {}, setBusy() {}, onChange(updated) { props.task = updated } }
   const view = await mount('components/TaskDetailsTools.jsx', 'TaskDetailsTools', props, async (path, options) => { requests.push({ path, options }); return options ? { ...props.task, revision: props.task.revision + 1 } : [] })
   await view.flush()
   button(view.render(), 'Edit task').props.onClick()
@@ -57,8 +57,8 @@ test('task editing and reassignment send current revision and correct fields', a
 
 test('attachments upload raw bytes, select for submission and protect submitted files', async () => {
   const requests = []
-  const file = { id: 'a', filename: 'result.txt', size: 10, uploaded_by: 'u' }
-  const props = { task: { ...task, status: 'in_progress', attachments: [file] }, canManage: true, canWork: true, userId: 'u', assignees: [], reviewers: [], selectedAttachments: [], onSelectAttachments(ids) { props.selectedAttachments = ids }, setBusy() {}, onChange(updated) { props.task = updated } }
+  const file = { id: 'a', filename: 'result.txt', size: 10, uploaded_by: 'u', allowed_actions: ['delete'] }
+  const props = { task: { ...task, status: 'in_progress', attachments: [file], allowed_actions: ['attach', 'submit'] }, assignees: [], reviewers: [], selectedAttachments: [], onSelectAttachments(ids) { props.selectedAttachments = ids }, setBusy() {}, onChange(updated) { props.task = updated } }
   const view = await mount('components/TaskDetailsTools.jsx', 'TaskDetailsTools', props, async (path, options) => { requests.push({ path, options }); return options ? props.task : [] })
   await view.flush()
   nodes(view.render(), (node) => node.type === 'input' && node.props.type === 'checkbox')[0].props.onChange({ target: { checked: true } })
@@ -74,6 +74,7 @@ test('attachments upload raw bytes, select for submission and protect submitted 
   assert.equal(requests.at(-1).options.method, 'DELETE')
   assert.equal(JSON.parse(requests.at(-1).options.body).revision, 7)
   props.task.submissions = [{ attachment_ids: ['a'] }]
+  file.allowed_actions = []
   assert.equal(nodes(view.render(), (node) => node.type === 'button' && text(node) === 'Delete').length, 0)
 })
 
@@ -84,11 +85,13 @@ test('viewer estimates without executing, then executes with identical input and
     amount: { label: 'Amount', kind: 'number', required: true, default: 10 },
     confirm: { label: 'Confirm', kind: 'boolean' },
   } }
-  const props = { task: { ...task }, canvas, canExecute: true, loading: false, onTaskChange(updated) { props.task = updated } }
+  const props = { task: { ...task, allowed_actions: ['execute'] }, canvas, loading: false, onTaskChange(updated) { props.task = updated } }
   const view = await mount('components/TaskWorkflowExecution.jsx', 'TaskWorkflowExecution', props, async (path, options) => {
     requests.push({ path, options })
     if (!options) return props.task
-    return path.endsWith('/estimate') ? { prediction: { min_ms: 10, max_ms: 20, expected_ms: 15, basis: 'baseline' }, nodes: [] } : { id: 'e', status: 'queued' }
+    if (path.endsWith('/estimate')) return { prediction: { min_ms: 10, max_ms: 20, expected_ms: 15, basis: 'baseline' }, nodes: [] }
+    props.task = { ...props.task, status: 'in_progress', active_execution_count: 1, current_execution_id: 'e', allowed_actions: ['open_workflow'] }
+    return { id: 'e', status: 'queued' }
   })
   await view.flush()
   const fields = nodes(view.render(), (node) => node.type?.name === 'WorkflowRunInputFields')[0].props
@@ -108,9 +111,8 @@ test('viewer estimates without executing, then executes with identical input and
   const execute = requests.find((request) => request.path.endsWith('/executions'))
   assert.equal(JSON.parse(execute.options.body).revision, 7)
   assert.deepEqual(JSON.parse(execute.options.body).input, expectedInput)
-  assert.equal(button(view.render(), 'Execute workflow').props.disabled, true)
-  props.canExecute = false
-  assert.equal(button(view.render(), 'Estimate time').props.disabled, true)
+  assert.equal(nodes(view.render(), (node) => node.type === 'button' && text(node) === 'Execute workflow').length, 0)
+  assert.equal(nodes(view.render(), (node) => node.type === 'button' && text(node) === 'Estimate time').length, 0)
 })
 
 function mockTaskWindow(t) {
@@ -138,7 +140,8 @@ test('batch task creation has multiple assignees and a stable retry key', async 
   mockTaskWindow(t)
   const requests = []
   const roles = [
-    { id: 'worker', permissions: ['tasks.work', 'workflows.read'] },
+    { id: 'worker', permissions: ['tasks.work', 'workflows.read', 'credentials.use'] },
+    { id: 'worker-no-credentials', permissions: ['tasks.work', 'workflows.read'] },
     { id: 'reviewer', permissions: ['tasks.review', 'workflows.read'] },
     { id: 'no-workflow-access', permissions: ['tasks.work'] },
   ]
@@ -147,10 +150,12 @@ test('batch task creation has multiple assignees and a stable retry key', async 
     { user_id: 'v', name: 'Second worker', role_id: 'worker' },
     { user_id: 'r', name: 'Reviewer', role_id: 'reviewer' },
     { user_id: 'x', name: 'Restricted worker', role_id: 'no-workflow-access' },
+    { user_id: 'y', name: 'Worker without credential access', role_id: 'worker-no-credentials' },
   ]
   const props = { workspaceId: 'w', workflows: [{ id: 'wf', published_version: 3, name: 'Workflow' }], members, userId: 'u', canManage: true }
   const view = await mount('pages/WorkspaceTasksPage.jsx', 'WorkspaceTasksPage', props, async (path, options) => {
     if (path === '/api/workspaces/w/roles') return roles
+    if (path === '/api/workflows/wf/versions/3') return { credential_ids: ['credential'] }
     if (options?.method === 'POST') {
       requests.push({ path, options })
       throw new Error('Try again')
@@ -162,6 +167,8 @@ test('batch task creation has multiple assignees and a stable retry key', async 
     button(view.render(), 'New task').props.onClick()
     field(view.render(), 'Title').props.onChange({ target: { value: 'Batch' } })
     field(view.render(), 'Published workflow').props.onChange({ target: { value: 'wf' } })
+    await view.flush()
+    assert.ok(text(view.render()).includes('Only members with Use credentials permission can be assigned.'))
     nodes(view.render(), (node) => node.props.className === 'workspace-task-batch-toggle')[0].props.onChange(true)
     const choices = nodes(view.render(), (node) => node.props.className === 'workspace-task-assignee-option')
     const names = choices.map((choice) => text(nodes(choice, (node) => node.type === 'strong')[0]))
@@ -185,7 +192,7 @@ test('batch task creation has multiple assignees and a stable retry key', async 
 test('my task views use role filters and submissions include selected attachments', async (t) => {
   mockTaskWindow(t)
   const requests = []
-  const current = { ...task, status: 'in_progress', workflow_id: 'wf', current_execution_id: 'e', attachments: [{ id: 'a', filename: 'proof.txt' }] }
+  const current = { ...task, status: 'in_progress', workflow_id: 'wf', current_execution_id: 'e', allowed_actions: ['submit'], attachments: [{ id: 'a', filename: 'proof.txt' }] }
   const props = { workspaceId: 'w', workflows: [], members: [], userId: 'u', canWork: true, canReview: true }
   const view = await mount('pages/WorkspaceTasksPage.jsx', 'WorkspaceTasksPage', props, async (path, options) => {
     requests.push({ path, options })
@@ -230,19 +237,59 @@ test('execution history supports pagination and opens results', async () => {
   assert.ok(text(view.render()).includes('sent'))
 })
 
+test('task execution actions come from the backend response', async () => {
+  const props = { task, selectedAttachments: [] }
+  let allowedActions = ['cancel']
+  const view = await mount('components/TaskDetailsTools.jsx', 'TaskDetailsTools', props, async (path) => {
+    if (path === '/api/executions/e') return { id: 'e', task_id: task.id, status: 'running', allowed_actions: allowedActions }
+    if (path.startsWith('/api/executions/')) return {}
+    return [{ id: 'e', status: 'running' }]
+  })
+  try {
+    await view.flush()
+    await button(view.render(), 'View result').props.onClick()
+    assert.ok(button(view.render(), 'Cancel execution'))
+    allowedActions = []
+    await button(view.render(), 'View result').props.onClick()
+    assert.equal(nodes(view.render(), (node) => node.type === 'button' && text(node) === 'Cancel execution').length, 0)
+  } finally { view.dispose() }
+})
+
 test('task details open in a separate tabbed window and leave list cards compact', async (t) => {
   mockTaskWindow(t)
-  const current = { ...task, workflow_id: 'wf', workflow_version: 1, submissions: [], attachments: [] }
-  const view = await mount('pages/WorkspaceTasksPage.jsx', 'WorkspaceTasksPage', { workspaceId: 'w', workflows: [], members: [], userId: 'u', canWork: true }, async (path) => path === '/api/tasks/t' ? current : { items: [current], total: 1 })
+  const current = { ...task, workflow_id: 'wf', workflow_version: 1, allowed_actions: ['open_workflow'], submissions: [], attachments: [] }
+  let workflow = { id: 'wf', name: 'Invoice', published_version: 2, allowed_actions: ['edit'] }
+  const opened = []
+  const props = {
+    workspaceId: 'w', workflows: [], members: [], userId: 'u',
+    onOpenWorkflow: (item) => opened.push(item.workflow_version),
+    onEditWorkflowDraft: (item) => opened.push(item.id),
+  }
+  const view = await mount('pages/WorkspaceTasksPage.jsx', 'WorkspaceTasksPage', props, async (path) => {
+    if (path === '/api/tasks/t') return current
+    if (path === '/api/workflows/wf') return workflow
+    return { items: [current], total: 1 }
+  })
   try {
     await view.flush()
     await new Promise((resolve) => setTimeout(resolve, 280))
     await nodes(view.render(), (node) => node.props?.className === 'workspace-task-summary')[0].props.onClick()
+    await view.flush()
     const window = nodes(view.render(), (node) => node.type === 'dialog-shell' && node.props.dialogClassName?.includes('task-detail-window'))[0]
     assert.ok(window, 'Task uses the detail window')
     const card = nodes(view.render(), (node) => node.type === 'article')[0]
     assert.equal(nodes(card, (node) => node.props?.className === 'workspace-task-detail').length, 0)
     assert.equal(nodes(window, (node) => node.props?.role === 'tab').length, 4)
+    assert.match(text(window), /Task uses version 1/)
+    button(view.render(), 'Edit workflow draft').props.onClick()
+    await button(view.render(), 'Open workflow').props.onClick()
+    assert.deepEqual(opened, ['wf', 1])
+    workflow = { ...workflow, published_version: 3, allowed_actions: [] }
+    props.workflowRevision = 1
+    await view.flush()
+    assert.equal(nodes(view.render(), (node) => node.type === 'button' && text(node) === 'Edit workflow draft').length, 0)
+    await button(view.render(), 'Open workflow').props.onClick()
+    assert.deepEqual(opened, ['wf', 1, 1])
     button(view.render(), 'Attachments0').props.onClick()
     assert.equal(nodes(view.render(), (node) => node.type === 'task-tools')[0].props.activeTab, 'attachments')
     button(view.render(), 'Done').props.onClick()

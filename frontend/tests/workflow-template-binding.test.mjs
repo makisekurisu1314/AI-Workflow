@@ -1,8 +1,12 @@
+import { mergeDraftCanvas } from '../src/utils/workflowCanvasMerge.js'
+import { centeredNodePosition, connectionPreviewPath, nodeDragAlignment, positionFromPointer, sameCanvasContent } from '../src/utils/workflowCanvasGeometry.js'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import test from 'node:test'
 import { buildWorkflowInput, declaredWorkflowInputs, outputMayBeUnavailable, suggestMissingWorkflowInputs, switchWorkflowInputMode } from '../src/utils/workflowRunInputs.js'
-import { event, field, mount, nodes } from './helpers/component-harness.mjs'
+import { event, field, mount, nodes, text } from './helpers/component-harness.mjs'
+import { draftDeliveryPlan, draftTestAiConnectionIssue, initialDraftTestDelivery } from '../src/utils/draftTestDelivery.js'
+import { prepareCanvasSave, removeCanvasNodes } from '../src/utils/workflowCanvasSave.js'
 import {
   fetchRecentNodeOutputs,
   matchesDataReference,
@@ -10,6 +14,263 @@ import {
   resolveTextReference,
   textReferenceExpression,
 } from '../src/utils/workflowTextReferences.js'
+
+test('node alignment snaps nearby edges and centers and releases outside the screen-pixel threshold', () => {
+  const box = { left: 100, right: 250, top: 100, bottom: 200 }
+  const column = { left: 94, right: 250, top: 260, bottom: 360 }
+  const row = { left: 295, right: 445, top: 114, bottom: 194 }
+  assert.deepEqual(nodeDragAlignment(box, [column, row]), {
+    dx: 0,
+    dy: 4,
+    guides: [
+      { x1: 250, x2: 250, y1: 96, y2: 368 },
+      { x1: 92, x2: 453, y1: 154, y2: 154 },
+    ],
+  })
+  const outsideSnapRange = { left: 107, right: 257, top: 260, bottom: 360 }
+  const distant = { left: 100, right: 250, top: 500, bottom: 600 }
+  assert.deepEqual(nodeDragAlignment(box, [outsideSnapRange, distant]), { dx: 0, dy: 0, guides: [] })
+})
+
+test('node drops place the card center under the pointer on a zoomed canvas', () => {
+  const stage = { getBoundingClientRect: () => ({ left: 20, top: 30 }) }
+  const pointer = positionFromPointer({ clientX: 415, clientY: 291 }, stage, 1.5, { x: 95, y: 36 })
+  assert.deepEqual(pointer, { x: 200, y: 150 })
+  assert.deepEqual(centeredNodePosition(pointer), { x: 105, y: 84 })
+  assert.deepEqual(centeredNodePosition(pointer, 190, 160), { x: 105, y: 70 })
+})
+
+test('a dragged connection starts at the output port and ends at the cursor or snap point', () => {
+  const output = { x: 120, y: 40 }
+  const end = { x: 200, y: 40 }
+  assert.equal(connectionPreviewPath(output, end), 'M 120 40 C 160 40 160 40 200 40')
+  assert.equal(connectionPreviewPath(output, end, 'left'), 'M 120 40 C 80 40 240 40 200 40')
+  assert.match(connectionPreviewPath(output, { x: 160, y: 90 }, 'bottom'), / 160 90$/)
+})
+
+test('collaboration merges edits on separate nodes and parameters against the latest revision', () => {
+  const base = {
+    workflow: { revision: 5 },
+    nodes: [
+      { id: 'a', name: 'Email', setting: { subject: 'before', body: 'before' }, bindings: {} },
+      { id: 'b', name: 'Discord', setting: { message: 'before' }, bindings: {} },
+    ],
+    edges: [],
+  }
+  const local = structuredClone(base)
+  const remote = structuredClone(base)
+  local.nodes[0].setting.subject = 'local subject'
+  remote.nodes[0].setting.body = 'remote body'
+  remote.nodes[1].setting.message = 'remote message'
+  remote.workflow.revision = 6
+
+  const result = mergeDraftCanvas(base, local, remote)
+  assert.deepEqual(result.conflicts, [])
+  assert.equal(result.canvas.workflow.revision, 6)
+  assert.deepEqual(result.canvas.nodes[0].setting, { subject: 'local subject', body: 'remote body' })
+  assert.equal(result.canvas.nodes[1].setting.message, 'remote message')
+})
+
+test('collaboration retains the local field on conflict without dropping unrelated remote edits', () => {
+  const base = { workflow: { revision: 5 }, nodes: [
+    { id: 'mail', name: 'Email', setting: { body: 'before', subject: 'before' }, bindings: {} },
+  ], edges: [] }
+  const local = structuredClone(base)
+  const remote = structuredClone(base)
+  local.nodes[0].setting.body = 'local body'
+  delete remote.nodes[0].setting.body
+  remote.nodes[0].bindings.body = { source: 'input', field: 'message' }
+  remote.nodes[0].setting.subject = 'remote subject'
+  remote.workflow.revision = 6
+
+  const result = mergeDraftCanvas(base, local, remote)
+  assert.deepEqual(result.conflicts.map(({ label }) => label), ['Email · body'])
+  assert.deepEqual(result.canvas.nodes[0].setting, { body: 'local body', subject: 'remote subject' })
+  assert.equal(result.canvas.nodes[0].bindings.body, undefined)
+})
+
+test('receiving a draft with reordered setting keys does not make it dirty again', () => {
+  const local = { nodes: [{ id: 'mail', setting: { subject: 'A', body: 'B' } }], edges: [] }
+  const remote = { nodes: [{ id: 'mail', setting: { body: 'B', subject: 'A' } }], edges: [] }
+  assert.equal(sameCanvasContent(local, remote), true)
+})
+
+test('deleting nodes removes only their references from downstream variables', () => {
+  const output = (node_id) => ({ source: 'node_output', node_id, field: 'text' })
+  const literal = { source: 'literal', value: 'Invoice: ' }
+  const input = { source: 'input', field: 'invoice' }
+  const target = {
+    id: 'target',
+    bindings: {
+      text: { source: 'template', parts: [literal, output('old'), output('keep'), input] },
+      body: { source: 'template', parts: [output('old')] },
+      amount: output('old'),
+      subject: input,
+    },
+  }
+  const canvas = {
+    nodes: [{ id: 'old' }, { id: 'keep' }, target],
+    edges: [
+      { source_node_id: 'old', target_node_id: 'target' },
+      { source_node_id: 'keep', target_node_id: 'target' },
+    ],
+  }
+  const updated = removeCanvasNodes(canvas, new Set(['old']))
+  assert.deepEqual(updated.nodes.map(({ id }) => id), ['keep', 'target'])
+  assert.deepEqual(updated.edges, [canvas.edges[1]])
+  assert.deepEqual(updated.nodes[1].bindings, {
+    text: { source: 'template', parts: [literal, output('keep'), input] },
+    subject: input,
+  })
+  assert.equal(canvas.nodes[2].bindings.text.parts.length, 4)
+})
+
+test('replacing an upstream node saves the final edges and variable references together', () => {
+  const targetId = '01M6BOMTDX9GEYF547TE8G88SH'
+  const source = { id: 'local-replacement' }
+  const target = {
+    id: targetId,
+    setting: { body: 'old literal', subject: 'Invoice' },
+    bindings: {
+      body: { source: 'template', parts: [
+        { source: 'literal', value: 'Invoice: ' },
+        { source: 'node_output', node_id: source.id, field: 'text' },
+      ] },
+      amount: { source: 'node_output', node_id: source.id, field: 'total' },
+    },
+  }
+  const canvas = {
+    nodes: [source, target],
+    edges: [{ id: 'local-edge', source_node_id: source.id, target_node_id: targetId, source_port: 'out', target_port: 'in' }],
+  }
+  const { body, nodeId, edgeId } = prepareCanvasSave(canvas, 12)
+  assert.equal(body.revision, 12)
+  assert.equal(body.nodes[1].id, targetId)
+  const replacementId = nodeId(source.id)
+  assert.match(replacementId, /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/)
+  assert.equal(body.nodes[0].id, replacementId)
+  assert.equal(body.nodes[1].bindings.body.parts[1].node_id, replacementId)
+  assert.equal(body.nodes[1].bindings.amount.node_id, replacementId)
+  assert.equal(body.edges[0].source_node_id, replacementId)
+  assert.equal(body.edges[0].id, edgeId('local-edge'))
+  assert.deepEqual(body.nodes[1].setting, { subject: 'Invoice' })
+  assert.equal(target.bindings.amount.node_id, source.id)
+})
+
+test('draft test shows only destinations reachable from the selected trigger', () => {
+  const canvas = {
+    nodes: [
+      { id: 'email', name: 'Send invoice', node_type: 'email_send', node_type_version: 1, setting: { to: 'customer@example.com' } },
+      { id: 'discord', name: 'Notify team', node_type: 'discord_send_message', node_type_version: 1, bindings: { channel_id: { source: 'input', field: 'channel' } } },
+      { id: 'ai', name: 'Generate text', node_type: 'ai_generate_text', node_type_version: 1, setting: { connection: 'approved-ai' } },
+    ],
+    edges: [
+      { source_node_id: 'invoice-entry', target_node_id: 'email' },
+      { source_node_id: 'invoice-entry', target_node_id: 'ai' },
+      { source_node_id: 'discord-entry', target_node_id: 'discord' },
+    ],
+    node_definitions: [
+      { node_type: 'email_send', version: 1, execution: { kind: 'email' } },
+      { node_type: 'discord_send_message', version: 1, builtin: true, execution: { kind: 'http' } },
+      { node_type: 'ai_generate_text', version: 1, builtin: true, execution: { kind: 'ai_text' } },
+    ],
+  }
+  assert.deepEqual(draftDeliveryPlan(canvas, 'invoice-entry').deliveries, [
+    { id: 'email', name: 'Send invoice', kind: 'email', target: 'customer@example.com', usesCredential: false },
+  ])
+  assert.equal(draftDeliveryPlan(canvas, 'discord-entry').deliveries[0].target, null)
+  assert.deepEqual(draftDeliveryPlan(canvas, 'invoice-entry').aiNodes.map((node) => node.id), ['ai'])
+  assert.deepEqual(draftDeliveryPlan(canvas, 'discord-entry').aiNodes, [])
+})
+
+test('draft test distinguishes a default AI connection from an unpublished connection change', () => {
+  const node = { id: 'ai', name: 'Generate text', node_type: 'ai_generate_text', node_type_version: 1, setting: { connection: 'draft-ai' } }
+  const published = { version: 4, nodes: [{ ...node, setting: { connection: 'published-ai' } }] }
+  assert.match(draftTestAiConnectionIssue([{ ...node, setting: {} }], published), /select a named AI connection/)
+  assert.match(draftTestAiConnectionIssue([node], published), /missing from published version 4/)
+  assert.equal(draftTestAiConnectionIssue(published.nodes, published), '')
+})
+
+test('draft test prefills Workspace destinations ahead of remembered addresses', () => {
+  const remembered = { email: 'previous@example.com', discordChannel: '7890' }
+  assert.deepEqual(initialDraftTestDelivery({ email: 'qa@example.com', discord_channel: '1234' }, remembered, 'user@example.com'), {
+    mode: 'test', email: 'qa@example.com', discordChannel: '1234', confirmed: false,
+  })
+  assert.equal(initialDraftTestDelivery({ email: null }, remembered, 'user@example.com').email, remembered.email)
+  assert.equal(initialDraftTestDelivery({}, {}, 'user@example.com').email, 'user@example.com')
+})
+
+test('restricted draft test shows approved destinations without a recipient editor', async () => {
+  const view = await mount('components/DraftTestDeliveryFields.jsx', 'DraftTestDeliveryFields', {
+    plan: { deliveries: [
+      { id: 'mail', kind: 'email', name: 'Send email', target: 'customer@example.com' },
+      { id: 'discord', kind: 'discord', name: 'Post to Discord', target: '5678' },
+    ], unsupported: [] },
+    value: { mode: 'test', confirmed: false },
+    approvedTargets: { email: 'qa@example.com', discord_channel: '1234' },
+  })
+  try {
+    const panel = await view.flush()
+    assert.match(text(panel), /Workspace test destinations/)
+    assert.equal(nodes(panel, (node) => node.type === 'select').length, 0)
+    assert.match(text(panel), /qa@example.com/)
+    assert.match(text(panel), /Channel 1234/)
+    assert.doesNotMatch(text(panel), /customer@example.com|5678/)
+    const confirmations = nodes(panel, (node) => node.props.type === 'checkbox')
+    assert.equal(confirmations.length, 1)
+    assert.equal(confirmations[0].props.required, undefined)
+  } finally {
+    view.dispose()
+  }
+})
+
+test('AI nodes preserve their connection without fetching the list for a restricted member', async () => {
+  const requests = []
+  const saves = []
+  const view = await mount('components/WorkflowNodeInspector.jsx', 'WorkflowNodeInspector', {
+    workspaceId: 'workspace',
+    node: { id: 'ai', name: 'Generate text', node_type: 'generate_text', setting: { connection: 'saved-ai' } },
+    definition: { category: 'ai', fields: [{ key: 'connection', kind: 'string', label: 'AI connection' }] },
+    onSave: (_, changes) => saves.push(changes),
+  }, async (path) => {
+    requests.push(path)
+    return []
+  })
+  try {
+    const panel = await view.flush()
+    assert.deepEqual(requests, [])
+    assert.match(text(panel), /Saved AI connection/)
+    await nodes(panel, (item) => item.type === 'form')[0].props.onSubmit(event)
+    assert.equal(saves[0].setting.connection, 'saved-ai')
+  } finally {
+    view.dispose()
+  }
+})
+
+test('choosing a named AI connection immediately replaces an old dynamic binding', async () => {
+  const saves = []
+  const view = await mount('components/WorkflowNodeInspector.jsx', 'WorkflowNodeInspector', {
+    workspaceId: 'workspace',
+    canListAiConnections: true,
+    node: {
+      id: 'ai', name: 'Generate text', node_type: 'ai_generate_text', setting: {},
+      bindings: { connection: { source: 'input', field: 'legacy_connection' } },
+    },
+    definition: { category: 'ai', fields: [{ key: 'connection', kind: 'string', label: 'AI connection' }] },
+    onSave: (_, changes) => saves.push(changes),
+  }, async (path) => path.endsWith('/connections')
+    ? [{ id: 'named-ai', name: 'Workspace Gemini', model: 'gemini', enabled: true }]
+    : {})
+  try {
+    const panel = await view.flush()
+    const selector = nodes(panel, (node) => node.props.name === 'ai-connection')[0]
+    selector.props.onChange({ target: { value: 'named-ai' } })
+    assert.equal(saves[0].setting.connection, 'named-ai')
+    assert.equal(saves[0].bindings.connection, undefined)
+  } finally {
+    view.dispose()
+  }
+})
 
 test('the existing invoice workflow opens in the text editor and retains its binding format', async () => {
   const example = JSON.parse(await fs.readFile(
@@ -206,9 +467,13 @@ test('nested output browsing uses declared fields and encodes keys from recent J
   ])
 })
 
-test('recent output samples skip unexecuted branches', async () => {
+test('recent output samples skip unexecuted branches and basic test samples', async () => {
   const replies = {
-    '/api/workflows/w/test-runs?limit=4': [{ id: 'new', status: 'completed', created_at: '2026-11-29' }],
+    '/api/workflows/w/test-runs?limit=4': [
+      { id: 'preview', status: 'completed', created_at: '2026-11-30', preview: true },
+      { id: 'new', status: 'completed', created_at: '2026-11-29' },
+    ],
+    '/api/executions/preview': { nodes: [{ node_id: 'n', status: 'completed', output: { record: { amount: 99 } } }] },
     '/api/workflows/w/executions?limit=4': [{ id: 'old', status: 'completed', created_at: '2026-11-28' }],
     '/api/executions/new': { nodes: [{ node_id: 'n', status: 'skipped', output: {} }] },
     '/api/executions/old': { nodes: [{ node_id: 'n', status: 'completed', output: { record: { amount: 4 } } }] },
@@ -237,12 +502,15 @@ test('free text accepts templates and typed parameters bind only compatible prev
     id: 'target',
     node_type: 'request',
     name: 'Request',
-    setting: { count: 10, enabled: false, items: [], method: 'POST' },
+    setting: { count: 10, enabled: false, items: [], method: 'POST', credential_id: 'saved-connection' },
     bindings: { body: existing },
   }
   const calls = []
+  const requests = []
   const view = await mount('components/WorkflowNodeInspector.jsx', 'WorkflowNodeInspector', {
     node,
+    workspaceId: 'workspace',
+    canUseCredentials: false,
     definition: { fields, execution: { credential_field: 'credential_id' } },
     nodes: [earlier, source, node],
     edges: [
@@ -258,9 +526,14 @@ test('free text accepts templates and typed parameters bind only compatible prev
       version: 1,
     }],
     onSave: (_, changes) => calls.push(changes),
+  }, async (path) => {
+    requests.push(path)
+    return []
   })
   try {
     const panel = await view.flush()
+    assert.match(text(panel), /You need Use credentials permission to change this/)
+    assert.deepEqual(requests, [])
     const editors = nodes(panel, (item) => item.type?.name === 'WorkflowTextEditor')
     assert.deepEqual(editors.map((editor) => editor.props.label), ['Recipient', 'URL'])
     const helpToggle = nodes(panel, (item) => item.props?.className === 'workflow-variable-help-toggle')
@@ -302,7 +575,7 @@ test('free text accepts templates and typed parameters bind only compatible prev
       enabled: { source: 'node_output', node_id: 'previous', field: 'boolean' },
       items: { source: 'node_output', node_id: 'previous', field: 'array' },
     })
-    assert.deepEqual(calls[0].setting, { method: 'POST' })
+    assert.deepEqual(calls[0].setting, { method: 'POST', credential_id: 'saved-connection' })
   } finally {
     view.dispose()
   }

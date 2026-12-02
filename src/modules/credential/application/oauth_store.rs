@@ -6,7 +6,9 @@ use crate::{
             oauth::{AuthorizationSession, OAuthMetadata},
         },
     },
-    shared::types::id::{CredentialId, OAuthAuthorizationId, UserId, WorkspaceId},
+    shared::types::id::{
+        CredentialId, ExecutionId, NodeId, OAuthAuthorizationId, UserId, WorkspaceId,
+    },
 };
 
 #[derive(Debug)]
@@ -27,6 +29,14 @@ pub enum AccessClaim {
     Ready(Credential),
     Refresh(Credential),
     Busy,
+}
+
+#[derive(Clone, Copy)]
+pub struct CredentialExecutionGrant<'a> {
+    pub(crate) execution_id: ExecutionId,
+    pub(crate) node_id: NodeId,
+    pub(crate) lease_id: &'a str,
+    pub(crate) credential_field: &'a str,
 }
 
 #[async_trait::async_trait]
@@ -65,6 +75,7 @@ pub trait OAuthStore: Send + Sync {
         actor: UserId,
         id: CredentialId,
         force: Option<i64>,
+        grant: Option<CredentialExecutionGrant<'_>>,
     ) -> Result<AccessClaim, OAuthError>;
     async fn refreshed(
         &self,
@@ -75,6 +86,7 @@ pub trait OAuthStore: Send + Sync {
         secret: EncryptedSecret,
         metadata: OAuthMetadata,
         event: AuditEvent,
+        grant: Option<CredentialExecutionGrant<'_>>,
     ) -> Result<Credential, OAuthError>;
     async fn invalidate(
         &self,
@@ -84,6 +96,7 @@ pub trait OAuthStore: Send + Sync {
         revision: i64,
         reason: &str,
         event: AuditEvent,
+        grant: Option<CredentialExecutionGrant<'_>>,
     ) -> Result<(), OAuthError>;
     async fn disconnect(
         &self,

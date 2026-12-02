@@ -6,8 +6,14 @@ use crate::{
         workflow::domain::{Workflow, entities::WorkflowFolder},
         workspace::domain::WorkspacePermission,
     },
-    shared::types::id::{UserId, WorkflowFolderId, WorkflowId, WorkspaceId},
+    shared::types::id::{NodeId, UserId, WorkflowFolderId, WorkflowId, WorkspaceId},
 };
+
+#[derive(serde::Deserialize)]
+pub struct CanvasPresence {
+    pub actor: UserId,
+    pub node_id: Option<NodeId>,
+}
 
 #[async_trait]
 pub trait WorkflowRepository: Send + Sync {
@@ -82,8 +88,13 @@ pub trait WorkflowRepository: Send + Sync {
         workspace: WorkspaceId,
         after: Option<WorkflowId>,
         limit: u32,
-        can_manage_triggers: bool,
     ) -> Result<Vec<(Workflow, WorkflowTriggerStatus)>, WorkflowRepositoryError>;
+    async fn update_canvas_presence(
+        &self,
+        workflow: WorkflowId,
+        actor: UserId,
+        node_id: Option<NodeId>,
+    ) -> Result<Vec<CanvasPresence>, WorkflowRepositoryError>;
     async fn save(
         &self,
         workflow: &Workflow,
@@ -101,7 +112,6 @@ pub enum WorkflowTriggerStatus {
     ManualOnly,
     Enabled,
     Disabled,
-    NoAccess,
     Unavailable,
 }
 
@@ -125,6 +135,9 @@ pub enum WorkflowRepositoryError {
     Storage,
     NotFound,
     Forbidden,
+    PermissionRequired(&'static str),
+    CredentialPermissionRequired,
+    CredentialUseRequired,
     Conflict,
     InvalidInput,
     InvalidGraph(&'static str),

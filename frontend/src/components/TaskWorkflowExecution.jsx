@@ -1,3 +1,4 @@
+import { allows } from '../utils/allowedActions'
 import { WorkflowTestResult } from './WorkflowTestResult'
 import { FormFeedback } from './FormFeedback'
 import { WorkflowRunInputFields } from './WorkflowRunInputFields'
@@ -12,7 +13,6 @@ import { Icon } from './Icon'
 export function TaskWorkflowExecution({
   task,
   canvas,
-  canExecute,
   loading,
   onTaskChange,
   testRun,
@@ -62,9 +62,7 @@ export function TaskWorkflowExecution({
   const runnable =
     taskLoaded &&
     !refreshing &&
-    canExecute &&
-    ['pending', 'in_progress', 'changes_requested'].includes(task.status) &&
-    !task.active_execution_count
+    allows(task, 'execute')
   const locked = !runnable || loading || busy || estimating
   const canStart = !locked && (entries.length <= 1 || Boolean(entry))
 
@@ -109,17 +107,13 @@ export function TaskWorkflowExecution({
           }),
         },
       )
-      onTaskChange({
-        ...task,
-        status: 'in_progress',
-        active_execution_count: 1,
-        current_execution_id: execution.id,
-      })
+      setTaskLoaded(false)
       setNotice(
         `Execution started (${execution.status}). Return to Tasks to track the result and submit for review.`,
       )
       try {
         onTaskChange(await api(`/api/tasks/${encodeURIComponent(task.id)}`))
+        setTaskLoaded(true)
       } catch {
         // The execution has already started successfully.
       }
@@ -147,7 +141,7 @@ export function TaskWorkflowExecution({
       </summary>
 
       <form className="task-execution-form" onSubmit={execute}>
-        {(entries.length > 1 || fields.length > 0) && (
+        {runnable && (entries.length > 1 || fields.length > 0) && (
           <div className="task-execution-fields">
             {entries.length > 1 && (
               <label className="form-field">
@@ -183,7 +177,7 @@ export function TaskWorkflowExecution({
                 ? 'Ready to execute this published version'
                 : 'Execution is currently unavailable'}
           </div>
-          <div className="task-execution-actions">
+          {runnable && <div className="task-execution-actions">
             <button
               className="button button-outline button-compact"
               type="button"
@@ -199,13 +193,14 @@ export function TaskWorkflowExecution({
               <Icon name="arrow" size={14} />{' '}
               {busy ? 'Starting…' : 'Execute workflow'}
             </button>
-          </div>
+          </div>}
         </div>
 
         {!runnable && !notice && !refreshing && (
           <p className="task-execution-help">
-            Only the assignee can execute while the task is Pending, In progress,
-            or Changes requested, with no active run.
+            {task.active_execution_count > 0
+              ? 'This task already has a workflow running.'
+              : 'You can start a workflow here when the task is assigned to you and ready to run.'}
           </p>
         )}
         {estimate && (

@@ -1,5 +1,7 @@
 use crate::modules::node_catalog::application::node_type_service::NodeTypeServiceDependencies;
 use crate::modules::workflow::application::workflow_service::WorkflowServiceDependencies;
+use crate::modules::workflow::domain::data_binding::remove_node_output_bindings;
+use std::collections::HashSet;
 
 use crate::{
     modules::{
@@ -20,6 +22,7 @@ use crate::{
 };
 
 pub enum CanvasChange {
+    Replace { nodes: Vec<Node>, edges: Vec<Edge> },
     AddNode(Node),
     UpdateNode(Node),
     DeleteNode(NodeId),
@@ -62,6 +65,26 @@ impl CanvasService {
             return Err(Error::NotDraft);
         }
         let (operation, target, fields) = match change {
+            CanvasChange::Replace { mut nodes, edges } => {
+                let incoming_ids: HashSet<_> = nodes.iter().map(|node| node.id).collect();
+                let removed = workflow
+                    .nodes
+                    .iter()
+                    .map(|node| node.id)
+                    .filter(|id| !incoming_ids.contains(id))
+                    .collect();
+                remove_node_output_bindings(&mut nodes, &removed);
+                for node in &mut nodes {
+                    node.name = node.name.trim().to_owned();
+                }
+                workflow.nodes = nodes;
+                workflow.edges = edges;
+                (
+                    "canvas.replace",
+                    workflow.id.to_string(),
+                    vec!["nodes", "edges"],
+                )
+            }
             CanvasChange::AddNode(node) => {
                 let target = node.id.to_string();
                 workflow.nodes.push(node);
@@ -82,6 +105,7 @@ impl CanvasService {
                     return Err(Error::NodeNotFound);
                 }
                 workflow.nodes.retain(|node| node.id != id);
+                remove_node_output_bindings(&mut workflow.nodes, &HashSet::from([id]));
                 workflow
                     .edges
                     .retain(|edge| edge.source_node_id != id && edge.target_node_id != id);
@@ -110,24 +134,24 @@ impl CanvasService {
                 ("edge.delete", id.to_string(), vec!["edges"])
             }
         };
-        let issues = crate::modules::node_catalog::application::node_type_service::NodeTypeService::validate(
-            &s.node_type_service(),
+        let definitions = s
+            .node_type_repository
+            .list(workflow.workspace_id, false)
+            .await?;
+        crate::modules::node_catalog::domain::node_type::apply_defaults(
             &mut workflow,
-            actor,
-            false,
-            true,
-        )
-        .await?;
-        if !issues.is_empty() {
-            return Err(Error::NodeSettings(issues));
-        }
+            &definitions,
+        );
+        // The repository validates settings and credential changes against the saved revision in its write transaction.
         WorkflowValidator::validate_draft(&workflow).map_err(Error::InvalidGraph)?;
         let mut event = AuditEvent::new(action::WORKFLOW_CANVAS_UPDATED, AuditOutcome::Success)
             .target(
                 if operation.starts_with("node") {
                     "node"
-                } else {
+                } else if operation.starts_with("edge") {
                     "edge"
+                } else {
+                    "workflow"
                 },
                 target,
             );

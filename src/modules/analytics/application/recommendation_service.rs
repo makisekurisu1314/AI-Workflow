@@ -119,7 +119,8 @@ pub async fn generate(
                 max_output_tokens: ai.config.max_output_tokens.min(2048),
             },
         )
-        .await?;
+        .await
+        .map_err(|error| error.code)?;
     let values = response
         .data
         .and_then(|data| data.get("recommendations").cloned())

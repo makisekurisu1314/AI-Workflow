@@ -46,6 +46,7 @@ impl WorkspaceService {
             invitations: Vec::new(),
             role_definitions: crate::modules::workspace::domain::default_roles(),
             membership_version: 0,
+            test_delivery_targets: Default::default(),
             created_at: now,
             updated_at: now,
         };

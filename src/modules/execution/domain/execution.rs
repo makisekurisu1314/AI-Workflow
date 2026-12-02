@@ -45,7 +45,7 @@ pub enum ExecutionMode {
     Draft,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub enum ExecutionSource {
     Retry {
         id: ExecutionId,
@@ -60,7 +60,10 @@ pub enum ExecutionSource {
         due: Option<DateTime<Utc>>,
     },
     Published(u32),
-    Draft(i64),
+    Draft {
+        revision: i64,
+        delivery: super::draft_delivery::DraftDelivery,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,6 +126,8 @@ pub struct Execution {
     pub workspace_id: WorkspaceId,
     pub version: Option<u32>,
     pub mode: ExecutionMode,
+    #[serde(default)]
+    pub preview: bool,
     pub source_revision: i64,
     pub started_by: UserId,
     pub request_key: String,
@@ -159,6 +164,7 @@ impl Execution {
             workspace_id: snapshot.summary.workspace_id,
             version: Some(snapshot.summary.version),
             mode: ExecutionMode::Published,
+            preview: false,
             source_revision: snapshot.summary.source_revision,
             started_by: actor,
             request_key,

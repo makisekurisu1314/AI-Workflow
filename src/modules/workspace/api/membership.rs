@@ -107,6 +107,7 @@ struct JoinRequest {
 #[serde(deny_unknown_fields)]
 struct AssignRoleRequest {
     role_id: String,
+    expected_role_id: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -274,6 +275,7 @@ async fn assign_role(
         id(&workspace)?,
         member_id(&member)?,
         body.role_id,
+        body.expected_role_id,
     )
     .await?;
     Ok(message("Member role updated.").into_response())
@@ -346,6 +348,8 @@ async fn delete_role(
         if let WorkspaceError::RoleInUse {
             member_count,
             member_ids,
+            reassignable_member_ids,
+            replacement_role_ids,
             pending_invitation_count,
             pending_invitation_emails,
         } = &error
@@ -365,11 +369,17 @@ async fn delete_role(
             });
             let members: Vec<_> = members
                 .into_iter()
-                .map(|member| serde_json::json!({"name": member.name, "email": member.email}))
+                .map(|member| serde_json::json!({
+                    "user_id": member.id,
+                    "name": member.name,
+                    "email": member.email,
+                    "can_reassign": reassignable_member_ids.contains(&member.id),
+                }))
                 .collect();
             let details = serde_json::json!({
                 "member_count": member_count,
                 "members": members,
+                "replacement_role_ids": replacement_role_ids,
                 "pending_invitation_count": pending_invitation_count,
                 "pending_invitation_emails": pending_invitation_emails,
             });
@@ -635,6 +645,7 @@ struct MyMembershipResponse {
     can_transfer_ownership: bool,
     can_delete_workspace: bool,
     can_manage_roles: bool,
+    can_manage_test_delivery: bool,
 }
 
 async fn my_membership(
@@ -660,6 +671,7 @@ async fn my_membership(
         can_transfer_ownership: is_owner,
         can_delete_workspace: is_owner,
         can_manage_roles: is_owner || workspace.can(user.id, WorkspacePermission::ManageRoles),
+        can_manage_test_delivery: workspace.can_manage_test_delivery(user.id),
     })
     .into_response())
 }

@@ -1,9 +1,11 @@
+import { allows } from '../utils/allowedActions'
 import { FilterCheckbox } from '../components/FilterCheckbox'
 import { FormFeedback } from '../components/FormFeedback'
 import { WorkflowRunInputFields } from '../components/WorkflowRunInputFields'
 import { createRequestKey } from '../utils/requestKey'
 import { buildWorkflowInput, declaredWorkflowInputs } from '../utils/workflowRunInputs'
 import { getTriggerNodes } from '../utils/workflowGraph'
+import { assignmentCredentialHint, taskVersionPath, useTaskAssignmentRequirements } from '../hooks/useTaskAssignmentRequirements'
 import { formatDateTime, formatDate, titleCase as label } from '../utils/format'
 import { ConfirmationDialog } from '../components/ConfirmationDialog'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
@@ -95,14 +97,13 @@ export default function WorkspaceTasksPage({
   workspaceId,
   liveRevision,
   executionRevision,
+  workflowRevision,
   workflows,
   members,
   userId,
   canManage,
-  canWork,
-  canExecuteWorkflow = false,
-  canReview,
   onOpenWorkflow,
+  onEditWorkflowDraft,
 }) {
   const initialFilters = useRef(null)
   if (initialFilters.current === null) {
@@ -120,6 +121,21 @@ export default function WorkspaceTasksPage({
   const [page, setPage] = useState(1)
   const [selectedId, setSelectedId] = useState('')
   const [selectedTask, setSelectedTask] = useState(null)
+  const [taskWorkflow, setTaskWorkflow] = useState(null)
+  const taskWorkflowId = selectedTask?.workflow_id
+  const canEditTaskWorkflow = taskWorkflow?.id === taskWorkflowId && allows(taskWorkflow, 'edit')
+
+  useEffect(() => {
+    if (!taskWorkflowId || !onEditWorkflowDraft) return
+    const controller = new AbortController()
+    setTaskWorkflow(null)
+    api(`/api/workflows/${encodeURIComponent(taskWorkflowId)}`, { signal: controller.signal })
+      .then((workflow) => {
+        if (!controller.signal.aborted) setTaskWorkflow(workflow)
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [taskWorkflowId, workspaceId, workflowRevision, Boolean(onEditWorkflowDraft)])
   const [detailTab, setDetailTab] = useState('overview')
   const detailRequest = useRef(0)
   const [executionStatus, setExecutionStatus] = useState('')
@@ -191,6 +207,9 @@ export default function WorkspaceTasksPage({
       permissions.includes('workflows.read')
     )
   })
+  const credentialAssignees = taskAssignees.filter((member) =>
+    roles.find((role) => role.id === member.role_id)?.permissions?.includes('credentials.use'),
+  )
   const taskReviewers = members.filter((member) => {
     const permissions =
       roles.find((role) => role.id === member.role_id)?.permissions || []
@@ -415,14 +434,25 @@ export default function WorkspaceTasksPage({
   const selectedTasks = tasks.filter((task) =>
     selectedTaskIds.includes(task.id),
   )
-  const canCancelSelectedTasks =
-    canManage &&
-    selectedTasks.length > 0 &&
-    selectedTasks.every(
-      (task) =>
-        !['completed', 'cancelled'].includes(task.status) &&
-        task.active_execution_count === 0,
-    )
+  const createWorkflow = publishedWorkflows.find((workflow) => workflow.id === createForm.workflow_id)
+  const createVersionPath = createOpen && createWorkflow ? taskVersionPath(createWorkflow.id, createWorkflow.published_version) : ''
+  const detailVersionPath = allows(selectedTask, 'assign') ? taskVersionPath(selectedTask.workflow_id, selectedTask.workflow_version) : ''
+  const canAssignSelectedTasks = selectedTasks.length > 0 && selectedTasks.every((task) => allows(task, 'assign'))
+  const canEditSelectedTasks = selectedTasks.length > 0 && selectedTasks.every((task) => allows(task, 'edit'))
+  const bulkVersionPaths = canAssignSelectedTasks ? selectedTasks.map((task) => taskVersionPath(task.workflow_id, task.workflow_version)) : []
+  const requirements = useTaskAssignmentRequirements([createVersionPath, detailVersionPath, ...bulkVersionPaths])
+  const createRequirement = requirements[createVersionPath]
+  const detailRequirement = requirements[detailVersionPath]
+  const bulkRequirements = bulkVersionPaths.map((path) => requirements[path])
+  const bulkRequirement = bulkRequirements.includes(null) ? null : bulkRequirements.includes(undefined) ? undefined : bulkRequirements.includes(true)
+  const eligibleAssignees = (requirement) => requirement === true ? credentialAssignees : requirement === false ? taskAssignees : []
+  const createAssignees = eligibleAssignees(createRequirement)
+  const bulkAssignees = eligibleAssignees(bulkRequirement)
+  const canSubmitBulkAssignee = canAssignSelectedTasks && bulkAssignees.some((member) => member.user_id === bulkAssignee)
+  const bulkCredentialHint = bulkRequirement === true
+    ? 'At least one selected workflow uses credentials. Only members with Use credentials permission can be assigned.'
+    : assignmentCredentialHint(bulkRequirement)
+  const canCancelSelectedTasks = selectedTasks.length > 0 && selectedTasks.every((task) => allows(task, 'cancel'))
 
   function toggleTaskSelection(id) {
     setSelectedTaskIds((current) =>
@@ -446,6 +476,9 @@ export default function WorkspaceTasksPage({
   function requestBulkConfirmation(action) {
     const selected = tasks.filter((task) => selectedTaskIds.includes(task.id))
     if (!selected.length) return
+    if (action === 'priority' && !canEditSelectedTasks) return
+    if (action === 'cancel' && !canCancelSelectedTasks) return
+    if (action === 'assignee' && !canSubmitBulkAssignee) return
     if (
       action === 'assignee' &&
       selected.some((task) => task.reviewer_id === bulkAssignee)
@@ -461,6 +494,7 @@ export default function WorkspaceTasksPage({
   async function performBulkAction() {
     const selected = tasks.filter((task) => selectedTaskIds.includes(task.id))
     if (!selected.length) throw new Error('Select at least one task.')
+    if (bulkConfirmation === 'assignee' && !canSubmitBulkAssignee) throw new Error('Choose an eligible assignee.')
     setBulkBusy(true)
     setError('')
     try {
@@ -526,14 +560,15 @@ export default function WorkspaceTasksPage({
     setBusy(true)
     setCreateError('')
     try {
-      const workflow = publishedWorkflows.find(
-        (item) => item.id === createForm.workflow_id,
-      )
+      const workflow = createWorkflow
       if (!workflow) throw new Error('Choose a published workflow.')
       if (batchCreate && (!batchAssignees.length || batchAssignees.length > 25))
         throw new Error('Choose between 1 and 25 assignees.')
       if ((!batchCreate && !createForm.assigned_to) || !createForm.reviewer_id)
         throw new Error('Choose an assignee and a different reviewer.')
+      if ((batchCreate ? batchAssignees : [createForm.assigned_to]).some((id) =>
+        !createAssignees.some((member) => member.user_id === id),
+      )) throw new Error(assignmentCredentialHint(createRequirement) || 'Choose an eligible assignee.')
       if (
         (batchCreate ? batchAssignees : [createForm.assigned_to]).includes(
           createForm.reviewer_id,
@@ -792,7 +827,7 @@ export default function WorkspaceTasksPage({
   }
 
   async function cancelTask(task) {
-    if (busy || !canManage || task.active_execution_count > 0) return
+    if (busy || !allows(task, 'cancel')) return
     setBusy(true)
     setCancelError('')
     setError('')
@@ -866,16 +901,12 @@ export default function WorkspaceTasksPage({
             >
               {label(task.priority)}
             </span>
-            {canManage && !['completed', 'cancelled'].includes(task.status) && (
+            {allows(task, 'cancel') && (
               <button
                 className="workspace-task-board-cancel"
                 type="button"
-                disabled={busy || task.active_execution_count > 0}
-                title={
-                  task.active_execution_count > 0
-                    ? 'Wait for the active execution to finish before cancelling.'
-                    : 'Cancel this task'
-                }
+                disabled={busy}
+                title="Cancel this task"
                 onClick={() => {
                   setCancelError('')
                   setTaskToCancel(task)
@@ -963,16 +994,12 @@ export default function WorkspaceTasksPage({
               {displayDate(task.due_at)}
             </small>
           </button>
-          {canManage && !['completed', 'cancelled'].includes(task.status) && (
+          {allows(task, 'cancel') && (
             <button
               className="button button-outline workspace-task-cancel"
               type="button"
-              disabled={busy || task.active_execution_count > 0}
-              title={
-                task.active_execution_count > 0
-                  ? 'Wait for the active execution to finish before cancelling.'
-                  : 'Cancel this task'
-              }
+              disabled={busy}
+              title="Cancel this task"
               aria-label={`Cancel task: ${task.title}`}
               onClick={() => {
                 setCancelError('')
@@ -1070,12 +1097,14 @@ export default function WorkspaceTasksPage({
                   className="form-control"
                   required
                   value={createForm.workflow_id}
-                  onChange={(event) =>
+                  onChange={(event) => {
                     setCreateForm({
                       ...createForm,
                       workflow_id: event.target.value,
+                      assigned_to: '',
                     })
-                  }
+                    setBatchAssignees([])
+                  }}
                 >
                   <option value="">Choose workflow</option>
                   {publishedWorkflows.map((item) => (
@@ -1122,7 +1151,7 @@ export default function WorkspaceTasksPage({
                     }
                   >
                     <option value="">Choose member</option>
-                    {taskAssignees.map((item) => (
+                    {createAssignees.map((item) => (
                       <option key={item.user_id} value={item.user_id}>
                         {item.name || item.email}
                       </option>
@@ -1206,7 +1235,7 @@ export default function WorkspaceTasksPage({
                   role="group"
                   aria-label="Select task assignees"
                 >
-                  {taskAssignees
+                  {createAssignees
                     .filter((member) =>
                       `${member.name || ''} ${member.email || ''}`
                         .toLowerCase()
@@ -1250,17 +1279,20 @@ export default function WorkspaceTasksPage({
                         </label>
                       )
                     })}
-                  {!taskAssignees.length && (
+                  {!createAssignees.length && createVersionPath && typeof createRequirement === 'boolean' && (
                     <p className="muted">No eligible members are available.</p>
                   )}
-                  {taskAssignees.length > 0 &&
-                    !taskAssignees.some((member) =>
+                  {createAssignees.length > 0 &&
+                    !createAssignees.some((member) =>
                       `${member.name || ''} ${member.email || ''}`
                         .toLowerCase()
                         .includes(batchAssigneeSearch.trim().toLowerCase()),
                     ) && <p className="muted">No members match your search.</p>}
                 </div>
               </section>
+            )}
+            {createVersionPath && assignmentCredentialHint(createRequirement) && (
+              <p className="muted" role="status">{assignmentCredentialHint(createRequirement)}</p>
             )}
             {!publishedWorkflows.length && (
               <p className="muted">
@@ -1293,7 +1325,7 @@ export default function WorkspaceTasksPage({
                   busy ||
                   (batchCreate && !batchAssignees.length) ||
                   !publishedWorkflows.length ||
-                  !taskAssignees.length ||
+                  !createAssignees.length ||
                   !taskReviewers.length
                 }
               >
@@ -1510,11 +1542,12 @@ export default function WorkspaceTasksPage({
               Clear selection
             </button>
           </div>
-          {canManage && (
+          {(canEditSelectedTasks || canAssignSelectedTasks || canCancelSelectedTasks) && (
             <>
               <select
                 aria-label="Bulk priority"
                 className="form-control form-control-compact"
+                disabled={!canEditSelectedTasks}
                 value={bulkPriority}
                 onChange={(event) => {
                   setBulkPriority(event.target.value)
@@ -1531,14 +1564,15 @@ export default function WorkspaceTasksPage({
               <select
                 aria-label="Bulk assignee"
                 className="form-control form-control-compact"
-                value={bulkAssignee}
+                value={canSubmitBulkAssignee ? bulkAssignee : ''}
+                disabled={!canAssignSelectedTasks || typeof bulkRequirement !== 'boolean'}
                 onChange={(event) => {
                   setBulkAssignee(event.target.value)
                   setBulkPriority('')
                 }}
               >
                 <option value="">Reassign to…</option>
-                {taskAssignees.map((member) => (
+                {bulkAssignees.map((member) => (
                   <option key={member.user_id} value={member.user_id}>
                     {member.name || member.email}
                   </option>
@@ -1547,7 +1581,7 @@ export default function WorkspaceTasksPage({
               <button
                 className="button button-primary button-compact"
                 type="button"
-                disabled={bulkBusy || (!bulkPriority && !bulkAssignee)}
+                disabled={bulkBusy || (!(bulkPriority && canEditSelectedTasks) && !canSubmitBulkAssignee)}
                 onClick={() =>
                   requestBulkConfirmation(
                     bulkAssignee ? 'assignee' : 'priority',
@@ -1556,6 +1590,7 @@ export default function WorkspaceTasksPage({
               >
                 Apply changes
               </button>
+              {bulkCredentialHint && <span className="muted" role="status">{bulkCredentialHint}</span>}
               <button
                 className="button button-outline button-compact workspace-task-bulk-cancel"
                 type="button"
@@ -1660,7 +1695,7 @@ export default function WorkspaceTasksPage({
                     {workflows.find(
                       (item) => item.id === selectedTask.workflow_id,
                     )?.name || 'Workflow'}{' '}
-                    · Version {selectedTask.workflow_version}
+                    · Task uses version {selectedTask.workflow_version}
                   </span>
                   <h3>{selectedTask.title}</h3>
                   <span
@@ -1670,7 +1705,17 @@ export default function WorkspaceTasksPage({
                   </span>
                 </div>
                 <div className="task-window-primary-actions">
-                  {canWork && selectedTask.assigned_to === userId && (
+                  {canEditTaskWorkflow && onEditWorkflowDraft && (
+                    <button
+                      className="button button-outline button-compact"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onEditWorkflowDraft(taskWorkflow)}
+                    >
+                      Edit workflow draft
+                    </button>
+                  )}
+                  {allows(selectedTask, 'open_workflow') && (
                     <button
                       className="button button-primary button-compact"
                       type="button"
@@ -1787,11 +1832,8 @@ export default function WorkspaceTasksPage({
                   key={selectedTask.id}
                   activeTab={detailTab}
                   task={selectedTask}
-                  canManage={canManage}
-                  canWork={canWork}
-                  canExecuteWorkflow={canExecuteWorkflow}
-                  userId={userId}
-                  assignees={taskAssignees}
+                  assignees={eligibleAssignees(detailRequirement)}
+                  assignmentRequirement={detailRequirement}
                   reviewers={taskReviewers}
                   busy={busy}
                   setBusy={setBusy}
@@ -1840,7 +1882,7 @@ export default function WorkspaceTasksPage({
                   className="task-window-actions-panel"
                   hidden={detailTab !== 'overview'}
                 >
-                  {runTask?.id === selectedTask.id && (
+                  {runTask?.id === selectedTask.id && allows(selectedTask, 'execute') && (
                     <form
                       className="workspace-task-action-form"
                       onSubmit={startExecution}
@@ -1876,9 +1918,7 @@ export default function WorkspaceTasksPage({
                       </button>
                     </form>
                   )}
-                  {canWork &&
-                    selectedTask.assigned_to === userId &&
-                    selectedTask.status === 'in_progress' && (
+                  {allows(selectedTask, 'submit') && (
                       <form
                         className="workspace-task-action-form"
                         onSubmit={submitResult}
@@ -1907,9 +1947,7 @@ export default function WorkspaceTasksPage({
                         </button>
                       </form>
                     )}
-                  {canReview &&
-                    selectedTask.reviewer_id === userId &&
-                    selectedTask.status === 'pending_review' && (
+                  {allows(selectedTask, 'review') && (
                       <div className="workspace-task-action-form">
                         <label className="form-field">
                           Review feedback

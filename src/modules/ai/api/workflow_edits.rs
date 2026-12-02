@@ -56,7 +56,7 @@ async fn generate(
         workflow_edit::generate(service(&s)?, &s.canvas_service(), id(value)?, actor, input)
             .await
             .map_err(|err| match err {
-                DraftError::Ai(code) => error(code),
+                DraftError::Ai(failure) => failure.into(),
                 DraftError::RepairFailed(details) => repair_error(details),
                 DraftError::Workflow(err) => err.into(),
             })?;
@@ -71,5 +71,5 @@ async fn confirm(
 ) -> Result<Response, ApiError> {
     let actor = user(&s, &headers).await?;
     let workflow = workflow_edit::confirm(&s.canvas_service(), id(value)?, actor, input).await?;
-    Ok(success(CanvasResponse::from(workflow)).into_response())
+    Ok(success(CanvasResponse::for_actor(workflow, &s, actor).await).into_response())
 }

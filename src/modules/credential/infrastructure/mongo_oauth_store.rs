@@ -2,7 +2,9 @@ use crate::{
     modules::{
         audit::{domain::AuditEvent, infrastructure::audit_outbox},
         credential::{
-            application::oauth_store::{AccessClaim, OAuthError as Error, OAuthStore},
+            application::oauth_store::{
+                AccessClaim, CredentialExecutionGrant, OAuthError as Error, OAuthStore,
+            },
             domain::{
                 Credential, EncryptedSecret,
                 oauth::{AuthorizationSession, OAuthMetadata},
@@ -84,6 +86,78 @@ impl MongoOAuthStore {
             return Err(Error::Conflict);
         }
         Ok(())
+    }
+    pub(super) async fn authorize_execution_use(
+        &self,
+        workspace: WorkspaceId,
+        actor: UserId,
+        id: CredentialId,
+        managing: bool,
+        grant: Option<CredentialExecutionGrant<'_>>,
+        session: &mut ClientSession,
+    ) -> Result<(), Error> {
+        let Some(grant) = grant else {
+            return self.authorize(workspace, actor, managing, session).await;
+        };
+        if managing {
+            return Err(Error::Forbidden);
+        }
+        WorkspaceTransaction::new(self.database.clone())
+            .workspace(
+                workspace,
+                actor,
+                WorkspacePermission::UpdateWorkflows,
+                session,
+            )
+            .await
+            .map_err(transaction)?;
+        let active = self
+            .database
+            .collection::<Document>("executions")
+            .find_one(doc! {
+                "id": grant.execution_id.to_string(),
+                "workspace_id": workspace.to_string(),
+                "started_by": actor.to_string(),
+                "mode": "draft",
+                "status": "running",
+                "nodes": { "$elemMatch": {
+                    "node_id": grant.node_id.to_string(),
+                    "status": "running",
+                    "lease_id": grant.lease_id,
+                    "lease_until": { "$gt": bson::DateTime::now() },
+                }},
+            })
+            .projection(doc! {"_id": 1})
+            .session(&mut *session)
+            .await
+            .map_err(storage)?
+            .is_some();
+        let mut node = doc! { "id": grant.node_id.to_string() };
+        node.insert(
+            format!("setting.{}", grant.credential_field),
+            id.to_string(),
+        );
+        let authorized = active
+            && self
+                .database
+                .collection::<Document>("execution_snapshots")
+                .find_one(doc! {
+                    "execution_id": grant.execution_id.to_string(),
+                    "workspace_id": workspace.to_string(),
+                    "delegated_draft_credentials": true,
+                    "credential_ids": id.to_string(),
+                    "nodes": { "$elemMatch": node },
+                })
+                .projection(doc! {"_id": 1})
+                .session(&mut *session)
+                .await
+                .map_err(storage)?
+                .is_some();
+        if authorized {
+            Ok(())
+        } else {
+            Err(Error::Forbidden)
+        }
     }
     pub(super) async fn refresh_active(
         &self,
@@ -188,8 +262,9 @@ impl OAuthStore for MongoOAuthStore {
         actor: UserId,
         id: CredentialId,
         force: Option<i64>,
+        grant: Option<CredentialExecutionGrant<'_>>,
     ) -> Result<AccessClaim, Error> {
-        self.claim_access(workspace, actor, id, force).await
+        self.claim_access(workspace, actor, id, force, grant).await
     }
     async fn refreshed(
         &self,
@@ -200,9 +275,12 @@ impl OAuthStore for MongoOAuthStore {
         secret: EncryptedSecret,
         metadata: OAuthMetadata,
         event: AuditEvent,
+        grant: Option<CredentialExecutionGrant<'_>>,
     ) -> Result<Credential, Error> {
-        self.save_refresh(workspace, actor, id, revision, secret, metadata, event)
-            .await
+        self.save_refresh(
+            workspace, actor, id, revision, secret, metadata, event, grant,
+        )
+        .await
     }
     async fn invalidate(
         &self,
@@ -212,8 +290,9 @@ impl OAuthStore for MongoOAuthStore {
         revision: i64,
         reason: &str,
         event: AuditEvent,
+        grant: Option<CredentialExecutionGrant<'_>>,
     ) -> Result<(), Error> {
-        self.invalidate_token(workspace, actor, id, revision, reason, event)
+        self.invalidate_token(workspace, actor, id, revision, reason, event, grant)
             .await
     }
     async fn disconnect(

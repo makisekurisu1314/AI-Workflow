@@ -69,7 +69,8 @@ impl AiNodeExecutor for AiExecutionAdapter {
                 },
                 request,
             )
-            .await?;
+            .await
+            .map_err(|error| error.code)?;
         Ok(Map::from_iter([
             if structured {
                 ("data".into(), response.data.ok_or("AI_INVALID_RESPONSE")?)

@@ -1,3 +1,4 @@
+import { allows } from '../utils/allowedActions'
 import { useDismissableLayer } from '../hooks/useDismissableLayer'
 import { readLogoStyle } from '../utils/logoStyle'
 import { FormFeedback } from './FormFeedback'
@@ -27,8 +28,9 @@ export function WorkflowActions({
   onCloseReopenedVersions,
   onAnalytics,
   onDuplicate,
-  canExecuteWorkflow = false,
 }) {
+  const canEdit = allows(workflow, 'edit')
+  const canManageTriggers = allows(workflow, 'manage_triggers')
   const folderId = workflow?.folder_id || ''
   const currentFolderName = folders.find((folder) => folder.id === folderId)?.name
   const [menuOpen, setMenuOpen] = useState(false)
@@ -137,7 +139,7 @@ export function WorkflowActions({
 
   const controlsVisible = Boolean(menuOpen || executionDialog || reopenVersions)
   useEffect(() => {
-    if (!controlsVisible || !workflow?.published_version || !onToggle) return undefined
+    if (!controlsVisible || !workflow?.published_version || !canManageTriggers || !onToggle) return undefined
     const controller = new AbortController()
     const scope = `${workflow.id}:${workflow.published_version}`
     if (triggerScope.current !== scope) {
@@ -162,7 +164,7 @@ export function WorkflowActions({
       if (!controller.signal.aborted) setTriggerStatusLoading(false)
     })
     return () => controller.abort()
-  }, [controlsVisible, workflow?.id, workflow?.published_version, Boolean(onToggle), liveUpdates?.workflows])
+  }, [controlsVisible, workflow?.id, workflow?.published_version, canManageTriggers, Boolean(onToggle), liveUpdates?.workflows])
 
   async function toggleWorkflow() {
     setBusy(true)
@@ -186,7 +188,7 @@ export function WorkflowActions({
   }
 
   async function saveWebhook(nodeId, settings) {
-    if (!onToggle) return
+    if (!canManageTriggers || !onToggle) return
     const path = `/api/workflows/${encodeURIComponent(workflow.id)}/triggers`
     let activation = triggerActivation
     if (!activation) {
@@ -297,7 +299,7 @@ export function WorkflowActions({
             >
               <Icon name="settings" size={15} /> Workflow controls
             </button>
-            {onLogoChange && onRename && (
+            {canEdit && onLogoChange && onRename && (
               <button
                 className="menu-item"
                 type="button"
@@ -323,7 +325,7 @@ export function WorkflowActions({
                 <Icon name="layers" size={15} /> Analytics
               </button>
             )}
-            {onDuplicate && (
+            {allows(workflow, 'duplicate') && onDuplicate && (
               <button
                 className="menu-item"
                 type="button"
@@ -353,7 +355,7 @@ export function WorkflowActions({
                 {triggerNotice}
               </div>
             )}
-            {onFolder && (
+            {allows(workflow, 'move_to_folder') && onFolder && (
               <button
                 className="menu-item"
                 type="button"
@@ -368,7 +370,7 @@ export function WorkflowActions({
                 <Icon name="grid" size={15} /> {folderId ? 'Change folder' : 'Add to folder'}
               </button>
             )}
-            {onDelete && (
+            {allows(workflow, 'delete') && onDelete && (
               <button
                 className="is-danger menu-item menu-item-danger"
                 type="button"
@@ -482,7 +484,7 @@ export function WorkflowActions({
         </ConfirmationDialog>
       )}
 
-      {dialog === 'logo' && onLogoChange && onRename && (
+      {dialog === 'logo' && canEdit && onLogoChange && onRename && (
         <WorkflowLogoDialog
           workflow={workflow}
           initialStyle={readLogoStyle('workflow', workflow.id)}
@@ -503,14 +505,15 @@ export function WorkflowActions({
         <WorkflowExecutionsDialog
           liveUpdates={liveUpdates}
           workflow={workflow}
-          canExecute={canExecuteWorkflow}
+          canExecute={allows(workflow, 'run')}
+          canEnableTriggers={allows(workflow, 'enable_triggers')}
           initialMode={executionDialog || 'controls'}
           initialSection={reopenVersions ? 'versions' : 'executions'}
           triggerEnabled={triggerEnabled}
           triggerStatusLoading={triggerStatusLoading}
-          onToggleWorkflow={onToggle ? toggleWorkflow : undefined}
+          onToggleWorkflow={canManageTriggers && onToggle ? toggleWorkflow : undefined}
           triggerActivation={triggerActivation}
-          onSaveWebhook={onToggle ? saveWebhook : undefined}
+          onSaveWebhook={canManageTriggers && onToggle ? saveWebhook : undefined}
           onOpenWorkflowVersion={onOpenWorkflowVersion}
           onClose={() => {
             setExecutionDialog('')

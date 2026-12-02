@@ -76,6 +76,10 @@ pub async fn run() -> std::io::Result<()> {
         .ensure_folder_indexes()
         .await
         .map_err(std::io::Error::other)?;
+    workflow_repository
+        .ensure_canvas_presence_indexes()
+        .await
+        .map_err(std::io::Error::other)?;
 
     let node_type_repository = MongoNodeTypeRepository::from_database(database.clone());
     node_type_repository

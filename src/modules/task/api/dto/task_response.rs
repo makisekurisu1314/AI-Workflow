@@ -1,4 +1,8 @@
 use crate::{
+    api::allowed_actions::{ActionContext, AllowedActions, task_actions},
+    app::state::AppState,
+};
+use crate::{
     modules::task::domain::{Task, TaskPriority, TaskStatus, TaskSubmission, TaskSummary},
     shared::types::id::{AttachmentId, ExecutionId, TaskId, UserId, WorkflowId, WorkspaceId},
 };
@@ -7,6 +11,7 @@ use serde::Serialize;
 
 #[derive(Serialize)]
 pub struct TaskResponse {
+    allowed_actions: AllowedActions,
     id: TaskId,
     workspace_id: WorkspaceId,
     workflow_id: WorkflowId,
@@ -33,6 +38,7 @@ pub struct TaskResponse {
 impl From<Task> for TaskResponse {
     fn from(value: Task) -> Self {
         Self {
+            allowed_actions: vec![],
             id: value.id,
             workspace_id: value.workspace_id,
             workflow_id: value.workflow_id,
@@ -89,6 +95,7 @@ impl From<TaskSubmission> for TaskSubmissionResponse {
 
 #[derive(Serialize)]
 pub struct TaskSummaryResponse {
+    allowed_actions: AllowedActions,
     id: TaskId,
     workspace_id: WorkspaceId,
     workflow_id: WorkflowId,
@@ -112,6 +119,7 @@ pub struct TaskSummaryResponse {
 impl From<TaskSummary> for TaskSummaryResponse {
     fn from(value: TaskSummary) -> Self {
         Self {
+            allowed_actions: vec![],
             id: value.id,
             workspace_id: value.workspace_id,
             workflow_id: value.workflow_id,
@@ -136,6 +144,7 @@ impl From<TaskSummary> for TaskSummaryResponse {
 
 #[derive(Serialize)]
 pub struct TaskAttachmentResponse {
+    allowed_actions: AllowedActions,
     id: AttachmentId,
     filename: String,
     size: u64,
@@ -148,11 +157,79 @@ impl From<crate::modules::task::domain::attachment::TaskAttachment> for TaskAtta
     fn from(value: crate::modules::task::domain::attachment::TaskAttachment) -> Self {
         Self {
             id: value.id,
+            allowed_actions: vec![],
             filename: value.filename,
             size: value.size,
             sha256: value.sha256,
             uploaded_by: value.uploaded_by,
             uploaded_at: value.uploaded_at,
         }
+    }
+}
+
+impl TaskResponse {
+    pub(crate) async fn with_actions(
+        mut self,
+        context: &mut ActionContext<'_>,
+        actor: UserId,
+    ) -> Self {
+        self.allowed_actions = task_actions(
+            context.workspace(self.workspace_id).await,
+            actor,
+            self.assigned_to,
+            self.reviewer_id,
+            self.status,
+            self.active_execution_count,
+            self.current_execution_id.is_some(),
+        );
+        if self.allowed_actions.contains(&"attach") {
+            let manage = context
+                .workspace(self.workspace_id)
+                .await
+                .is_some_and(|scope| {
+                    scope.can(
+                        actor,
+                        crate::modules::workspace::domain::WorkspacePermission::ManageTasks,
+                    )
+                });
+            for file in &mut self.attachments {
+                if (manage || file.uploaded_by == actor)
+                    && !self
+                        .submissions
+                        .iter()
+                        .any(|entry| entry.attachment_ids.contains(&file.id))
+                {
+                    file.allowed_actions.push("delete");
+                }
+            }
+        }
+        self
+    }
+}
+
+impl TaskSummaryResponse {
+    pub(crate) async fn with_actions(
+        mut self,
+        context: &mut ActionContext<'_>,
+        actor: UserId,
+    ) -> Self {
+        self.allowed_actions = task_actions(
+            context.workspace(self.workspace_id).await,
+            actor,
+            self.assigned_to,
+            self.reviewer_id,
+            self.status,
+            self.active_execution_count,
+            self.current_execution_id.is_some(),
+        );
+        self
+    }
+}
+
+impl TaskResponse {
+    pub(crate) async fn for_actor(task: Task, state: &AppState, actor: UserId) -> Self {
+        Self::from(task)
+            .with_actions(&mut ActionContext::new(state, actor), actor)
+            .await
     }
 }

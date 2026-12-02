@@ -212,7 +212,7 @@ export function WorkflowNodeLibrary({
   collapsed,
   onToggle,
   onAdd,
-  onDragStart,
+  onNodePointerDown,
   readOnly = false,
 }) {
   const filtersRef = useRef(null)
@@ -426,11 +426,10 @@ export function WorkflowNodeLibrary({
                       <button
                         className="workflow-library-node"
                         type="button"
-                        draggable={!readOnly}
                         disabled={readOnly}
                         title={definition.description}
                         onClick={() => onAdd(definition)}
-                        onDragStart={(event) => onDragStart(event, definition)}
+                        onPointerDown={(event) => onNodePointerDown?.(event, definition)}
                       >
                         <span
                           className={`workflow-node-glyph category-${category}`}

@@ -139,8 +139,12 @@ export function WorkflowNodeInspector({
   testRun,
   workflowInputs = {},
   collapsed,
+  docked = false,
   saving,
   readOnly = false,
+  canUseCredentials = false,
+  canListAiConnections = false,
+  flushPendingRef,
   onToggle,
   onClose,
   onSave,
@@ -170,6 +174,7 @@ export function WorkflowNodeInspector({
   const insertData = useRef(null)
   const autoSaveTimer = useRef(null)
   const latestSave = useRef(null)
+  const pendingConfiguration = useRef(false)
   const formRef = useRef(null)
 
   useDismissableLayer({
@@ -205,7 +210,7 @@ export function WorkflowNodeInspector({
     definition?.category === 'ai' &&
     definition.fields?.some((field) => field.key === 'connection')
   useEffect(() => {
-    if (workspaceId && aiConnectionField) {
+    if (workspaceId && aiConnectionField && canListAiConnections && !readOnly) {
       let active = true
       Promise.all([
         api(
@@ -237,7 +242,7 @@ export function WorkflowNodeInspector({
     setAiConnectionsError('')
     setAiDefaults(null)
     setPlatformAiDefault(null)
-    if (!workspaceId || !credentialField) {
+    if (!workspaceId || !credentialField || !canUseCredentials || readOnly) {
       setCredentials([])
       setCredentialsError('')
       return
@@ -262,7 +267,7 @@ export function WorkflowNodeInspector({
         }
       })
     return () => controller.abort()
-  }, [workspaceId, credentialField, credentialMode, aiConnectionField])
+  }, [workspaceId, credentialField, credentialMode, aiConnectionField, canUseCredentials, canListAiConnections, readOnly])
 
   const nodeService =
     node?.node_type === 'discord_send_message'
@@ -403,6 +408,7 @@ export function WorkflowNodeInspector({
   }
 
   function usesTextEditorFor(field) {
+    if (aiConnectionField && field.key === 'connection') return false
     return field.kind === 'string' && (canBindField(field) || Boolean(bindingFor(field.key)))
   }
 
@@ -427,11 +433,12 @@ export function WorkflowNodeInspector({
     scheduleAutoSave()
   }
 
-  async function save(event) {
+  async function save(event, selectedAiConnection) {
     event?.preventDefault()
     clearTimeout(autoSaveTimer.current)
     autoSaveTimer.current = null
-    if (readOnly || saving || !node) return
+    if (readOnly || saving || !node) return false
+    pendingConfiguration.current = true
     setError('')
     try {
       const setting = { ...(node.setting || {}) }
@@ -440,9 +447,14 @@ export function WorkflowNodeInspector({
         if (binding) bindings[fieldKey] = binding
         else delete bindings[fieldKey]
       }
+      if (selectedAiConnection !== undefined && canListAiConnections) delete bindings.connection
       for (const field of definition?.fields || []) {
+        if (field.key === credentialField && !canUseCredentials) continue
+        if (field.key === 'connection' && aiConnectionField && !canListAiConnections) continue
         if (Object.hasOwn(bindings, field.key)) continue
-        const value = values[field.key]
+        const value = field.key === 'connection' && selectedAiConnection !== undefined
+          ? selectedAiConnection
+          : values[field.key]
         // Missing parameters are valid in a draft; publication checks completeness.
         if (
           value === undefined ||
@@ -459,7 +471,7 @@ export function WorkflowNodeInspector({
         if (binding.source === 'template') {
           if (binding.parts.length > 64) {
             setError('A text template can contain up to 64 parts. Remove a variable to continue.')
-            return
+            return false
           }
           const incomplete = binding.parts.some((part) => {
             if (part.source === 'literal') return false
@@ -474,7 +486,7 @@ export function WorkflowNodeInspector({
           if (incomplete) {
             const label = definition?.fields?.find((field) => field.key === fieldKey)?.label
             setError(`${label || fieldKey}: complete each template reference, including paths for nested output values.`)
-            return
+            return false
           }
         }
         delete setting[fieldKey]
@@ -488,23 +500,37 @@ export function WorkflowNodeInspector({
         setting,
         bindings,
       })
+      pendingConfiguration.current = false
+      return true
     } catch (err) {
       setError(err.message || 'Check the JSON values and try again.')
+      return false
     }
   }
 
   latestSave.current = save
 
   function scheduleAutoSave() {
+    pendingConfiguration.current = true
     clearTimeout(autoSaveTimer.current)
     autoSaveTimer.current = setTimeout(() => latestSave.current?.(), 600)
   }
 
+  useEffect(() => {
+    if (!flushPendingRef) return
+    const flush = () => pendingConfiguration.current ? latestSave.current?.() : true
+    flushPendingRef.current = flush
+    return () => {
+      if (flushPendingRef.current === flush) flushPendingRef.current = null
+    }
+  }, [flushPendingRef])
+
   if (!node || collapsed) return null
 
+  const title = definition?.name || node.name || node.node_type
   return (
     <>
-      <aside className="workflow-float-panel workflow-node-inspector" ref={inspector}>
+      <aside className={docked ? "workflow-node-inspector" : "workflow-float-panel workflow-node-inspector"} ref={inspector}>
         <div className="workflow-inspector-heading">
           <span
             className={`workflow-inspector-icon category-${definition?.category || 'other'}`}
@@ -512,31 +538,35 @@ export function WorkflowNodeInspector({
             <NodeIcon
               icon={definition?.presentation?.icon}
               category={definition?.category}
-              size={19}
+              size={docked ? 14 : 19}
             />
           </span>
           <div>
-            <strong>{definition?.name || node.name || node.node_type}</strong>
-            <small>Node settings</small>
+            <strong title={title}>{title}</strong>
+            {!docked && <small>Node settings</small>}
           </div>
-          <button
-            className="workflow-panel-toggle"
-            type="button"
-            aria-label="Collapse settings panel"
-            title="Collapse panel"
-            onClick={onToggle}
-          >
-            <Icon name="chevron" size={15} />
-          </button>
-          <button
-            className="workflow-panel-close"
-            type="button"
-            aria-label="Close settings panel"
-            title="Close settings panel"
-            onClick={onClose}
-          >
-            <Icon name="close" size={14} />
-          </button>
+          {!docked && (
+            <>
+              <button
+                className="workflow-panel-toggle"
+                type="button"
+                aria-label="Collapse settings panel"
+                title="Collapse panel"
+                onClick={onToggle}
+              >
+                <Icon name="chevron" size={15} />
+              </button>
+              <button
+                className="workflow-panel-close"
+                type="button"
+                aria-label="Close settings panel"
+                title="Close settings panel"
+                onClick={onClose}
+              >
+                <Icon name="close" size={14} />
+              </button>
+            </>
+          )}
         </div>
         {!!requiredIssues.length && (
           <div className="workflow-inspector-incomplete" role="status">
@@ -602,7 +632,9 @@ export function WorkflowNodeInspector({
           noValidate
           inert={saving || undefined}
           onSubmit={save}
-          onChange={scheduleAutoSave}
+          onChange={(event) => {
+            if (event.target.name !== 'ai-connection') scheduleAutoSave()
+          }}
           onBlur={(event) => {
             if (
               !event.currentTarget.contains(event.relatedTarget) &&
@@ -677,8 +709,14 @@ export function WorkflowNodeInspector({
                               </option>
                             ))}
                           </select>
+                        ) : field.key === 'connection' && aiConnectionField && (!canListAiConnections || readOnly) ? (
+                          <span className="muted">
+                            {node.setting?.connection ? 'Saved AI connection' : 'Default AI connection'}
+                            {!readOnly && ' · Your role cannot change AI connections.'}
+                          </span>
                         ) : field.key === 'connection' && aiConnectionField ? (
                           <select
+                            name="ai-connection"
                             className="form-control form-control-compact"
                             required={field.required}
                             disabled={
@@ -687,9 +725,11 @@ export function WorkflowNodeInspector({
                               (!activeAiConnections.length && !defaultAiAvailable)
                             }
                             value={values[field.key] ?? ''}
-                            onChange={(event) =>
-                              changeValue(field.key, event.target.value)
-                            }
+                            onChange={(event) => {
+                              const connection = event.target.value
+                              changeValue(field.key, connection)
+                              void save(null, connection)
+                            }}
                           >
                             <option value="">
                               {aiConnectionsError
@@ -706,11 +746,16 @@ export function WorkflowNodeInspector({
                               </option>
                             ))}
                           </select>
-                        ) : field.key === credentialField && !credentialsError ? (
+                        ) : field.key === credentialField && (!canUseCredentials || readOnly) ? (
+                          <span className="muted">
+                            {node.setting?.[field.key] ? 'Saved connection' : 'No connection set'}
+                            {!readOnly && ' · You need Use credentials permission to change this.'}
+                          </span>
+                        ) : field.key === credentialField ? (
                           <select
                             className="form-control form-control-compact"
                             required={field.required}
-                            disabled={readOnly || matchingCredentials.length === 0}
+                            disabled={Boolean(credentialsError) || matchingCredentials.length === 0}
                             value={values[field.key] ?? ''}
                             onChange={(event) =>
                               changeValue(field.key, event.target.value)
@@ -721,6 +766,9 @@ export function WorkflowNodeInspector({
                                 ? 'Choose a saved connection'
                                 : 'No saved connections'}
                             </option>
+                            {values[field.key] && !matchingCredentials.some((item) => item.id === values[field.key]) && (
+                              <option value={values[field.key]}>Saved connection</option>
+                            )}
                             {matchingCredentials.map((credential) => (
                               <option value={credential.id} key={credential.id}>
                                 {credential.name}
@@ -768,6 +816,7 @@ export function WorkflowNodeInspector({
                         )}
                         {field.key === 'connection' &&
                           aiConnectionField &&
+                          canListAiConnections && !readOnly &&
                           aiConnectionsError && (
                             <small>
                               Could not load AI connections: {aiConnectionsError}. Add
@@ -776,21 +825,27 @@ export function WorkflowNodeInspector({
                           )}
                         {field.key === 'connection' &&
                           aiConnectionField &&
+                          canListAiConnections && !readOnly &&
                           !aiConnectionsError &&
-                          activeAiConnections.length === 0 &&
-                          !defaultAiAvailable && (
+                          activeAiConnections.length === 0 && (
                             <small>
-                              Add or enable an AI connection, or enable the platform
-                              default in the workspace Credentials tab.
+                              Add a named AI connection in Workspace Credentials for Member draft tests.
                             </small>
                           )}
-                        {field.key === credentialField && credentialsError && (
+                        {field.key === 'connection' &&
+                          aiConnectionField && canListAiConnections && !readOnly &&
+                          activeAiConnections.length > 0 && !values.connection && (
+                            <small>
+                              Select a connection by name to let Members test this step after publishing.
+                            </small>
+                          )}
+                        {field.key === credentialField && canUseCredentials && !readOnly && credentialsError && (
                           <small>
-                            Could not load saved connections: {credentialsError}. Add
-                            one in the workspace Credentials tab.
+                            Could not load saved connections: {credentialsError}.
                           </small>
                         )}
                         {field.key === credentialField &&
+                          canUseCredentials && !readOnly &&
                           !credentialsError &&
                           credentials.length === 0 && (
                             <small>

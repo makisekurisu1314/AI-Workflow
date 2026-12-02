@@ -114,7 +114,11 @@ async fn publish(
             workflow, version.summary.version,
         ),
     }
-    Ok((StatusCode::CREATED, success(VersionResponse::from(version))).into_response())
+    Ok((
+        StatusCode::CREATED,
+        success(VersionResponse::for_actor(version, &s, actor).await),
+    )
+        .into_response())
 }
 
 async fn list(
@@ -176,7 +180,7 @@ async fn detail(
         version,
     )
     .await?;
-    Ok(success(VersionResponse::from(snapshot)).into_response())
+    Ok(success(VersionResponse::for_actor(snapshot, &s, actor).await).into_response())
 }
 
 #[derive(Deserialize)]
@@ -201,5 +205,5 @@ async fn restore(
         body.revision,
     )
     .await?;
-    Ok(success(RestoredDraftResponse::from(draft)).into_response())
+    Ok(success(RestoredDraftResponse::for_actor(draft, &s, actor).await).into_response())
 }

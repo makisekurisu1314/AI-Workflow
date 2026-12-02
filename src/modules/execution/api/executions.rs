@@ -92,7 +92,7 @@ async fn start(
     .await?;
     Ok((
         StatusCode::ACCEPTED,
-        success(ExecutionResponse::from(execution)),
+        success(ExecutionResponse::for_actor(execution, &s, actor).await),
     )
         .into_response())
 }
@@ -123,7 +123,7 @@ async fn retry(
     .await?;
     Ok((
         StatusCode::ACCEPTED,
-        success(ExecutionResponse::from(execution)),
+        success(ExecutionResponse::for_actor(execution, &s, actor).await),
     )
         .into_response())
 }
@@ -135,7 +135,7 @@ async fn detail(
 ) -> Result<Response, ApiError> {
     let actor = user(&s, &headers).await?;
     let execution = ExecutionService::get(&s.execution_service(), id(&instance)?, actor).await?;
-    Ok(success(ExecutionResponse::from(execution)).into_response())
+    Ok(success(ExecutionResponse::for_actor(execution, &s, actor).await).into_response())
 }
 
 async fn list(
@@ -155,13 +155,16 @@ async fn list(
         query.limit.unwrap_or(20),
     )
     .await?;
-    Ok(success(
-        executions
-            .into_iter()
-            .map(ExecutionSummaryResponse::from)
-            .collect::<Vec<_>>(),
-    )
-    .into_response())
+    let mut context = crate::api::allowed_actions::ActionContext::new(&s, actor);
+    let mut items = Vec::with_capacity(executions.len());
+    for execution in executions {
+        items.push(
+            ExecutionSummaryResponse::from(execution)
+                .with_actions(&mut context, actor, None)
+                .await,
+        );
+    }
+    Ok(success(items).into_response())
 }
 
 async fn cancel(
@@ -174,7 +177,7 @@ async fn cancel(
     let execution =
         ExecutionService::cancel(&s.execution_service(), id(&instance)?, actor, body.revision)
             .await?;
-    Ok(success(ExecutionResponse::from(execution)).into_response())
+    Ok(success(ExecutionResponse::for_actor(execution, &s, actor).await).into_response())
 }
 
 impl From<Error> for ApiError {
@@ -229,6 +232,11 @@ impl From<Error> for ApiError {
                 "EXECUTION_CAPACITY",
                 "Workspace active execution limit reached",
             ),
+            Error::DraftDelivery(message) => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "DRAFT_TEST_DELIVERY",
+                message,
+            ),
             Error::Unsupported => (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "EXECUTOR_UNAVAILABLE",
@@ -257,6 +265,8 @@ struct TestRunRequest {
     request_key: String,
     #[serde(default)]
     input: Map<String, Value>,
+    #[serde(default)]
+    delivery: crate::modules::execution::domain::draft_delivery::DraftDelivery,
 }
 async fn test_run(
     State(s): State<AppState>,
@@ -273,11 +283,12 @@ async fn test_run(
         body.request_key,
         body.entry_node_id,
         body.input,
+        body.delivery,
     )
     .await?;
     Ok((
         StatusCode::ACCEPTED,
-        success(ExecutionResponse::from(execution)),
+        success(ExecutionResponse::for_actor(execution, &s, actor).await),
     )
         .into_response())
 }
@@ -298,13 +309,16 @@ async fn test_runs(
         query.limit.unwrap_or(20),
     )
     .await?;
-    Ok(success(
-        executions
-            .into_iter()
-            .map(ExecutionSummaryResponse::from)
-            .collect::<Vec<_>>(),
-    )
-    .into_response())
+    let mut context = crate::api::allowed_actions::ActionContext::new(&s, actor);
+    let mut items = Vec::with_capacity(executions.len());
+    for execution in executions {
+        items.push(
+            ExecutionSummaryResponse::from(execution)
+                .with_actions(&mut context, actor, None)
+                .await,
+        );
+    }
+    Ok(success(items).into_response())
 }
 
 #[derive(Deserialize)]

@@ -13,7 +13,7 @@ pub trait AiProvider: Send + Sync {
         model: &str,
         secret: Option<&str>,
         request: &AiRequest,
-    ) -> Result<AiResponse, &'static str>;
+    ) -> Result<AiResponse, AiError>;
 }
 
 #[async_trait::async_trait]
@@ -103,14 +103,14 @@ impl AiService {
         workspace: WorkspaceId,
         actor: UserId,
         input: ValidationInput,
-    ) -> Result<AiResponse, &'static str> {
+    ) -> Result<AiResponse, AiError> {
         if !(16..=48).contains(&input.request_key.len())
             || !input
                 .request_key
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
         {
-            return Err("AI_INVALID_INPUT");
+            return Err("AI_INVALID_INPUT".into());
         }
         let schema = input.structured_output.then(|| serde_json::json!({"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":false}));
         self.generate(
@@ -143,7 +143,7 @@ impl AiService {
         &self,
         context: AiContext,
         request: AiRequest,
-    ) -> Result<AiResponse, &'static str> {
+    ) -> Result<AiResponse, AiError> {
         if request.input.trim().is_empty()
             || request.input.len() + request.instruction.len()
                 > if matches!(
@@ -157,13 +157,13 @@ impl AiService {
             || request.max_output_tokens == 0
             || request.max_output_tokens > self.config.max_output_tokens
         {
-            return Err("AI_INVALID_INPUT");
+            return Err("AI_INVALID_INPUT".into());
         }
         if let Some(schema) = &request.schema {
             crate::shared::structured_schema::validate(schema)?;
         }
         let call = self.store.reserve(&self.config, &context, &request).await?;
-        let result = async {
+        let result: Result<AiResponse, AiError> = async {
             let provider = self
                 .config
                 .providers
@@ -186,20 +186,20 @@ impl AiService {
             .map_err(|_| "AI_TIMEOUT")??;
             if let Some(schema) = &request.schema {
                 let data: serde_json::Value = serde_json::from_str(&response.text).map_err(|_| "AI_INVALID_JSON")?;
-                if !crate::shared::structured_schema::matches(schema, &data) { return Err("AI_SCHEMA_MISMATCH"); }
+                if !crate::shared::structured_schema::matches(schema, &data) { return Err("AI_SCHEMA_MISMATCH".into()); }
                 response.data = Some(data);
             }
             if matches!(context.source, AiSource::Validation { .. }) {
                 let valid = if request.schema.is_some() { response.data.as_ref().is_some_and(|data| data["ok"] == true) } else { response.text.trim() == "AI_CONNECTION_OK" };
-                if !valid { return Err("AI_VALIDATION_FAILED"); }
+                if !valid { return Err("AI_VALIDATION_FAILED".into()); }
             }
             let output = serde_json::json!({"result":response.data.clone().unwrap_or_else(|| serde_json::json!(response.text)),"model":response.model,"usage":response.usage});
-            if serde_json::to_vec(&output).map_err(|_| "AI_INVALID_RESPONSE")?.len() > 32768 { return Err("AI_RESPONSE_TOO_LARGE"); }
+            if serde_json::to_vec(&output).map_err(|_| "AI_INVALID_RESPONSE")?.len() > 32768 { return Err("AI_RESPONSE_TOO_LARGE".into()); }
             Ok(response)
         }
         .await;
         self.store
-            .complete(&call.usage_id, result.as_ref().map_err(|code| *code))
+            .complete(&call.usage_id, result.as_ref().map_err(|error| error.code))
             .await?;
         result
     }

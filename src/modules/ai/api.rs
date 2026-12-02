@@ -1,6 +1,6 @@
 use super::{
     application::AiService,
-    domain::{AiDefaults, AiFeedbackInput, ConnectionInput, ValidationInput},
+    domain::{AiDefaults, AiError, AiFeedbackInput, ConnectionInput, ValidationInput},
 };
 use crate::{
     api::routes::{
@@ -96,6 +96,16 @@ pub(crate) fn error(code: &'static str) -> ApiError {
     ApiError::new(status, code, "AI request could not be completed")
 }
 
+impl From<AiError> for ApiError {
+    fn from(failure: AiError) -> Self {
+        let response = error(failure.code);
+        match failure.provider_http_status {
+            Some(status) => response.with_details(serde_json::json!({"provider_http_status": status})),
+            None => response,
+        }
+    }
+}
+
 async fn generate_draft(
     State(s): State<AppState>,
     headers: HeaderMap,
@@ -123,7 +133,7 @@ async fn generate_draft(
     .await
     .map_err(|err| match err {
         super::workflow_draft::DraftError::RepairFailed(details) => repair_error(details),
-        super::workflow_draft::DraftError::Ai(code) => error(code),
+        super::workflow_draft::DraftError::Ai(failure) => failure.into(),
         super::workflow_draft::DraftError::Workflow(err) => err.into(),
     })?;
     Ok(success(preview).into_response())
@@ -150,7 +160,10 @@ async fn confirm_draft(
     Ok((
         StatusCode::CREATED,
         success(
-            crate::modules::workflow::api::dto::canvas_response::CanvasResponse::from(workflow),
+            crate::modules::workflow::api::dto::canvas_response::CanvasResponse::for_actor(
+                workflow, &s, actor,
+            )
+            .await,
         ),
     )
         .into_response())
@@ -183,7 +196,7 @@ async fn refine_draft(
     .await
     .map_err(|err| match err {
         super::workflow_draft::DraftError::RepairFailed(details) => repair_error(details),
-        super::workflow_draft::DraftError::Ai(code) => error(code),
+        super::workflow_draft::DraftError::Ai(failure) => failure.into(),
         super::workflow_draft::DraftError::Workflow(err) => err.into(),
     })?;
     Ok(success(preview).into_response())
@@ -394,6 +407,6 @@ async fn validate_connection(
     let response = service(&s)?
         .validate_connection(workspace, actor, input)
         .await
-        .map_err(error)?;
+        .map_err(ApiError::from)?;
     Ok(success(serde_json::json!({"valid":true,"model":response.model,"structured_output":structured,"usage":response.usage,"duration_ms":started.elapsed().as_millis() as u64,"usage_id":format!("validation:{workspace}:{key}")})).into_response())
 }

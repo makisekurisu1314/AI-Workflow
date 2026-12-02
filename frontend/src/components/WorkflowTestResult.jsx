@@ -10,6 +10,9 @@ const failureGuidance = {
   EMAIL_SETTINGS_INVALID: 'Check the recipient, subject, and message in this step’s settings.',
   EMAIL_DELIVERY_FAILED: 'Check the mail connection and whether the message was delivered before running the test again.',
   AI_UNAVAILABLE: 'Check that an AI service is configured for this step and available in the workspace.',
+  PREVIEW_STEP_UNSUPPORTED: 'This step needs a live service. Use Live test to verify it.',
+  AI_FORBIDDEN: 'This AI connection is unavailable to your role for this run. For a draft test, use the same connection as the published node.',
+  TEST_DESTINATION_UNAVAILABLE: 'The approved test destination changed. Run a new test with the current Workspace settings.',
   NODE_TIMEOUT: 'The step took too long to respond. Check the connected service and whether it already processed the request before trying again.',
   EXECUTION_INTERRUPTED: 'The test was interrupted. Check what the completed steps already did before running it again.',
 }
@@ -34,7 +37,7 @@ export function WorkflowTestResult({
   const failedTest = execution.status === 'failed'
   const heading = (
     <>
-      <strong>{title}: {execution.status}</strong>
+      <strong>{execution.preview ? 'Basic test' : title}: {execution.status}</strong>
       {!collapsed && <small>Execution {execution.id}</small>}
     </>
   )
@@ -58,6 +61,9 @@ export function WorkflowTestResult({
           ><Icon name="close" size={13} /></button>
         )}
       </div>
+      {!collapsed && execution.preview && (
+        <small className="workflow-basic-test-note">AI and delivery results are samples.</small>
+      )}
       {!collapsed && failedTest && (
         <div className="workflow-test-failure" tabIndex={-1} data-test-failed>
           <strong>{failedNode?.name ? `Failed at ${failedNode.name}` : 'The test stopped before completing'}</strong>

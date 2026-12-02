@@ -107,6 +107,21 @@ impl MongoAiStore {
         write: bool,
         session: &mut ClientSession,
     ) -> Result<Document, &'static str> {
+        self.workspace_scope(workspace, actor, write, session, |scope| {
+            scope.can(actor, WorkspacePermission::ManageCredentials)
+                || (!manage && scope.can(actor, WorkspacePermission::UseCredentials))
+        })
+        .await
+    }
+
+    async fn workspace_scope(
+        &self,
+        workspace: WorkspaceId,
+        actor: UserId,
+        write: bool,
+        session: &mut ClientSession,
+        allowed: impl FnOnce(&crate::modules::workspace::domain::Workspace) -> bool,
+    ) -> Result<Document, &'static str> {
         let filter = doc! {"id":workspace.to_string(),"deleted":false,"members":actor.to_string()};
         let record = self
             .database
@@ -119,12 +134,7 @@ impl MongoAiStore {
         let scope: WorkspaceDocument = bson::deserialize_from_document(record.clone())
             .map_err(|_| "AI_STORAGE_UNAVAILABLE")?;
         let scope = scope.into_domain();
-        if if manage {
-            !scope.can(actor, WorkspacePermission::ManageCredentials)
-        } else {
-            !scope.can(actor, WorkspacePermission::UseCredentials)
-                && !scope.can(actor, WorkspacePermission::ManageCredentials)
-        } {
+        if !allowed(&scope) {
             return Err("AI_FORBIDDEN");
         }
         if write {
@@ -200,20 +210,33 @@ impl MongoAiStore {
     ) -> Result<ResolvedCall, &'static str> {
         let mut session = self.begin().await?;
         let workspace = self
-            .authorize(
+            .workspace_scope(
                 context.workspace,
                 context.actor,
-                matches!(context.source, AiSource::Validation { .. }),
                 true,
                 &mut session,
+                |scope| {
+                    let can_use = scope.can(context.actor, WorkspacePermission::UseCredentials);
+                    match context.source {
+                        AiSource::Validation { .. } => {
+                            can_use
+                                && scope.can(context.actor, WorkspacePermission::ManageCredentials)
+                        }
+                        AiSource::Execution { .. } => {
+                            can_use
+                                || (scope.can(context.actor, WorkspacePermission::ReadWorkflows)
+                                    && scope
+                                        .can(context.actor, WorkspacePermission::UpdateWorkflows))
+                        }
+                        _ => can_use,
+                    }
+                },
             )
             .await?;
         let scope = bson::deserialize_from_document::<WorkspaceDocument>(workspace.clone())
             .map_err(|_| "AI_STORAGE_UNAVAILABLE")?
             .into_domain();
-        if !scope.can(context.actor, WorkspacePermission::UseCredentials) {
-            return Err("AI_FORBIDDEN");
-        }
+        let delegated = !scope.can(context.actor, WorkspacePermission::UseCredentials);
         let (id, execution_id, node_id, purpose) = match &context.source {
             AiSource::WorkflowEdit {
                 workflow,
@@ -292,7 +315,51 @@ impl MongoAiStore {
                 node,
                 revision,
             } => {
-                let active = doc! {"id":execution.to_string(),"workspace_id":context.workspace.to_string(),"started_by":context.actor.to_string(),"revision":*revision,"status":"running","lease_until":{"$gt":bson::DateTime::now()},"nodes":{"$elemMatch":{"node_id":node.to_string(),"status":"running"}}};
+                let mut active = doc! {
+                    "id": execution.to_string(),
+                    "workspace_id": context.workspace.to_string(),
+                    "started_by": context.actor.to_string(),
+                    "revision": *revision,
+                    "status": "running",
+                    "nodes": { "$elemMatch": {
+                        "node_id": node.to_string(),
+                        "status": "running",
+                        "lease_until": { "$gt": bson::DateTime::now() },
+                    }},
+                };
+                if delegated {
+                    active.insert("mode", "draft");
+                    let connection = request
+                        .connection
+                        .filter(|_| !request.use_platform_default)
+                        .ok_or("AI_FORBIDDEN")?;
+                    let mut approved_node = doc! { "id": node.to_string(), "setting.connection": connection.to_string() };
+                    if let Some(model) = &request.model {
+                        approved_node.insert("setting.model", model);
+                    } else {
+                        approved_node.insert(
+                            "setting.model",
+                            doc! { "$in": [bson::Bson::Null, bson::Bson::String(String::new())] },
+                        );
+                    }
+                    let approved = self
+                        .database
+                        .collection::<Document>("execution_snapshots")
+                        .find_one(doc! {
+                            "execution_id": execution.to_string(),
+                            "workspace_id": context.workspace.to_string(),
+                            "delegated_draft_ai": true,
+                            "nodes": { "$elemMatch": approved_node },
+                        })
+                        .projection(doc! { "_id": 1 })
+                        .session(&mut session)
+                        .await
+                        .map_err(|_| "AI_STORAGE_UNAVAILABLE")?
+                        .is_some();
+                    if !approved {
+                        return Err("AI_FORBIDDEN");
+                    }
+                }
                 if self
                     .database
                     .collection::<Document>("executions")

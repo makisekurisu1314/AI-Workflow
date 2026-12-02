@@ -19,6 +19,21 @@
   font-weight: 600;
 }
 
+.workspace-test-delivery-settings {
+  align-self: start;
+}
+
+.workspace-test-delivery-heading {
+  display: grid;
+  gap: 4px;
+}
+
+.workspace-test-delivery-heading > p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .invitation-code-card {
   display: grid;
   gap: 11px;

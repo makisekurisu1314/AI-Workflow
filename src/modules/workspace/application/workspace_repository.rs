@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 
 use crate::{
-    modules::workspace::domain::Workspace,
+    modules::workspace::domain::{TestDeliveryTargets, Workspace},
     shared::types::id::{UserId, WorkspaceId},
 };
 
@@ -23,6 +23,8 @@ pub enum WorkspaceError {
     RoleInUse {
         member_count: usize,
         member_ids: Vec<UserId>,
+        reassignable_member_ids: Vec<UserId>,
+        replacement_role_ids: Vec<String>,
         pending_invitation_count: usize,
         pending_invitation_emails: Vec<String>,
     },
@@ -74,5 +76,11 @@ pub trait WorkspaceRepository: Send + Sync {
         name: &str,
         description: Option<&str>,
     ) -> Result<Workspace, WorkspaceError>;
+    async fn update_test_delivery(
+        &self,
+        id: WorkspaceId,
+        actor: UserId,
+        targets: TestDeliveryTargets,
+    ) -> Result<TestDeliveryTargets, WorkspaceError>;
     async fn delete(&self, id: WorkspaceId, user: UserId) -> Result<(), WorkspaceError>;
 }

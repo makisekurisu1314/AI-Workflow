@@ -87,6 +87,25 @@ impl DataBinding {
     }
 }
 
+pub(crate) fn remove_node_output_bindings(nodes: &mut [Node], removed: &HashSet<NodeId>) {
+    if removed.is_empty() {
+        return;
+    }
+    for node in nodes {
+        node.bindings.retain(|_, binding| match binding {
+            DataBinding::NodeOutput { node_id, .. } => !removed.contains(node_id),
+            DataBinding::Template { parts } => {
+                let previous_count = parts.len();
+                parts.retain(|part| {
+                    !matches!(part, TemplatePart::NodeOutput { node_id, .. } if removed.contains(node_id))
+                });
+                previous_count == parts.len() || !parts.is_empty()
+            }
+            DataBinding::Input { .. } => true,
+        });
+    }
+}
+
 fn valid_pointer(pointer: &str) -> bool {
     if pointer.len() > 512
         || (!pointer.is_empty() && !pointer.starts_with('/'))

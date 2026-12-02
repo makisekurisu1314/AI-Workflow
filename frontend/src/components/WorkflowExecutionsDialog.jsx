@@ -1,3 +1,4 @@
+import { allows } from '../utils/allowedActions'
 import { formatDateTime } from '../utils/format'
 import { ExecutionRetryDialog } from './ExecutionRetryDialog'
 import { ToggleSwitch } from './ToggleSwitch'
@@ -24,6 +25,7 @@ export default function WorkflowExecutionsDialog({
   workflow,
   liveUpdates = {},
   canExecute,
+  canEnableTriggers,
   initialMode = 'history',
   initialSection = 'executions',
   triggerEnabled,
@@ -79,7 +81,7 @@ export default function WorkflowExecutionsDialog({
       !onToggleWorkflow ||
       triggerStatusLoading ||
       triggerEnabled == null ||
-      (!canExecute && !triggerEnabled) ||
+      (!canEnableTriggers && !triggerEnabled) ||
       busy
     )
       return
@@ -96,8 +98,8 @@ export default function WorkflowExecutionsDialog({
 
   const viewingHistory = activeSection === 'executions' && mode === 'history'
   const selectedId = selected?.id
-  const canCancelSelected = canExecute && ['queued', 'running'].includes(selected?.status)
-  const canRetrySelected = canExecute && ['failed', 'cancelled'].includes(selected?.status)
+  const canCancelSelected = allows(selected, 'cancel')
+  const canRetrySelected = allows(selected, 'retry')
   const selectedVersion = selected?.version
   useEffect(() => {
     if (!viewingHistory || selectedVersion == null) return
@@ -276,13 +278,13 @@ export default function WorkflowExecutionsDialog({
   }
 
   async function cancel() {
-    if (!selected || busy) return
+    if (!canCancelSelected || busy) return
     setBusy(true)
     setError('')
     try {
       const execution = await requestCancelExecution(selected)
       setSelected(execution)
-      setRuns((current) => current.map((item) => item.id === execution.id ? { ...item, status: execution.status } : item))
+      setRuns((current) => current.map((item) => item.id === execution.id ? { ...item, ...execution } : item))
     } catch (cause) {
       setError(cause.message)
     } finally {
@@ -291,7 +293,7 @@ export default function WorkflowExecutionsDialog({
   }
 
   async function retry() {
-    if (!selected || busy) return
+    if (!canRetrySelected || busy) return
     setBusy(true)
     setError('')
     try {
@@ -409,7 +411,7 @@ export default function WorkflowExecutionsDialog({
                     busy ||
                     triggerStatusLoading ||
                     triggerEnabled == null ||
-                    (!canExecute && !triggerEnabled)
+                    (!canEnableTriggers && !triggerEnabled)
                   }
                   onChange={toggleActivation}
                   aria-label="Enable automatic workflow triggers"
@@ -424,7 +426,7 @@ export default function WorkflowExecutionsDialog({
               {mode === 'controls' && onSaveWebhook && !triggerStatusLoading && triggerEnabled != null && webhookEntries.map((node) => (
                 <WorkflowWebhookSettings key={`${workflow.published_version}:${node.id}`} workflowId={workflow.id}
                   node={node} status={triggerActivation?.nodes.find((item) => item.node_id === node.id)}
-                  canExecute={canExecute} onSave={onSaveWebhook} />
+                  canExecute={canEnableTriggers} onSave={onSaveWebhook} />
               ))}
               {mode === 'controls' || mode === 'run' ? (
                 <form
@@ -435,14 +437,10 @@ export default function WorkflowExecutionsDialog({
                     <p>Publish this workflow to run it from Workflow controls.</p>
                   ) : triggerLoading ? (
                     <p>Checking workflow triggers…</p>
+                  ) : !canExecute ? (
+                    <p>You don’t have permission to run this workflow.</p>
                   ) : manualEntries.length ? (
                     <>
-                      {!canExecute && (
-                        <p className="muted">
-                          You need workflows.execute permission to run this
-                          workflow.
-                        </p>
-                      )}
                       <p>
                         <strong>Run once</strong>
                         <br />
@@ -476,7 +474,6 @@ export default function WorkflowExecutionsDialog({
                           className="button button-primary button-compact"
                           disabled={
                             busy ||
-                            !canExecute ||
                             (manualEntries.length > 1 && !entry)
                           }
                         >

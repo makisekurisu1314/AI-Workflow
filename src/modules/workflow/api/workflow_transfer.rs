@@ -52,7 +52,11 @@ async fn duplicate(
     let source = workflow_id(&value)?;
     let workflow =
         workflow_transfer::duplicate(&s.canvas_service(), source, actor, input.name).await?;
-    Ok((StatusCode::CREATED, success(CanvasResponse::from(workflow))).into_response())
+    Ok((
+        StatusCode::CREATED,
+        success(CanvasResponse::for_actor(workflow, &s, actor).await),
+    )
+        .into_response())
 }
 
 async fn export(
@@ -96,7 +100,7 @@ async fn import(
         workflow_transfer::import(&s.canvas_service(), workspace, actor, package).await?;
     Ok((
         StatusCode::CREATED,
-        success(serde_json::json!({"canvas":CanvasResponse::from(workflow),"reconfigure_required":reconfigure_required})),
+        success(serde_json::json!({"canvas":CanvasResponse::for_actor(workflow, &s, actor).await,"reconfigure_required":reconfigure_required})),
     )
         .into_response())
 }

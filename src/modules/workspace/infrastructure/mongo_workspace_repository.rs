@@ -11,7 +11,7 @@ use crate::{
         audit::domain::{AuditEvent, action},
         workspace::{
             application::workspace_repository::{WorkspaceError, WorkspaceRepository},
-            domain::{Workspace, WorkspacePermission},
+            domain::{TestDeliveryTargets, Workspace, WorkspacePermission},
         },
     },
     shared::types::id::{UserId, WorkspaceId},
@@ -85,13 +85,10 @@ impl MongoWorkspaceRepository {
         user: UserId,
         update: Document,
         event: AuditEvent,
-        permission: Option<WorkspacePermission>,
+        authorized: impl FnOnce(&Workspace) -> bool,
     ) -> Result<Workspace, WorkspaceError> {
         let before = self.get(id, user).await?.ok_or(WorkspaceError::NotFound)?;
-        let allowed = permission.map_or(before.owner_id == user, |permission| {
-            before.can(user, permission)
-        });
-        if !allowed {
+        if !authorized(&before) {
             return Err(WorkspaceError::Forbidden);
         }
         let mut filter = doc! { "id": Self::value(&id)?, "members": Self::value(&user)?, "deleted": false,
@@ -354,14 +351,28 @@ impl WorkspaceRepository for MongoWorkspaceRepository {
             fields.insert("description", description);
             event.metadata.changed_fields.push("description".to_owned());
         }
-        self.mutate(
-            id,
-            user,
-            doc! { "$set": fields },
-            event,
-            Some(WorkspacePermission::UpdateWorkspace),
-        )
+        self.mutate(id, user, doc! { "$set": fields }, event, |workspace| {
+            workspace.can(user, WorkspacePermission::UpdateWorkspace)
+        })
         .await
+    }
+
+    async fn update_test_delivery(
+        &self,
+        id: WorkspaceId,
+        actor: UserId,
+        targets: TestDeliveryTargets,
+    ) -> Result<TestDeliveryTargets, WorkspaceError> {
+        let mut event = Self::event(action::WORKSPACE_UPDATED, id);
+        event.metadata.changed_fields = vec!["test_delivery_targets".into()];
+        let targets = bson::serialize_to_bson(&targets).map_err(|_| WorkspaceError::Storage)?;
+        let updated = self.mutate(
+            id, actor,
+            doc! { "$set": { "test_delivery_targets": targets, "updated_at": DateTime::now() } },
+            event,
+            |workspace| workspace.can_manage_test_delivery(actor),
+        ).await?;
+        Ok(updated.test_delivery_targets)
     }
 
     async fn delete(&self, id: WorkspaceId, user: UserId) -> Result<(), WorkspaceError> {
@@ -370,7 +381,7 @@ impl WorkspaceRepository for MongoWorkspaceRepository {
             user,
             doc! { "$set": { "deleted": true, "updated_at": DateTime::now() } },
             Self::event(action::WORKSPACE_DELETED, id),
-            None,
+            |workspace| workspace.owner_id == user,
         )
         .await?;
         Ok(())

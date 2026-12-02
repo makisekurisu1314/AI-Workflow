@@ -1,5 +1,9 @@
 use crate::modules::node_catalog::api::dto::node_type_response::NodeTypeResponse;
 use crate::{
+    api::allowed_actions::{ActionContext, AllowedActions, workflow_actions},
+    app::state::AppState,
+};
+use crate::{
     modules::workflow::domain::{
         Edge, Node,
         version::{WorkflowVersion, WorkflowVersionSummary},
@@ -44,6 +48,7 @@ impl From<WorkflowVersionSummary> for VersionSummaryResponse {
 
 #[derive(Serialize)]
 pub struct VersionResponse {
+    allowed_actions: AllowedActions,
     #[serde(flatten)]
     summary: VersionSummaryResponse,
     nodes: Vec<Node>,
@@ -58,6 +63,7 @@ pub struct VersionResponse {
 impl From<WorkflowVersion> for VersionResponse {
     fn from(value: WorkflowVersion) -> Self {
         Self {
+            allowed_actions: vec![],
             summary: value.summary.into(),
             nodes: value.nodes,
             edges: value.edges,
@@ -77,11 +83,32 @@ pub struct RestoredDraftResponse {
     variables: std::collections::HashMap<String, serde_json::Value>,
 }
 
-impl From<crate::modules::workflow::domain::Workflow> for RestoredDraftResponse {
-    fn from(workflow: crate::modules::workflow::domain::Workflow) -> Self {
+impl VersionResponse {
+    pub(crate) async fn for_actor(
+        version: WorkflowVersion,
+        state: &AppState,
+        actor: UserId,
+    ) -> Self {
+        let mut context = ActionContext::new(state, actor);
+        let mut response = Self::from(version);
+        response.allowed_actions = workflow_actions(
+            context.workspace(response.summary.workspace_id).await,
+            actor,
+            true,
+        );
+        response
+    }
+}
+
+impl RestoredDraftResponse {
+    pub(crate) async fn for_actor(
+        workflow: crate::modules::workflow::domain::Workflow,
+        state: &AppState,
+        actor: UserId,
+    ) -> Self {
         let variables = workflow.variables.clone();
         Self {
-            canvas: workflow.into(),
+            canvas: super::canvas_response::CanvasResponse::for_actor(workflow, state, actor).await,
             variables,
         }
     }

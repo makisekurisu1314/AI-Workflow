@@ -1,6 +1,7 @@
 use crate::api::routes::no_store::no_store;
 use crate::api::routes::request_auth::user;
 use crate::modules::workspace::api::dto::workspace_response::WorkspaceResponse;
+use crate::modules::workspace::domain::TestDeliveryTargets;
 use axum::{
     Router,
     extract::{DefaultBodyLimit, Path, Query, State},
@@ -28,6 +29,10 @@ pub fn router() -> Router<AppState> {
         .route(
             "/api/workspaces/{workspace_id}",
             get(get_one).put(update).delete(delete),
+        )
+        .route(
+            "/api/workspaces/{workspace_id}/test-delivery",
+            get(test_delivery).put(update_test_delivery),
         )
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(axum::middleware::from_fn(no_store))
@@ -236,6 +241,40 @@ async fn update(
     )
     .await?;
     Ok(success(WorkspaceResponse::new(workspace, user)).into_response())
+}
+
+async fn test_delivery(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(value): Path<String>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    let workspace = s
+        .workspace_repository
+        .get(id(&value)?, actor)
+        .await?
+        .ok_or(WorkspaceError::NotFound)?;
+    if !workspace.can_manage_test_delivery(actor) {
+        return Err(WorkspaceError::Forbidden.into());
+    }
+    Ok(success(workspace.test_delivery_targets).into_response())
+}
+
+async fn update_test_delivery(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(value): Path<String>,
+    ApiJson(targets): ApiJson<TestDeliveryTargets>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    let targets = targets.normalized().map_err(|message| {
+        ApiError::new(StatusCode::BAD_REQUEST, "INVALID_TEST_DESTINATION", message)
+    })?;
+    let updated = s
+        .workspace_repository
+        .update_test_delivery(id(&value)?, actor, targets)
+        .await?;
+    Ok(success(updated).into_response())
 }
 
 async fn delete(

@@ -30,8 +30,11 @@ use serde_json::{Map, Value};
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/api/workflows/{workflow_id}/canvas", get(canvas))
         .route("/api/workflows/{workflow_id}/validate", post(validate))
+        .route(
+            "/api/workflows/{workflow_id}/canvas/presence",
+            put(canvas_presence),
+        )
         .route("/api/workflows/{workflow_id}/nodes", post(add_node))
         .route(
             "/api/workflows/{workflow_id}/nodes/{node_id}",
@@ -43,6 +46,14 @@ pub fn router() -> Router<AppState> {
             put(update_edge).delete(delete_edge),
         )
         .layer(DefaultBodyLimit::max(16 * 1024))
+        .merge(
+            Router::new()
+                .route(
+                    "/api/workflows/{workflow_id}/canvas",
+                    get(canvas).put(replace_canvas),
+                )
+                .layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
+        )
         .layer(axum::middleware::from_fn(
             crate::api::routes::no_store::no_store,
         ))
@@ -106,6 +117,14 @@ struct RevisionRequest {
     revision: i64,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CanvasRequest {
+    revision: i64,
+    nodes: Vec<Node>,
+    edges: Vec<Edge>,
+}
+
 async fn canvas(
     State(s): State<AppState>,
     headers: HeaderMap,
@@ -119,7 +138,96 @@ async fn canvas(
         WorkspacePermission::ReadWorkflows,
     )
     .await?;
-    Ok(success(CanvasResponse::from(workflow)).into_response())
+    Ok(success(CanvasResponse::for_actor(workflow, &s, actor).await).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CanvasPresenceRequest {
+    node_id: Option<NodeId>,
+}
+
+async fn canvas_presence(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(value): Path<String>,
+    ApiJson(body): ApiJson<CanvasPresenceRequest>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    let workflow = s
+        .workflow_repository
+        .find_by_id(workflow_id(&value)?)
+        .await?
+        .ok_or(Error::NotFound)?;
+    let workspace = WorkflowService::authorize(
+        &s.workflow_service(),
+        workflow.workspace_id,
+        actor,
+        WorkspacePermission::ReadWorkflows,
+    )
+    .await?;
+    if !workspace.can(actor, WorkspacePermission::UpdateWorkflows) {
+        return Err(
+            Error::PermissionRequired(WorkspacePermission::UpdateWorkflows.as_str()).into(),
+        );
+    }
+    if workflow.status != crate::modules::workflow::domain::WorkflowStatus::Draft {
+        return Err(Error::NotDraft.into());
+    }
+    let node_id = body
+        .node_id
+        .filter(|id| workflow.nodes.iter().any(|node| node.id == *id));
+    let presence = s
+        .workflow_repository
+        .update_canvas_presence(workflow.id, actor, node_id)
+        .await?;
+    let actors: Vec<_> = presence
+        .iter()
+        .filter(|entry| {
+            workspace.can(entry.actor, WorkspacePermission::ReadWorkflows)
+                && workspace.can(entry.actor, WorkspacePermission::UpdateWorkflows)
+        })
+        .collect();
+    let ids: Vec<_> = actors.iter().map(|entry| entry.actor).collect();
+    let names: std::collections::HashMap<_, _> = s
+        .user_repository
+        .find_by_ids(&ids)
+        .await
+        .map_err(|_| Error::Storage)?
+        .into_iter()
+        .map(|user| (user.id, user.name))
+        .collect();
+    let editors: Vec<_> = actors.into_iter().filter_map(|entry| {
+        let name = names.get(&entry.actor)?;
+        Some(serde_json::json!({
+            "user_id": entry.actor, "name": name, "node_id": entry.node_id, "self": entry.actor == actor,
+        }))
+    }).collect();
+    Ok(
+        success(serde_json::json!({"revision": workflow.revision, "editors": editors}))
+            .into_response(),
+    )
+}
+
+async fn replace_canvas(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(value): Path<String>,
+    ApiJson(body): ApiJson<CanvasRequest>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    let workflow = CanvasService::change(
+        &s.canvas_service(),
+        workflow_id(&value)?,
+        actor,
+        body.revision,
+        CanvasChange::Replace {
+            nodes: body.nodes,
+            edges: body.edges,
+        },
+    )
+    .await?;
+    Ok(success(CanvasResponse::for_actor(workflow, &s, actor).await).into_response())
 }
 
 async fn validate(
@@ -128,27 +236,37 @@ async fn validate(
     Path(value): Path<String>,
 ) -> Result<Response, ApiError> {
     let actor = user(&s, &headers).await?;
-    let mut workflow = WorkflowService::get(
+    let workflow = s
+        .workflow_repository
+        .find_by_id(workflow_id(&value)?)
+        .await?
+        .ok_or(Error::NotFound)?;
+    let workspace = WorkflowService::authorize(
         &s.workflow_service(),
-        workflow_id(&value)?,
+        workflow.workspace_id,
         actor,
         WorkspacePermission::ReadWorkflows,
     )
     .await?;
-    let node_errors =
-        crate::modules::node_catalog::application::node_type_service::NodeTypeService::validate(
-            &s.node_type_service(),
-            &mut workflow,
-            actor,
-            true,
-            false,
-        )
+    let definitions = s
+        .node_type_repository
+        .list(workflow.workspace_id, false)
         .await?;
+    // Configuration checks need no access to stored credential values.
+    let mut node_errors = crate::modules::node_catalog::domain::node_type::validate_nodes(
+        &workflow,
+        &definitions,
+        true,
+    );
+    if let Err(issues) = crate::modules::credential::domain::references(&workflow, &definitions) {
+        node_errors.extend(issues);
+    }
+    let approved_test_targets = workspace.test_delivery_targets;
     let errors = WorkflowValidator::validate(&workflow)
         .err()
         .into_iter()
         .collect::<Vec<_>>();
-    Ok(success(serde_json::json!({"revision": workflow.revision, "valid": errors.is_empty() && node_errors.is_empty(), "errors": errors, "node_errors": node_errors, "scope": "graph_and_node_settings"})).into_response())
+    Ok(success(serde_json::json!({"revision": workflow.revision, "valid": errors.is_empty() && node_errors.is_empty(), "errors": errors, "node_errors": node_errors, "approved_test_targets": approved_test_targets, "scope": "graph_and_node_settings"})).into_response())
 }
 
 async fn add_node(
@@ -166,7 +284,11 @@ async fn add_node(
         CanvasChange::AddNode(body.node(NodeId::new())),
     )
     .await?;
-    Ok((StatusCode::CREATED, success(CanvasResponse::from(workflow))).into_response())
+    Ok((
+        StatusCode::CREATED,
+        success(CanvasResponse::for_actor(workflow, &s, actor).await),
+    )
+        .into_response())
 }
 
 async fn update_node(
@@ -185,7 +307,7 @@ async fn update_node(
         CanvasChange::UpdateNode(body.node(node)),
     )
     .await?;
-    Ok(success(CanvasResponse::from(workflow)).into_response())
+    Ok(success(CanvasResponse::for_actor(workflow, &s, actor).await).into_response())
 }
 
 async fn delete_node(
@@ -204,7 +326,7 @@ async fn delete_node(
         CanvasChange::DeleteNode(node),
     )
     .await?;
-    Ok(success(CanvasResponse::from(workflow)).into_response())
+    Ok(success(CanvasResponse::for_actor(workflow, &s, actor).await).into_response())
 }
 
 async fn add_edge(
@@ -222,7 +344,11 @@ async fn add_edge(
         CanvasChange::AddEdge(body.edge(EdgeId::new())),
     )
     .await?;
-    Ok((StatusCode::CREATED, success(CanvasResponse::from(workflow))).into_response())
+    Ok((
+        StatusCode::CREATED,
+        success(CanvasResponse::for_actor(workflow, &s, actor).await),
+    )
+        .into_response())
 }
 
 async fn update_edge(
@@ -241,7 +367,7 @@ async fn update_edge(
         CanvasChange::UpdateEdge(body.edge(edge)),
     )
     .await?;
-    Ok(success(CanvasResponse::from(workflow)).into_response())
+    Ok(success(CanvasResponse::for_actor(workflow, &s, actor).await).into_response())
 }
 
 async fn delete_edge(
@@ -260,5 +386,5 @@ async fn delete_edge(
         CanvasChange::DeleteEdge(edge),
     )
     .await?;
-    Ok(success(CanvasResponse::from(workflow)).into_response())
+    Ok(success(CanvasResponse::for_actor(workflow, &s, actor).await).into_response())
 }

@@ -15,7 +15,7 @@ use crate::{
     shared::types::id::UserId,
 };
 
-use super::mongo_workflow_repository::MongoWorkflowRepository;
+use super::mongo_workflow_repository::{MongoWorkflowRepository, SnapshotCredentialPolicy};
 
 #[async_trait]
 impl WorkflowSnapshotValidator for MongoWorkflowRepository {
@@ -29,7 +29,14 @@ impl WorkflowSnapshotValidator for MongoWorkflowRepository {
         transaction: &mut ClientSession,
     ) -> Result<ValidatedSnapshot, WorkflowRepositoryError> {
         let (node_definitions, credentials) = self
-            .validate_snapshot(workflow, actor, workspace, true, transaction)
+            .validate_snapshot(
+                workflow,
+                actor,
+                workspace,
+                true,
+                SnapshotCredentialPolicy::CheckAtExecution,
+                transaction,
+            )
             .await?;
         let credential_ids = credentials
             .iter()

@@ -198,6 +198,37 @@ impl From<WorkflowRepositoryError> for ApiError {
                 "FORBIDDEN",
                 "Insufficient workflow permission",
             ),
+            WorkflowRepositoryError::PermissionRequired(permission) => Self::new(
+                StatusCode::FORBIDDEN,
+                "WORKFLOW_PERMISSION_REQUIRED",
+                match permission {
+                    "workflows.read" => "You need permission to view workflows in this workspace.",
+                    "workflows.update" => {
+                        "You need permission to edit workflows in this workspace."
+                    }
+                    "workflows.publish" => {
+                        "You need permission to publish workflows in this workspace."
+                    }
+                    "workflows.delete" => {
+                        "You need permission to delete workflows in this workspace."
+                    }
+                    "workflows.create" => {
+                        "You need permission to create workflows in this workspace."
+                    }
+                    _ => "Your workspace role does not allow this workflow action.",
+                },
+            )
+            .with_details(serde_json::json!({ "permission": permission })),
+            WorkflowRepositoryError::CredentialPermissionRequired => Self::new(
+                StatusCode::FORBIDDEN,
+                "WORKFLOW_CREDENTIAL_PERMISSION_REQUIRED",
+                "You need the Use credentials permission to add or change a credential on a workflow node.",
+            ),
+            WorkflowRepositoryError::CredentialUseRequired => Self::new(
+                StatusCode::FORBIDDEN,
+                "WORKFLOW_CREDENTIAL_USE_REQUIRED",
+                "This workflow uses credentials. Your role needs Use credentials permission for this action.",
+            ),
             WorkflowRepositoryError::Conflict => Self::new(
                 StatusCode::CONFLICT,
                 "WORKFLOW_CONFLICT",
@@ -251,7 +282,7 @@ async fn create(
     .await?;
     Ok((
         StatusCode::CREATED,
-        success(WorkflowResponse::from(workflow)),
+        success(WorkflowResponse::for_actor(workflow, &s, actor).await),
     )
         .into_response())
 }
@@ -284,17 +315,16 @@ async fn list(
         limit,
     )
     .await?;
-    Ok(success(
-        workflows
-            .into_iter()
-            .map(|(workflow, status)| {
-                let mut response = WorkflowResponse::from(workflow);
-                response.trigger_status = Some(status);
-                response
-            })
-            .collect::<Vec<_>>(),
-    )
-    .into_response())
+    let mut context = crate::api::allowed_actions::ActionContext::new(&s, actor);
+    let mut items = Vec::with_capacity(workflows.len());
+    for (workflow, status) in workflows {
+        let mut response = WorkflowResponse::from(workflow)
+            .with_actions(&mut context, actor)
+            .await;
+        response.trigger_status = Some(status);
+        items.push(response);
+    }
+    Ok(success(items).into_response())
 }
 
 async fn list_folders(
@@ -390,7 +420,7 @@ async fn move_to_folder(
         body.folder_id,
     )
     .await?;
-    Ok(success(WorkflowResponse::from(workflow)).into_response())
+    Ok(success(WorkflowResponse::for_actor(workflow, &s, actor).await).into_response())
 }
 
 async fn get_one(
@@ -406,7 +436,7 @@ async fn get_one(
         WorkspacePermission::ReadWorkflows,
     )
     .await?;
-    Ok(success(WorkflowResponse::from(workflow)).into_response())
+    Ok(success(WorkflowResponse::for_actor(workflow, &s, actor).await).into_response())
 }
 
 async fn update(
@@ -426,7 +456,7 @@ async fn update(
         body.inputs,
     )
     .await?;
-    Ok(success(WorkflowResponse::from(workflow)).into_response())
+    Ok(success(WorkflowResponse::for_actor(workflow, &s, actor).await).into_response())
 }
 
 async fn delete(

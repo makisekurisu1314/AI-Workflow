@@ -1,4 +1,9 @@
 use crate::{
+    api::allowed_actions::{ActionContext, AllowedActions, execution_actions},
+    app::state::AppState,
+    modules::task::{application::task_service::TaskService, domain::Task},
+};
+use crate::{
     modules::execution::domain::{
         execution::{Execution, ExecutionStatus, NodeRun, NodeStatus},
         execution_summary::ExecutionSummary,
@@ -9,6 +14,7 @@ use serde::Serialize;
 
 #[derive(Serialize)]
 pub struct ExecutionSummaryResponse {
+    allowed_actions: AllowedActions,
     archived: bool,
     id: ExecutionId,
     retry_of: Option<ExecutionId>,
@@ -19,6 +25,7 @@ pub struct ExecutionSummaryResponse {
     workspace_id: WorkspaceId,
     version: Option<u32>,
     mode: crate::modules::execution::domain::execution::ExecutionMode,
+    preview: bool,
     source_revision: i64,
     started_by: UserId,
     status: ExecutionStatus,
@@ -33,6 +40,7 @@ pub struct ExecutionSummaryResponse {
 impl From<ExecutionSummary> for ExecutionSummaryResponse {
     fn from(value: ExecutionSummary) -> Self {
         Self {
+            allowed_actions: vec![],
             archived: value.archived,
             id: value.id,
             retry_of: value.retry_of,
@@ -43,6 +51,7 @@ impl From<ExecutionSummary> for ExecutionSummaryResponse {
             workspace_id: value.workspace_id,
             version: value.version,
             mode: value.mode,
+            preview: value.preview,
             source_revision: value.source_revision,
             started_by: value.started_by,
             status: value.status,
@@ -99,5 +108,43 @@ impl From<NodeRun> for NodeRunResponse {
             error_code: value.error_code,
             reused_from: value.reused_from,
         }
+    }
+}
+
+impl ExecutionSummaryResponse {
+    pub(crate) async fn with_actions(
+        mut self,
+        context: &mut ActionContext<'_>,
+        actor: UserId,
+        task: Option<&Task>,
+    ) -> Self {
+        let task = task.filter(|task| Some(task.id) == self.task_id);
+        self.allowed_actions = execution_actions(
+            context.workspace(self.workspace_id).await,
+            actor,
+            self.mode,
+            self.status,
+            self.archived,
+            self.task_id.is_some(),
+            task,
+        );
+        self
+    }
+}
+
+impl ExecutionResponse {
+    pub(crate) async fn for_actor(execution: Execution, state: &AppState, actor: UserId) -> Self {
+        let task = match execution.task_id {
+            Some(id) => TaskService::get(&state.task_service(), id, actor)
+                .await
+                .ok(),
+            None => None,
+        };
+        let mut response = Self::from(execution);
+        response.summary = response
+            .summary
+            .with_actions(&mut ActionContext::new(state, actor), actor, task.as_ref())
+            .await;
+        response
     }
 }

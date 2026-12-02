@@ -1,4 +1,8 @@
 use crate::modules::workflow::application::workflow_repository::WorkflowTriggerStatus;
+use crate::{
+    api::allowed_actions::{ActionContext, AllowedActions, workflow_actions},
+    app::state::AppState,
+};
 use serde::Serialize;
 
 use crate::{
@@ -8,6 +12,7 @@ use crate::{
 
 #[derive(Serialize)]
 pub struct WorkflowResponse {
+    allowed_actions: AllowedActions,
     id: WorkflowId,
     workspace_id: WorkspaceId,
     created_by: UserId,
@@ -26,6 +31,7 @@ pub struct WorkflowResponse {
 impl From<Workflow> for WorkflowResponse {
     fn from(workflow: Workflow) -> Self {
         Self {
+            allowed_actions: vec![],
             id: workflow.id,
             workspace_id: workflow.workspace_id,
             created_by: workflow.created_by,
@@ -39,5 +45,26 @@ impl From<Workflow> for WorkflowResponse {
             created_at: workflow.created_at,
             updated_at: workflow.updated_at,
         }
+    }
+}
+
+impl WorkflowResponse {
+    pub(crate) async fn with_actions(
+        mut self,
+        context: &mut ActionContext<'_>,
+        actor: UserId,
+    ) -> Self {
+        self.allowed_actions = workflow_actions(
+            context.workspace(self.workspace_id).await,
+            actor,
+            self.published_version.is_some(),
+        );
+        self
+    }
+
+    pub(crate) async fn for_actor(workflow: Workflow, state: &AppState, actor: UserId) -> Self {
+        Self::from(workflow)
+            .with_actions(&mut ActionContext::new(state, actor), actor)
+            .await
     }
 }

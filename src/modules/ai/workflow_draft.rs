@@ -161,7 +161,7 @@ struct SemanticReviewResult {
 
 pub enum DraftError {
     RepairFailed(serde_json::Value),
-    Ai(&'static str),
+    Ai(super::domain::AiError),
     Workflow(WorkflowRepositoryError),
 }
 
@@ -385,7 +385,7 @@ pub async fn refine(
     if input.proposal.nodes.len() > MAX_DRAFT_NODES
         || input.proposal.edges.len() > MAX_DRAFT_EDGES
     {
-        return Err(DraftError::Ai("AI_INVALID_INPUT"));
+        return Err(DraftError::Ai("AI_INVALID_INPUT".into()));
     }
     let (base, _) = validate(
         s,
@@ -440,7 +440,7 @@ async fn generate_internal(
         || input.prompt.len() > 4000
         || input.node_types.len() > MAX_CATALOG_TYPES
     {
-        return Err(DraftError::Ai("AI_INVALID_INPUT"));
+        return Err(DraftError::Ai("AI_INVALID_INPUT".into()));
     }
     let available = NodeTypeService::list(&s.node_type_service(), workspace, actor).await?;
     let mut selected = Vec::new();
@@ -505,7 +505,7 @@ async fn generate_internal(
                 .find(|node| {
                     node.node_type == selection.node_type && node.version == selection.version
                 })
-                .ok_or(DraftError::Ai("AI_DRAFT_NODE_UNAVAILABLE"))?;
+                .ok_or(DraftError::Ai("AI_DRAFT_NODE_UNAVAILABLE".into()))?;
             if !definition.executable()
                 || selected.iter().any(
                     |node: &&crate::modules::node_catalog::domain::node_type::NodeType| {
@@ -513,13 +513,13 @@ async fn generate_internal(
                     },
                 )
             {
-                return Err(DraftError::Ai("AI_INVALID_INPUT"));
+                return Err(DraftError::Ai("AI_INVALID_INPUT".into()));
             }
             selected.push(definition);
         }
     }
     if selected.is_empty() {
-        return Err(DraftError::Ai("AI_DRAFT_NODE_UNAVAILABLE"));
+        return Err(DraftError::Ai("AI_DRAFT_NODE_UNAVAILABLE".into()));
     }
     let catalog = selected.iter().map(|node| {
         let binding_fields = node.fields.iter().filter(|field| {
@@ -540,11 +540,11 @@ async fn generate_internal(
         })
     }).collect::<Vec<_>>();
     if serde_json::to_vec(&catalog)
-        .map_err(|_| DraftError::Ai("AI_INVALID_INPUT"))?
+        .map_err(|_| DraftError::Ai("AI_INVALID_INPUT".into()))?
         .len()
         > MAX_CATALOG_CONTEXT_BYTES
     {
-        return Err(DraftError::Ai("AI_DRAFT_CATALOG_TOO_LARGE"));
+        return Err(DraftError::Ai("AI_DRAFT_CATALOG_TOO_LARGE".into()));
     }
     let current = base.map(|workflow| super::workflow_edit::model_context(workflow, &available));
     let source = if let Some(workflow) = base.filter(|_| !draft_source) {
@@ -570,7 +570,7 @@ async fn generate_internal(
         max_output_tokens: ai.config.max_output_tokens,
     };
     if request.input.len() + request.instruction.len() > 32768 {
-        return Err(DraftError::Ai("AI_DRAFT_CATALOG_TOO_LARGE"));
+        return Err(DraftError::Ai("AI_DRAFT_CATALOG_TOO_LARGE".into()));
     }
     let semantic_catalog = selected
         .iter()
@@ -594,7 +594,7 @@ async fn generate_internal(
     let mut attempts = Vec::new();
     let mut request = request;
     let original_input: Value =
-        serde_json::from_str(&request.input).map_err(|_| DraftError::Ai("AI_INVALID_INPUT"))?;
+        serde_json::from_str(&request.input).map_err(|_| DraftError::Ai("AI_INVALID_INPUT".into()))?;
     for attempt in 0..=input.max_repairs {
         let (attempt_source, attempt_id) = super::draft_repair::source(&source, &usage_id, attempt);
         let response = ai
@@ -629,7 +629,7 @@ async fn generate_internal(
                 )
                 .await
             }
-            Err(code) => Err(DraftError::Ai(code)),
+            Err(error) => Err(DraftError::Ai(error)),
         };
         let feedback = result
             .as_ref()
@@ -645,7 +645,7 @@ async fn generate_internal(
                 preview.attempts = attempts;
                 if input.semantic_review {
                     let Some(previous) = previous else {
-                        return Err(DraftError::Ai("AI_INVALID_RESPONSE"));
+                        return Err(DraftError::Ai("AI_INVALID_RESPONSE".into()));
                     };
                     let (review_source, review_id) = semantic_source(&source, attempt, &usage_id);
                     let review_response = ai
@@ -671,9 +671,9 @@ async fn generate_internal(
                         review_response
                             .data
                             .clone()
-                            .ok_or(DraftError::Ai("AI_INVALID_RESPONSE"))?,
+                            .ok_or(DraftError::Ai("AI_INVALID_RESPONSE".into()))?,
                     )
-                    .map_err(|_| DraftError::Ai("AI_INVALID_RESPONSE"))?;
+                    .map_err(|_| DraftError::Ai("AI_INVALID_RESPONSE".into()))?;
                     if review.issues.len() > 8
                         || review.issues.iter().any(|issue| {
                             issue.summary.chars().count() > 500
@@ -681,11 +681,11 @@ async fn generate_internal(
                                 || issue.node_keys.iter().any(|key| key.len() > 32)
                         })
                     {
-                        return Err(DraftError::Ai("AI_INVALID_RESPONSE"));
+                        return Err(DraftError::Ai("AI_INVALID_RESPONSE".into()));
                     }
                     let passed = review.aligned && review.issues.is_empty();
                     let repair_feedback = serde_json::to_value(&review.issues)
-                        .map_err(|_| DraftError::Ai("AI_INVALID_RESPONSE"))?;
+                        .map_err(|_| DraftError::Ai("AI_INVALID_RESPONSE".into()))?;
                     let node_ids = previous["nodes"]
                         .as_array()
                         .into_iter()
@@ -782,13 +782,13 @@ async fn assemble(
     usage_id: String,
 ) -> Result<DraftPreview, DraftError> {
     let draft: ModelDraft =
-        serde_json::from_value(response.data.ok_or(DraftError::Ai("AI_INVALID_RESPONSE"))?)
-            .map_err(|_| DraftError::Ai("AI_INVALID_RESPONSE"))?;
+        serde_json::from_value(response.data.ok_or(DraftError::Ai("AI_INVALID_RESPONSE".into()))?)
+            .map_err(|_| DraftError::Ai("AI_INVALID_RESPONSE".into()))?;
     if draft.nodes.is_empty() {
-        return Err(DraftError::Ai("AI_DRAFT_UNSUPPORTED"));
+        return Err(DraftError::Ai("AI_DRAFT_UNSUPPORTED".into()));
     }
     if draft.nodes.len() > MAX_DRAFT_NODES || draft.edges.len() > MAX_DRAFT_EDGES {
-        return Err(DraftError::Ai("AI_INVALID_RESPONSE"));
+        return Err(DraftError::Ai("AI_INVALID_RESPONSE".into()));
     }
     let mut ids = HashMap::new();
     for node in &draft.nodes {
@@ -811,7 +811,7 @@ async fn assemble(
                 .iter()
                 .any(|item| item.node_type == node.node_type && item.version == node.version)
         {
-            return Err(DraftError::Ai("AI_INVALID_RESPONSE"));
+            return Err(DraftError::Ai("AI_INVALID_RESPONSE".into()));
         }
     }
     let base_right = base
@@ -836,11 +836,11 @@ async fn assemble(
     let mut nodes = Vec::new();
     for (index, node) in draft.nodes.into_iter().enumerate() {
         let mut setting: serde_json::Map<String, Value> = serde_json::from_str(&node.setting_json)
-            .map_err(|_| DraftError::Ai("AI_INVALID_RESPONSE"))?;
+            .map_err(|_| DraftError::Ai("AI_INVALID_RESPONSE".into()))?;
         let definition = selected
             .iter()
             .find(|item| item.node_type == node.node_type && item.version == node.version)
-            .ok_or(DraftError::Ai("AI_INVALID_RESPONSE"))?;
+            .ok_or(DraftError::Ai("AI_INVALID_RESPONSE".into()))?;
         if let Some(crate::modules::node_catalog::domain::node_type::ExecutionDefinition::Http {
             credential_field: Some(field),
             ..
@@ -889,7 +889,7 @@ async fn assemble(
             position,
             setting,
             bindings: super::draft_bindings::decode(&node.bindings_json, &ids)
-                .map_err(DraftError::Ai)?,
+                .map_err(|code| DraftError::Ai(code.into()))?,
         });
     }
     let edges = draft
@@ -900,10 +900,10 @@ async fn assemble(
                 id: EdgeId::new(),
                 source_node_id: *ids
                     .get(&edge.source)
-                    .ok_or(DraftError::Ai("AI_INVALID_RESPONSE"))?,
+                    .ok_or(DraftError::Ai("AI_INVALID_RESPONSE".into()))?,
                 target_node_id: *ids
                     .get(&edge.target)
-                    .ok_or(DraftError::Ai("AI_INVALID_RESPONSE"))?,
+                    .ok_or(DraftError::Ai("AI_INVALID_RESPONSE".into()))?,
                 source_port: edge.source_port,
                 target_port: edge.target_port,
             })

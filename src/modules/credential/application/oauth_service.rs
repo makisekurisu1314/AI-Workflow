@@ -2,6 +2,7 @@ use super::{
     oauth_provider::OAuthProvider,
     oauth_store::{AccessClaim, OAuthError as Error, OAuthStore},
 };
+use crate::modules::credential::application::oauth_store::CredentialExecutionGrant;
 use crate::{
     modules::{
         audit::{
@@ -274,8 +275,20 @@ impl OAuthService {
         id: CredentialId,
         force: Option<i64>,
     ) -> Result<OAuthAccess, Error> {
+        self.access_for_execution(workspace, actor, id, force, None)
+            .await
+    }
+
+    pub(crate) async fn access_for_execution(
+        &self,
+        workspace: WorkspaceId,
+        actor: UserId,
+        id: CredentialId,
+        force: Option<i64>,
+        grant: Option<CredentialExecutionGrant<'_>>,
+    ) -> Result<OAuthAccess, Error> {
         for _ in 0..120 {
-            let claim = match self.store.access(workspace, actor, id, force).await {
+            let claim = match self.store.access(workspace, actor, id, force, grant).await {
                 Err(Error::Conflict) if force.is_none() => {
                     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
                     continue;
@@ -296,10 +309,17 @@ impl OAuthService {
                     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
                 }
                 AccessClaim::Refresh(current) => {
-                    let result = self.refresh(&current, actor).await;
+                    let result = self.refresh(&current, actor, grant).await;
                     if result.is_err() {
                         let _ = self
-                            .reject(workspace, actor, id, current.revision, "refresh_failed")
+                            .reject_for_execution(
+                                workspace,
+                                actor,
+                                id,
+                                current.revision,
+                                "refresh_failed",
+                                grant,
+                            )
                             .await;
                     }
                     return result;
@@ -308,7 +328,12 @@ impl OAuthService {
         }
         Err(Error::Conflict)
     }
-    async fn refresh(&self, current: &Credential, actor: UserId) -> Result<OAuthAccess, Error> {
+    async fn refresh(
+        &self,
+        current: &Credential,
+        actor: UserId,
+        execution_grant: Option<CredentialExecutionGrant<'_>>,
+    ) -> Result<OAuthAccess, Error> {
         let old = self.tokens(current)?;
         let mut metadata = current.oauth.clone().ok_or(Error::InvalidInput)?;
         let provider = self.provider(&metadata.provider)?;
@@ -354,6 +379,7 @@ impl OAuthService {
                     current.id,
                     actor,
                 ),
+                execution_grant,
             )
             .await?;
         Ok(OAuthAccess {
@@ -361,18 +387,19 @@ impl OAuthService {
             revision: saved.revision,
         })
     }
-    pub async fn reject(
+    pub(crate) async fn reject_for_execution(
         &self,
         workspace: WorkspaceId,
         actor: UserId,
         id: CredentialId,
         revision: i64,
         reason: &str,
+        grant: Option<CredentialExecutionGrant<'_>>,
     ) -> Result<(), Error> {
         let mut audit = event(action::OAUTH_REAUTH_REQUIRED, workspace, id, actor);
         audit.reason_code = Some(reason.into());
         self.store
-            .invalidate(workspace, actor, id, revision, reason, audit)
+            .invalidate(workspace, actor, id, revision, reason, audit, grant)
             .await
     }
     pub async fn refresh_connection(

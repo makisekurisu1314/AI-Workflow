@@ -263,13 +263,10 @@ impl MongoExecutionRepository {
             .workspace(
                 parent.workspace_id,
                 actor,
-                Permission::ExecuteWorkflows,
+                Permission::UpdateWorkflows,
                 &mut session,
             )
             .await?;
-        if !workspace.can(actor, Permission::UpdateWorkflows) {
-            return Err(Error::Forbidden);
-        }
         let snapshot = self
             .draft_snapshot(&parent, actor, revision, &workspace, &mut session)
             .await?;
@@ -328,6 +325,7 @@ impl MongoExecutionRepository {
         let mut scanned = 0;
         let mut filter = doc! {
             "archived":{"$ne":true},
+            "preview":{"$ne":true},
             "workspace_id":snapshot.summary.workspace_id.to_string(),
             "workflow_id":snapshot.summary.workflow_id.to_string(),"mode":"draft","task_id":null,
             "status":{"$in":["completed","failed"]},

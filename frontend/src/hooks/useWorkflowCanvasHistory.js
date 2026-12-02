@@ -50,8 +50,9 @@ export function useWorkflowCanvasHistory({
       setCanUndo(undoStackRef.current.length > 0)
       setCanRedo(false)
       updateCanvasDirtyState(nextCanvas)
+      setError('')
     },
-    [updateCanvasDirtyState],
+    [updateCanvasDirtyState, setError],
   )
 
   const restoreCanvasHistory = useCallback(
@@ -61,7 +62,8 @@ export function useWorkflowCanvasHistory({
       const destination = direction === 'undo' ? redoStackRef : undoStackRef
       if (!source.current.length) return
       destination.current.push(copyCanvas(currentCanvasRef.current))
-      const nextCanvas = source.current.pop()
+      const snapshot = source.current.pop()
+      const nextCanvas = { ...baselineCanvasRef.current, nodes: snapshot.nodes, edges: snapshot.edges }
       currentCanvasRef.current = nextCanvas
       setCurrentCanvas(nextCanvas)
       setCanUndo(undoStackRef.current.length > 0)

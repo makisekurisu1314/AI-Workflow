@@ -1,6 +1,6 @@
 import { parseJsonObject } from './json.js'
 
-function reachable(roots, edges, skip = () => false) {
+export function reachable(roots, edges, skip = () => false) {
   const seen = new Set(roots)
   const pending = [...seen]
   for (const id of pending) {

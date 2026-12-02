@@ -112,6 +112,24 @@ pub enum TaskChange {
     Cancel,
 }
 
+pub(crate) fn can_work(
+    workspace: &crate::modules::workspace::domain::Workspace,
+    actor: UserId,
+    assignee: UserId,
+) -> bool {
+    use crate::modules::workspace::domain::WorkspacePermission;
+    actor == assignee && workspace.can(actor, WorkspacePermission::WorkTasks)
+}
+
+pub(crate) fn can_manage_execution(
+    workspace: &crate::modules::workspace::domain::Workspace,
+    actor: UserId,
+    assignee: UserId,
+) -> bool {
+    use crate::modules::workspace::domain::WorkspacePermission;
+    workspace.can(actor, WorkspacePermission::ManageTasks) || can_work(workspace, actor, assignee)
+}
+
 impl Task {
     pub fn visible(
         &self,

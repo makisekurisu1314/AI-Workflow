@@ -16,6 +16,8 @@ pub(crate) struct WorkspaceDocument {
     #[serde(deserialize_with = "crate::modules::workspace::domain::deserialize_roles")]
     pub role_definitions: Vec<crate::modules::workspace::domain::WorkspaceRole>,
     pub membership_version: i64,
+    #[serde(default)]
+    pub test_delivery_targets: crate::modules::workspace::domain::TestDeliveryTargets,
     #[serde_as(as = "mongodb::bson::serde_helpers::datetime::FromChrono04DateTime")]
     pub created_at: chrono::DateTime<chrono::Utc>,
     #[serde_as(as = "mongodb::bson::serde_helpers::datetime::FromChrono04DateTime")]
@@ -37,6 +39,7 @@ impl From<&crate::modules::workspace::domain::Workspace> for WorkspaceDocument {
             invitations: value.invitations.clone(),
             role_definitions: value.role_definitions.clone(),
             membership_version: value.membership_version,
+            test_delivery_targets: value.test_delivery_targets.clone(),
             created_at: value.created_at,
             updated_at: value.updated_at,
         }
@@ -58,6 +61,7 @@ impl From<WorkspaceDocument> for crate::modules::workspace::domain::Workspace {
             invitations: value.invitations,
             role_definitions: value.role_definitions,
             membership_version: value.membership_version,
+            test_delivery_targets: value.test_delivery_targets,
             created_at: value.created_at,
             updated_at: value.updated_at,
         }

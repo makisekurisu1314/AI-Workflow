@@ -71,8 +71,40 @@
   overflow-wrap: anywhere;
 }
 
-.role-delete-usage :is(p, ul) {
-  margin-block: 4px;
+.role-delete-group {
+  display: grid;
+  gap: 5px;
+}
+
+.role-delete-group h3,
+.role-delete-group p,
+.role-delete-list {
+  margin: 0;
+  font-size: 13px;
+}
+
+.role-delete-group p,
+.role-delete-list small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.role-delete-list {
+  padding: 0;
+  list-style: none;
+}
+
+.role-delete-list li {
+  display: grid;
+  gap: 2px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.role-delete-list .form-control {
+  width: min(100%, 220px);
+  min-width: 0;
+  margin-top: 3px;
 }
 
 .role-card-copy {

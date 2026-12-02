@@ -20,6 +20,7 @@ export function applyPublishedVersion(workflow, version) {
   return {
     ...workflow,
     published_version: version.version,
+    allowed_actions: version.allowed_actions,
     revision: Math.max(workflow.revision, version.published_revision),
   }
 }

@@ -18,8 +18,44 @@ pub struct Workspace {
     #[serde(deserialize_with = "crate::modules::workspace::domain::deserialize_roles")]
     pub role_definitions: Vec<WorkspaceRole>,
     pub membership_version: i64,
+    #[serde(default)]
+    pub test_delivery_targets: TestDeliveryTargets,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TestDeliveryTargets {
+    pub email: Option<String>,
+    pub discord_channel: Option<String>,
+}
+
+impl TestDeliveryTargets {
+    pub fn normalized(self) -> Result<Self, &'static str> {
+        fn nonempty(value: Option<String>) -> Option<String> {
+            value
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty())
+        }
+        let email = nonempty(self.email);
+        let discord_channel = nonempty(self.discord_channel);
+        if email
+            .as_ref()
+            .is_some_and(|value| value.len() > 254 || value.parse::<lettre::Address>().is_err())
+        {
+            return Err("Enter a valid test email address.");
+        }
+        if discord_channel.as_ref().is_some_and(|value| {
+            value.len() > 20 || !value.bytes().all(|byte| byte.is_ascii_digit())
+        }) {
+            return Err("Enter a valid Discord channel ID.");
+        }
+        Ok(Self {
+            email,
+            discord_channel,
+        })
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -214,6 +250,10 @@ pub struct ReceivedInvitation {
 }
 
 impl Workspace {
+    pub fn can_manage_test_delivery(&self, user: UserId) -> bool {
+        matches!(self.role_id(user), Some("owner" | "admin"))
+    }
+
     pub fn role_id(&self, user: UserId) -> Option<&str> {
         if !self.members.contains(&user) {
             return None;

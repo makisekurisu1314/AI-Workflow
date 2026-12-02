@@ -1077,6 +1077,31 @@ button.workflow-activity-row:is(:hover, :focus-visible) {
   width: min(1080px, calc(100vw - 28px));
 }
 
+.ai-edit-error {
+  display: grid;
+  gap: 5px;
+}
+
+.ai-edit-error details {
+  padding-inline: 2px;
+  font-size: 12px;
+}
+
+.ai-edit-error summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.ai-edit-error code {
+  display: block;
+  margin: 4px 0 0 14px;
+  overflow-wrap: anywhere;
+}
+
+.ai-edit-error details p {
+  margin: 4px 0 0 14px;
+}
+
 .ai-edit-preview {
   display: grid;
   min-width: 0;
@@ -1823,7 +1848,7 @@ button.workflow-activity-row:is(:hover, :focus-visible) {
   grid-template-rows: 29px 16px minmax(0, 1fr) auto;
   align-content: stretch;
   gap: 6px;
-  padding: 0 30px 0 0;
+  padding: 0;
   border: 0;
   color: inherit;
   background: transparent;
@@ -2148,6 +2173,18 @@ button.workflow-activity-row:is(:hover, :focus-visible) {
   -webkit-line-clamp: 2;
 }
 
-.reference-workflow-card .status-badge {
-  margin-top: auto;
+.workflow-card-statuses {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  max-width: 100%;
+}
+
+.workflow-card-statuses .status-badge {
+  gap: 4px;
+  padding: 3px 7px;
+  font-size: 11px;
+  line-height: 1.25;
+  white-space: nowrap;
 }

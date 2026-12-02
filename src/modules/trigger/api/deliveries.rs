@@ -150,7 +150,7 @@ async fn retry(
     .await?;
     Ok((
         StatusCode::ACCEPTED,
-        success(ExecutionResponse::from(result)),
+        success(ExecutionResponse::for_actor(result, &s, actor).await),
     )
         .into_response())
 }

@@ -47,20 +47,11 @@ pub fn references(
     std::collections::HashSet<CredentialId>,
     Vec<crate::modules::node_catalog::domain::node_type::NodeIssue>,
 > {
-    use crate::modules::node_catalog::domain::node_type::{ExecutionDefinition, NodeIssue};
+    use crate::modules::node_catalog::domain::node_type::NodeIssue;
     let mut ids = std::collections::HashSet::new();
     let mut issues = Vec::new();
     for node in &workflow.nodes {
-        let Some(definition) = types.iter().find(|item| {
-            item.node_type == node.node_type && item.version == node.node_type_version
-        }) else {
-            continue;
-        };
-        let Some(ExecutionDefinition::Http {
-            credential_field: Some(field),
-            ..
-        }) = &definition.execution
-        else {
+        let Some(field) = credential_field(node, types) else {
             continue;
         };
         let Some(value) = node.setting.get(field) else {
@@ -84,6 +75,24 @@ pub fn references(
         Ok(ids)
     } else {
         Err(issues)
+    }
+}
+
+pub(crate) fn credential_field<'a>(
+    node: &crate::modules::workflow::domain::Node,
+    types: &'a [crate::modules::node_catalog::domain::node_type::NodeType],
+) -> Option<&'a str> {
+    use crate::modules::node_catalog::domain::node_type::ExecutionDefinition;
+    match types
+        .iter()
+        .find(|item| item.node_type == node.node_type && item.version == node.node_type_version)?
+        .execution
+        .as_ref()?
+    {
+        ExecutionDefinition::Http {
+            credential_field, ..
+        } => credential_field.as_deref(),
+        _ => None,
     }
 }
 

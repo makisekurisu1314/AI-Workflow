@@ -1,8 +1,5 @@
-import { edgeIdentity, roundCoordinateUp } from './workflowGraph'
+import { edgeIdentity, roundCoordinateUp } from './workflowGraph.js'
 
-export const NODE_TYPE_DRAG = 'application/x-flowpilot-node-type'
-export const EXISTING_NODE_DRAG = 'application/x-flowpilot-existing-node'
-export const EDGE_SOURCE_DRAG = 'application/x-flowpilot-edge-source'
 const LEGACY_CANVAS_COORDINATE_OFFSET = 500000
 const LEGACY_CANVAS_COORDINATE_SCALE = 1000
 const LEGACY_CANVAS_COORDINATE_RANGE = 1000
@@ -63,6 +60,66 @@ export function positionFromPointer(event, canvasElement, zoom, offset) {
       clamp(y, -MAX_CANVAS_COORDINATE, MAX_CANVAS_COORDINATE),
     ),
   }
+}
+
+export function centeredNodePosition(pointer, width = 190, height = 132) {
+  return {
+    x: roundCoordinateUp(clamp(pointer.x - width / 2, -MAX_CANVAS_COORDINATE, MAX_CANVAS_COORDINATE)),
+    y: roundCoordinateUp(clamp(pointer.y - height / 2, -MAX_CANVAS_COORDINATE, MAX_CANVAS_COORDINATE)),
+  }
+}
+
+export function nodeDragAlignment(box, targets) {
+  const snapDistance = 6
+  const guidePadding = 8
+  const nearbyDistance = 240
+  const anchors = (start, end) => [start, (start + end) / 2, end]
+  function match(start, end, crossStart, crossEnd) {
+    const movingAnchors = anchors(box[start], box[end])
+    let best = null
+    for (const target of targets) {
+      const gap = Math.max(0, target[crossStart] - box[crossEnd], box[crossStart] - target[crossEnd])
+      if (gap > nearbyDistance) continue
+      const targetAnchors = anchors(target[start], target[end])
+      for (const [index, value] of targetAnchors.entries()) {
+        const offset = value - movingAnchors[index]
+        const distance = Math.abs(offset)
+        if (distance > snapDistance) continue
+        if (!best || distance < best.distance || (distance === best.distance && gap < best.gap)) {
+          best = { value, offset, distance, gap, target }
+        }
+      }
+    }
+    return best
+  }
+
+  const vertical = match('left', 'right', 'top', 'bottom')
+  const horizontal = match('top', 'bottom', 'left', 'right')
+  const dx = vertical?.offset ?? 0
+  const dy = horizontal?.offset ?? 0
+  const guides = []
+  if (vertical) guides.push({
+    x1: vertical.value,
+    x2: vertical.value,
+    y1: Math.min(box.top + dy, vertical.target.top) - guidePadding,
+    y2: Math.max(box.bottom + dy, vertical.target.bottom) + guidePadding,
+  })
+  if (horizontal) guides.push({
+    x1: Math.min(box.left + dx, horizontal.target.left) - guidePadding,
+    x2: Math.max(box.right + dx, horizontal.target.right) + guidePadding,
+    y1: horizontal.value,
+    y2: horizontal.value,
+  })
+  return { dx, dy, guides }
+}
+
+export function connectionPreviewPath(source, target, side = 'right') {
+  const bend = Math.min(120, Math.max(16, Math.hypot(target.x - source.x, target.y - source.y) / 2))
+  const horizontal = side === 'left' || side === 'right'
+  const sign = side === 'left' || side === 'top' ? -1 : 1
+  const controlX = horizontal ? bend * sign : 0
+  const controlY = horizontal ? 0 : bend * sign
+  return `M ${source.x} ${source.y} C ${source.x + controlX} ${source.y + controlY} ${target.x - controlX} ${target.y - controlY} ${target.x} ${target.y}`
 }
 
 export function createsCycle(sourceNodeId, targetNodeId, edges) {
@@ -326,15 +383,23 @@ export function nodeInputSide(node, nodes, edges) {
   return count ? side : 'left'
 }
 
+export function sameCanvasValue(left, right) {
+  if (left === right) return true
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false
+  if (Array.isArray(left) !== Array.isArray(right)) return false
+  const keys = Object.keys(left)
+  return keys.length === Object.keys(right).length &&
+    keys.every((key) => Object.hasOwn(right, key) && sameCanvasValue(left[key], right[key]))
+}
+
 export function sameNodeContent(left, right) {
   return (
     left.name === right.name &&
     left.node_type === right.node_type &&
     left.node_type_version === right.node_type_version &&
-    JSON.stringify(left.position) === JSON.stringify(right.position) &&
-    JSON.stringify(left.setting || {}) ===
-      JSON.stringify(right.setting || {}) &&
-    JSON.stringify(left.bindings || {}) === JSON.stringify(right.bindings || {})
+    sameCanvasValue(left.position, right.position) &&
+    sameCanvasValue(left.setting || {}, right.setting || {}) &&
+    sameCanvasValue(left.bindings || {}, right.bindings || {})
   )
 }
 

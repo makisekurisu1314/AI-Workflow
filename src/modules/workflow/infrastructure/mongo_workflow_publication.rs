@@ -1,3 +1,4 @@
+use super::mongo_workflow_repository::SnapshotCredentialPolicy;
 use crate::modules::workflow::infrastructure::bson_models::WorkflowDocument;
 use crate::modules::workflow::infrastructure::bson_models::WorkflowVersionDocument;
 use crate::modules::workflow::infrastructure::bson_models::WorkflowVersionSummaryDocument;
@@ -144,10 +145,13 @@ impl MongoWorkflowRepository {
             .map(|record| record.map(WorkspaceDocument::into_domain))
             .map_err(storage)?
             .ok_or(Error::NotFound)?;
-        if !workspace.can(actor, WorkspacePermission::ReadWorkflows)
-            || !workspace.can(actor, WorkspacePermission::PublishWorkflows)
-        {
-            return Err(Error::Forbidden);
+        for permission in [
+            WorkspacePermission::ReadWorkflows,
+            WorkspacePermission::PublishWorkflows,
+        ] {
+            if !workspace.can(actor, permission) {
+                return Err(Error::PermissionRequired(permission.as_str()));
+            }
         }
         if workflow.revision != revision {
             return Err(Error::Conflict);
@@ -184,7 +188,14 @@ impl MongoWorkflowRepository {
         }
         let published_revision = revision.checked_add(1).ok_or(Error::Conflict)?;
         let (definitions, credentials) = self
-            .validate_snapshot(&workflow, actor, &workspace, true, session)
+            .validate_snapshot(
+                &workflow,
+                actor,
+                &workspace,
+                true,
+                SnapshotCredentialPolicy::Require,
+                session,
+            )
             .await?;
         let now = bson::DateTime::now().to_chrono();
         let snapshot = WorkflowVersion {

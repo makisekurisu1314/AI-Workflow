@@ -151,6 +151,7 @@ impl ExecutionService {
         request_key: String,
         entry_node_id: Option<crate::shared::types::id::NodeId>,
         input: Map<String, Value>,
+        delivery: crate::modules::execution::domain::draft_delivery::DraftDelivery,
     ) -> Result<Execution, Error> {
         if revision < 1 {
             return Err(Error::InvalidInput);
@@ -160,7 +161,10 @@ impl ExecutionService {
             .start(
                 workflow,
                 actor,
-                crate::modules::execution::domain::execution::ExecutionSource::Draft(revision),
+                crate::modules::execution::domain::execution::ExecutionSource::Draft {
+                    revision,
+                    delivery,
+                },
                 None,
                 request_key,
                 entry_node_id,

@@ -29,9 +29,11 @@ pub(super) fn source(original: &AiSource, usage_id: &str, attempt: u8) -> (AiSou
 
 pub(super) fn feedback(error: &DraftError) -> Option<Value> {
     match error {
-        DraftError::Ai(
-            code @ ("AI_INVALID_RESPONSE" | "AI_INVALID_JSON" | "AI_SCHEMA_MISMATCH"),
-        ) => Some(json!({"code":code})),
+        DraftError::Ai(error)
+            if matches!(error.code, "AI_INVALID_RESPONSE" | "AI_INVALID_JSON" | "AI_SCHEMA_MISMATCH") =>
+        {
+            Some(json!({"code":error.code}))
+        }
         DraftError::Workflow(WorkflowRepositoryError::InvalidInput) => Some(
             json!({"code":"INVALID_DRAFT_METADATA","message":"Use a nonempty name up to 100 characters, description up to 500 characters, 1 to 20 nodes and at most 50 edges."}),
         ),

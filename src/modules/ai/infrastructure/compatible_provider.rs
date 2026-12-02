@@ -2,7 +2,7 @@ use crate::{
     app::config::ai::AiProviderConfig,
     modules::ai::{
         application::AiProvider,
-        domain::{AiRequest, AiResponse, TokenUsage},
+        domain::{AiError, AiRequest, AiResponse, TokenUsage},
     },
 };
 use serde_json::{Value, json};
@@ -17,7 +17,7 @@ impl AiProvider for CompatibleProvider {
         model: &str,
         secret: Option<&str>,
         request: &AiRequest,
-    ) -> Result<AiResponse, &'static str> {
+    ) -> Result<AiResponse, AiError> {
         let url = url::Url::parse(&format!(
             "{}/chat/completions",
             provider.base_url.trim_end_matches('/')
@@ -39,7 +39,7 @@ impl AiProvider for CompatibleProvider {
             match address.ip() {
                 std::net::IpAddr::V4(ip) => {
                     if !provider.allow_private && !crate::platform::network::public_ipv4(ip) {
-                        return Err("AI_DESTINATION_DENIED");
+                        return Err("AI_DESTINATION_DENIED".into());
                     }
                     addresses.push(address);
                 }
@@ -48,7 +48,7 @@ impl AiProvider for CompatibleProvider {
             }
         }
         if addresses.is_empty() {
-            return Err("AI_DNS_FAILED");
+            return Err("AI_DNS_FAILED".into());
         }
         let client = reqwest::Client::builder()
             .no_proxy()
@@ -72,16 +72,14 @@ impl AiProvider for CompatibleProvider {
             call = call.bearer_auth(secret);
         }
         let mut response = call.send().await.map_err(|_| "AI_TRANSPORT_FAILED")?;
-        match response.status().as_u16() {
-            401 | 403 => return Err("AI_AUTH_REJECTED"),
-            429 => return Err("AI_PROVIDER_RATE_LIMITED"),
-            200 => {}
-            _ => return Err("AI_PROVIDER_FAILED"),
+        let status = response.status().as_u16();
+        if status != 200 {
+            return Err(AiError::from_provider_status(status));
         }
         let mut bytes = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(|_| "AI_TRANSPORT_FAILED")? {
             if bytes.len() + chunk.len() > 65536 {
-                return Err("AI_RESPONSE_TOO_LARGE");
+                return Err("AI_RESPONSE_TOO_LARGE".into());
             }
             bytes.extend_from_slice(&chunk);
         }
@@ -93,24 +91,24 @@ impl AiProvider for CompatibleProvider {
             .and_then(|items| items.first())
             .ok_or("AI_INVALID_RESPONSE")?;
         if choice["finish_reason"] != "stop" {
-            return Err("AI_INCOMPLETE_RESPONSE");
+            return Err("AI_INCOMPLETE_RESPONSE".into());
         }
         if choice["message"]["tool_calls"]
             .as_array()
             .is_some_and(|items| !items.is_empty())
             || !choice["message"]["refusal"].is_null()
         {
-            return Err("AI_UNSUPPORTED_RESPONSE");
+            return Err("AI_UNSUPPORTED_RESPONSE".into());
         }
         let text = choice["message"]["content"]
             .as_str()
             .ok_or("AI_INVALID_RESPONSE")?;
         if text.len() > 32768 {
-            return Err("AI_RESPONSE_TOO_LARGE");
+            return Err("AI_RESPONSE_TOO_LARGE".into());
         }
         let reported_model = response["model"].as_str().unwrap_or(model);
         if reported_model.len() > 200 || reported_model.chars().any(char::is_control) {
-            return Err("AI_INVALID_RESPONSE");
+            return Err("AI_INVALID_RESPONSE".into());
         }
         Ok(AiResponse {
             data: None,
