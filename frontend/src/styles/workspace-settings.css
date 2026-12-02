@@ -1,26 +1,55 @@
 .workspace-settings-layout {
+  --workspace-settings-gap: 14px;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  max-width: 960px;
+  grid-template-columns: minmax(0, 540px);
+  align-items: start;
+  gap: var(--workspace-settings-gap);
+  max-width: 1000px;
 }
 
-.workspace-settings-layout > .settings-form {
+.workspace-settings-layout:has(> .workspace-settings-card + .workspace-settings-side) {
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+}
+
+.workspace-settings-side {
   display: grid;
-  gap: 13px;
+  gap: var(--workspace-settings-gap);
+  min-width: 0;
+}
+
+.workspace-settings-layout .workspace-settings-card {
+  display: grid;
+  gap: 11px;
+  min-width: 0;
   max-width: none;
-  padding: 20px;
+  margin: 0;
+  padding: 16px;
 }
 
-.workspace-settings-layout > .settings-form h3 {
+.workspace-settings-heading {
   margin: 0;
   color: #2e394d;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
 }
 
-.workspace-test-delivery-settings {
-  align-self: start;
+.workspace-settings-card > .form-field {
+  margin: 0;
+}
+
+.workspace-settings-card .logo-color-picker {
+  margin: 0;
+  padding: 12px 0 0;
+  border-width: 1px 0 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.workspace-settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 10px;
+  border-top: 1px solid var(--dark-border, var(--line));
 }
 
 .workspace-test-delivery-heading {
@@ -34,33 +63,18 @@
   line-height: 1.45;
 }
 
-.invitation-code-card {
-  display: grid;
-  gap: 11px;
-  padding: 20px;
-  align-self: start;
-}
-
 .invitation-code-heading {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
-}
-
-.invitation-code-heading h2 {
-  margin: 0;
-  color: #2e394d;
-  font-size: 14px;
-  font-weight: 600;
+  gap: 8px;
 }
 
 .invitation-code-heading p,
-.invitation-code-hint,
 .invitation-code-muted {
-  margin: 5px 0 0;
-  color: #8a95a3;
-  font-size: 11px;
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
   line-height: 1.5;
 }
 
@@ -108,7 +122,7 @@
 .invitation-code-value {
   width: 100%;
   min-width: 0;
-  padding: 10px 12px;
+  padding: 7px 9px;
   border: 1px solid #c9d9e5;
   border-radius: 7px;
   outline: 0;
@@ -123,10 +137,6 @@
 .invitation-code-value-row .button {
   flex: none;
   min-width: 98px;
-}
-
-.invitation-code-hint {
-  margin-top: -5px;
 }
 
 .invitation-code-actions {
@@ -146,23 +156,18 @@
   color: #c43d3d;
 }
 
-@media (max-width: 720px) {
-  .workspace-settings-layout {
-    grid-template-columns: 1fr;
+@media (max-width: 900px) {
+  .workspace-settings-layout:has(> .workspace-settings-card + .workspace-settings-side) {
+    grid-template-columns: minmax(0, 540px);
   }
 }
 
 @media (max-width: 520px) {
-  .invitation-code-heading {
-    flex-direction: column;
-  }
-
-  .invitation-code-value-row {
-    align-items: stretch;
-    flex-direction: column;
+  .workspace-settings-layout .workspace-settings-card {
+    padding: 13px;
   }
 
   .invitation-code-value-row .button {
-    width: 100%;
+    min-width: auto;
   }
 }

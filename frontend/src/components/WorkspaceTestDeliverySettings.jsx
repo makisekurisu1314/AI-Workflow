@@ -64,9 +64,9 @@ export function WorkspaceTestDeliverySettings({ workspaceId }) {
   )
 
   return (
-    <form className="reference-card create-form settings-form workspace-test-delivery-settings" onSubmit={save}>
+    <form className="reference-card create-form settings-form workspace-settings-card" onSubmit={save}>
       <div className="workspace-test-delivery-heading">
-        <h3>Test delivery</h3>
+        <h3 className="workspace-settings-heading">Test delivery</h3>
         <p className="muted">Approved destinations for tests using saved connections.</p>
       </div>
       {targets ? (
@@ -82,12 +82,16 @@ export function WorkspaceTestDeliverySettings({ workspaceId }) {
             <input className="form-control" inputMode="numeric" pattern="[0-9]{1,20}" maxLength={20} disabled={saving}
               value={targets.discord_channel} onChange={(event) => change('discord_channel', event.target.value)} />
           </label>
-          <button className="button button-primary" disabled={saving || !changed}>
-            {saving ? 'Saving…' : 'Save test destinations'}
-          </button>
         </>
       ) : !error && <span className="muted" role="status">Loading test destinations…</span>}
       <FormFeedback error={error} notice={notice} />
+      {targets && (
+        <div className="workspace-settings-actions">
+          <button className="button button-primary button-compact" disabled={saving || !changed}>
+            {saving ? 'Saving…' : 'Save test destinations'}
+          </button>
+        </div>
+      )}
     </form>
   )
 }

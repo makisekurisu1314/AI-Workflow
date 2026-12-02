@@ -633,6 +633,10 @@ impl TriggerRepository for MongoTriggerRepository {
         self.get_delivery(workflow, node, actor, id).await
     }
 
+    async fn reconcile_interrupted_deliveries(&self, limit: u64) -> Result<(), Error> {
+        self.fail_stale_deliveries(limit).await
+    }
+
     async fn dispatch_due(&self, limit: u64) -> Result<(), Error> {
         let now = bson::DateTime::now();
         let mut cursor = self

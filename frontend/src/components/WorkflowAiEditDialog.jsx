@@ -154,7 +154,7 @@ export default function WorkflowAiEditDialog({
   }
 
   async function confirm() {
-    if (!preview?.valid || busy) return
+    if (!canApplyPreview || busy) return
     setBusy(true)
     setError(null)
     try {

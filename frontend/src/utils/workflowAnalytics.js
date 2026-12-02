@@ -14,7 +14,7 @@ function escapeHtml(value) {
   )
 }
 
-export function workflowReportHtml(report, workflowName) {
+export function workflowReportHtml(report, workflowName, entryNodeName) {
   const stats = report.statistics || {}
   const nodes = report.nodes?.nodes || []
   const points = report.trend?.points || []
@@ -70,6 +70,8 @@ export function workflowReportHtml(report, workflowName) {
     </style></head><body><main class="report"><h1>${escapeHtml(workflowName)} analytics</h1>
     <div class="meta">
       ${stats.mode ? `<span class="mode">${escapeHtml(stats.mode)}</span>` : ''}
+      ${stats.version != null ? `<span>Version ${escapeHtml(stats.version)}</span>` : ''}
+      ${entryNodeName ? `<span>Entry node: ${escapeHtml(entryNodeName)}</span>` : ''}
       ${stats.from && stats.to ? `<span>${escapeHtml(formatDateTime(stats.from))} – ${escapeHtml(formatDateTime(stats.to))}</span>` : ''}
       ${report.generated_at ? `<span>Generated ${escapeHtml(formatDateTime(report.generated_at))}</span>` : ''}
     </div>

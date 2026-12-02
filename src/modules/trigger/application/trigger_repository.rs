@@ -51,4 +51,5 @@ pub trait TriggerRepository: Send + Sync {
         id: crate::shared::types::id::WebhookDeliveryId,
     ) -> Result<crate::modules::trigger::domain::delivery::DeliveryRecord, ExecutionError>;
     async fn dispatch_due(&self, limit: u64) -> Result<(), ExecutionError>;
+    async fn reconcile_interrupted_deliveries(&self, limit: u64) -> Result<(), ExecutionError>;
 }

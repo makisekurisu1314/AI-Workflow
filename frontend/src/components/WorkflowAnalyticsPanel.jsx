@@ -9,6 +9,7 @@ import { Icon } from './Icon'
 import { ExecutionTrendChart } from './ExecutionTrendChart'
 import { formatDuration } from '../utils/format'
 import { workflowReportHtml } from '../utils/workflowAnalytics'
+import { listWorkflowVersions } from '../services/workflowVersions'
 
 export default function WorkflowAnalyticsPanel({ workflow }) {
   const analyticsWorkflow = workflow
@@ -16,7 +17,7 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
   const [analyticsMode, setAnalyticsMode] = useState('published')
   const [analyticsVersion, setAnalyticsVersion] = useState('')
   const [analyticsEntryNodeId, setAnalyticsEntryNodeId] = useState('')
-  const [analyticsVersions, setAnalyticsVersions] = useState([])
+  const [versionResult, setVersionResult] = useState(null)
   const [analyticsEntryNodes, setAnalyticsEntryNodes] = useState([])
   const [analyticsStats, setAnalyticsStats] = useState(null)
   const [analyticsNodes, setAnalyticsNodes] = useState(null)
@@ -33,23 +34,25 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
   const [recommendations, setRecommendations] = useState(null)
   const [recommendationBusy, setRecommendationBusy] = useState(false)
   const [recommendationError, setRecommendationError] = useState('')
+  const workflowId = analyticsWorkflow?.id
+  const publishedVersion = analyticsWorkflow?.published_version
+  const currentVersions = versionResult?.workflowId === workflowId ? versionResult : null
+  const scope = JSON.stringify([workflowId, analyticsPeriod, analyticsMode, analyticsVersion, analyticsEntryNodeId])
+  const currentScope = useRef(scope)
+  currentScope.current = scope
 
   useEffect(() => {
-    if (!analyticsWorkflow) return undefined
-    let active = true
-    api(
-      `/api/workflows/${encodeURIComponent(analyticsWorkflow.id)}/versions?limit=100`,
-    )
+    if (!workflowId) return undefined
+    const controller = new AbortController()
+    listWorkflowVersions(workflowId, controller.signal)
       .then((versions) => {
-        if (active) setAnalyticsVersions(versions || [])
+        if (!controller.signal.aborted) setVersionResult({ workflowId, versions })
       })
-      .catch(() => {
-        if (active) setAnalyticsVersions([])
+      .catch((error) => {
+        if (!controller.signal.aborted) setVersionResult({ workflowId, error: error.message || 'Could not load workflow versions.' })
       })
-    return () => {
-      active = false
-    }
-  }, [analyticsWorkflow])
+    return () => controller.abort()
+  }, [workflowId, publishedVersion])
 
   useEffect(() => {
     if (!analyticsWorkflow) return undefined
@@ -98,6 +101,7 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
     setRuleRecommendations([])
     const query = buildAnalyticsQuery()
     setRecommendations(null)
+    setRecommendationError('')
     api(
       `/api/analytics/workflows/${encodeURIComponent(analyticsWorkflow.id)}/report?${query}`,
       { responseType: 'blob' },
@@ -153,11 +157,13 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
         { responseType: 'blob' },
       )
       const report = JSON.parse(await blob.text())
+      if (currentScope.current !== scope) return
       setReportPreviewReady(false)
       setPrintError('')
-      setReportPreview(workflowReportHtml(report, analyticsWorkflow.name))
+      const entryNodeName = analyticsEntryNodes.find((node) => node.id === analyticsEntryNodeId)?.name
+      setReportPreview(workflowReportHtml(report, analyticsWorkflow.name, entryNodeName || analyticsEntryNodeId))
     } catch (error) {
-      setAnalyticsError(error.message || 'Could not prepare the PDF report.')
+      if (currentScope.current === scope) setAnalyticsError(error.message || 'Could not prepare the PDF report.')
     } finally {
       setAnalyticsReportBusy(false)
     }
@@ -180,6 +186,7 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
     setRecommendationError('')
     try {
       const query = new URLSearchParams()
+      if (analyticsMode === 'published' && analyticsVersion) query.set('version', analyticsVersion)
       if (analyticsEntryNodeId) query.set('entry_node_id', analyticsEntryNodeId)
       const queryString = query.toString()
       const suffix = queryString ? `?${queryString}` : ''
@@ -190,9 +197,9 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
           body: JSON.stringify({ analysis_type: recommendationType }),
         },
       )
-      setRecommendations(result || [])
+      if (currentScope.current === scope) setRecommendations(result || [])
     } catch (error) {
-      setRecommendationError(error.message)
+      if (currentScope.current === scope) setRecommendationError(error.message)
     } finally {
       setRecommendationBusy(false)
     }
@@ -223,7 +230,7 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
               }}
             >
               <option value="">All versions</option>
-              {analyticsVersions.map((version) => (
+              {currentVersions?.versions?.map((version) => (
                 <option value={String(version.version)} key={version.version}>
                   v{version.version}
                 </option>
@@ -282,9 +289,9 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
         </button>
       </div>
       <p className="muted workflow-analytics-ai-scope">
-        AI suggestions analyze published runs from the last 30 days and do not
-        follow the selected filters.
+        AI suggestions use published runs from the last 30 days and follow the version and entry node filters.
       </p>
+      {analyticsMode === 'published' && <FormFeedback error={currentVersions?.error} />}
       {analyticsLoading && <p className="muted">Loading analytics…</p>}
       <FormFeedback error={analyticsError} />
       {analyticsStats && (

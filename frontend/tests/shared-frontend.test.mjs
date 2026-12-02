@@ -284,6 +284,7 @@ test('delivery history explains statuses and links duplicate receipts to their o
   const rejected = { ...base, id: 'bad', status: 'rejected', reason: 'authentication_failed' }
   const duplicate = { ...base, id: 'duplicate', status: 'accepted', reason: 'duplicate_delivery', execution_id: 'run-1' }
   const ignored = { ...base, id: 'ping', status: 'ignored', reason: 'ping' }
+  const interrupted = { ...base, id: 'interrupted', status: 'failed', reason: 'dispatch_interrupted' }
   const props = {
     workflowId: 'invoice', currentVersion: 3, webhooks: [],
     loadVersion: async () => ({ nodes: [{ id: 'hook', name: 'Invoice webhook' }] }),
@@ -293,7 +294,7 @@ test('delivery history explains statuses and links duplicate receipts to their o
     requests.push(path)
     if (path.endsWith('/deliveries/bad')) return rejected
     if (path.endsWith('/deliveries/duplicate')) return duplicate
-    if (path.includes('before=bad')) return { items: [ignored], next_cursor: null }
+    if (path.includes('before=bad')) return { items: [ignored, interrupted], next_cursor: null }
     if (path.includes('status=rejected')) return { items: [rejected], next_cursor: null }
     return { items: [duplicate, rejected], next_cursor: 'bad' }
   })
@@ -310,8 +311,9 @@ test('delivery history explains statuses and links duplicate receipts to their o
     assert.ok(requests.includes('/api/workflows/invoice/triggers/hook/deliveries/duplicate'))
     button(view.render(), 'Load older deliveries').props.onClick()
     await view.flush()
-    assert.equal(rows().length, 3)
+    assert.equal(rows().length, 4)
     assert.match(text(view.render()), /GitHub connection check/)
+    assert.match(text(view.render()), /Processing was interrupted before a workflow run was queued/)
     field(view.render(), 'Status').props.onChange({ target: { value: 'rejected' } })
     await view.flush()
     assert.match(requests.at(-1), /webhook-deliveries\?limit=20&status=rejected$/)
@@ -338,6 +340,36 @@ test('webhook settings show the callback and save mapped inputs through the node
   } }]])
   assert.equal(field(panel, 'Webhook secret').props.value, 'new-secret')
   view.dispose()
+})
+
+test('AI Edit applies an unfinished preview when the server allows it', async () => {
+  const calls = []
+  const proposal = { nodes: [], edges: [] }
+  const updated = { workflow: { id: 'weekly-report', revision: 2 } }
+  let applied
+  let closed = false
+  const view = await mount('components/WorkflowAiEditDialog.jsx', 'default', {
+    workflow: { id: 'weekly-report', name: 'Weekly Report', revision: 1 },
+    onApplied: (canvas) => { applied = canvas },
+    onClose: () => { closed = true },
+  }, async (path, options) => {
+    calls.push([path, JSON.parse(options.body)])
+    return path.endsWith('/confirm') ? updated : {
+      valid: false, can_apply: true, base_revision: 1, proposal,
+    }
+  })
+  try {
+    nodes(view.render(), (node) => node.type === 'textarea')[0].props.onChange({
+      target: { value: 'Add a reporting step' },
+    })
+    await nodes(view.render(), (node) => node.type === 'form')[0].props.onSubmit(event)
+    const apply = button(view.render(), 'Apply to draft')
+    assert.equal(apply.props.disabled, false)
+    await apply.props.onClick()
+    assert.deepEqual(calls[1], ['/api/workflows/weekly-report/ai/edits/confirm', { revision: 1, proposal }])
+    assert.equal(applied, updated)
+    assert.equal(closed, true)
+  } finally { view.dispose() }
 })
 
 test('AI Edit explains failures and keeps diagnostic codes in collapsed details', async () => {
@@ -957,32 +989,45 @@ test('the run form marks required inputs and omits editing controls when no inpu
   }
 })
 
-test('analytics loads published snapshot definitions and resets version/entry when changing mode', async () => {
+test('analytics paginates versions and scopes analysis, AI suggestions, and PDF export to an older version', async () => {
   const requests = []
-  const view = await mount('components/WorkflowAnalyticsPanel.jsx', 'WorkflowAnalyticsPanel', { workflow: { id: 'w', name: 'Workflow', published_version: 2 } }, async (url) => {
+  const view = await mount('components/WorkflowAnalyticsPanel.jsx', 'WorkflowAnalyticsPanel', { workflow: { id: 'w', name: 'Workflow', published_version: 102 } }, async (url) => {
     requests.push(url)
-    if (url.includes('/report?')) return new Blob([JSON.stringify({ statistics: { total_executions: 3 }, nodes: { nodes: [] } })])
-    if (url.endsWith('/versions?limit=100')) return [{ version: 2 }]
+    if (url.includes('/report?')) {
+      const version = new URLSearchParams(url.split('?')[1]).get('version')
+      return new Blob([JSON.stringify({ statistics: { total_executions: 3, version }, nodes: { nodes: [] } })])
+    }
+    if (url.endsWith('/versions?limit=100')) return Array.from({ length: 100 }, (_, i) => ({ version: 102 - i }))
+    if (url.endsWith('/versions?limit=100&before=3')) return [{ version: 2 }, { version: 1 }]
+    if (url.includes('/ai/recommendation/')) return []
     if (url.endsWith('/node-types')) return []
-    return { nodes: [{ id: 'n', node_type: 'manual', node_type_version: 1 }], node_definitions: [{ node_type: 'manual', version: 1, execution: { kind: 'trigger' } }] }
+    return { nodes: [{ id: 'n', name: 'Manual <Review> & Run', node_type: 'manual', node_type_version: 1 }], node_definitions: [{ node_type: 'manual', version: 1, execution: { kind: 'trigger' } }] }
   })
   await view.flush()
   await view.flush()
-  assert.ok(requests.includes('/api/workflows/w/versions/2'))
+  assert.ok(requests.includes('/api/workflows/w/versions/102'))
   assert.equal(nodes(field(view.render(), 'Entry node'), (node) => node.type === 'option').length, 2)
-  field(view.render(), 'Version').props.onChange({ target: { value: '2' } })
+  const version = field(view.render(), 'Version')
+  assert.ok(requests.includes('/api/workflows/w/versions?limit=100&before=3'))
+  assert.equal(nodes(version, (node) => node.type === 'option').length, 103)
+  version.props.onChange({ target: { value: '1' } })
   field(view.render(), 'Entry node').props.onChange({ target: { value: 'n' } })
   await view.flush()
-  field(view.render(), 'Mode').props.onChange({ target: { value: 'draft' } })
-  await view.flush()
-  assert.equal(field(view.render(), 'Entry node').props.value, '')
-  const reportRequest = requests.filter((url) => url.includes('/report?')).at(-1)
-  assert.equal(new URLSearchParams(reportRequest.split('?')[1]).get('mode'), 'draft')
-  assert.equal(new URLSearchParams(reportRequest.split('?')[1]).has('version'), false)
+  const latestReportQuery = () => new URLSearchParams(requests.filter((url) => url.includes('/report?')).at(-1).split('?')[1])
+  assert.ok(requests.includes('/api/workflows/w/versions/1'))
+  assert.equal(latestReportQuery().get('version'), '1')
   const button = (label) => nodes(view.render(), (node) => node.type === 'button' && text(node).includes(label))[0]
+  await button('Get AI recommendations').props.onClick()
+  assert.ok(requests.includes('/api/analytics/ai/recommendation/w?version=1&entry_node_id=n'))
+  const reportCount = requests.filter((url) => url.includes('/report?')).length
   await button('Export PDF').props.onClick()
+  assert.equal(requests.filter((url) => url.includes('/report?')).length, reportCount + 1)
+  assert.equal(latestReportQuery().get('version'), '1')
+  assert.equal(latestReportQuery().get('entry_node_id'), 'n')
   const preview = nodes(view.render(), (node) => node.type === 'iframe')[0]
   assert.match(preview.props.srcDoc, /Workflow analytics/)
+  assert.match(preview.props.srcDoc, /Version 1<\/span>/)
+  assert.match(preview.props.srcDoc, /Entry node: Manual &lt;Review&gt; &amp; Run<\/span>/)
   assert.equal(button('Print / Save as PDF').props.disabled, true)
   let printed = false
   preview.props.ref.current = { contentWindow: { focus() {}, print() { printed = true } } }
@@ -990,6 +1035,18 @@ test('analytics loads published snapshot definitions and resets version/entry wh
   assert.equal(button('Print / Save as PDF').props.disabled, false)
   button('Print / Save as PDF').props.onClick()
   assert.equal(printed, true)
+  nodes(view.render(), (node) => node.type === 'dialog-shell')[0].props.onClose()
+  field(view.render(), 'Entry node').props.onChange({ target: { value: '' } })
+  await view.flush()
+  await button('Export PDF').props.onClick()
+  assert.equal(latestReportQuery().has('entry_node_id'), false)
+  assert.doesNotMatch(nodes(view.render(), (node) => node.type === 'iframe')[0].props.srcDoc, /Entry node:/)
+  nodes(view.render(), (node) => node.type === 'dialog-shell')[0].props.onClose()
+  field(view.render(), 'Mode').props.onChange({ target: { value: 'draft' } })
+  await view.flush()
+  assert.equal(field(view.render(), 'Entry node').props.value, '')
+  assert.equal(latestReportQuery().get('mode'), 'draft')
+  assert.equal(latestReportQuery().has('version'), false)
   view.dispose()
 })
 

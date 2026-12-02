@@ -621,16 +621,17 @@
   color: #e1e9f2;
 }
 
-.site-dark-mode .workspace-settings-layout > .settings-form label {
+.site-dark-mode .workspace-settings-card .form-field,
+.site-dark-mode .workspace-settings-card .invitation-code-label {
   color: #e1e9f2;
 }
 
-.site-dark-mode .workspace-settings-layout > .settings-form h3 {
+.site-dark-mode .workspace-settings-heading {
   color: #edf2f8;
 }
 
 .site-dark-mode .workspace-settings-layout .logo-color-picker {
-  background: #202f43;
+  background: transparent;
   border-color: #465a73;
 }
 

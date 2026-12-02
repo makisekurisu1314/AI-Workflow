@@ -68,17 +68,17 @@ export function WorkspaceInvitationCode({ workspaceId }) {
   }
 
   return (
-    <article className="reference-card invitation-code-card">
+    <article className="reference-card workspace-settings-card">
       <div className="invitation-code-heading">
         <div>
-          <h2>Invitation Code</h2>
+          <h3 className="workspace-settings-heading">Invitation code</h3>
           <p>Share this code so verified users can join the workspace.</p>
         </div>
-        <span
-          className={`invitation-code-status ${joinCode?.enabled ? 'is-enabled' : 'is-disabled'}`}
-        >
-          <i /> {joinCode?.enabled ? 'Enabled' : 'Disabled'}
-        </span>
+        {joinCode && !loading && (
+          <span className={`invitation-code-status ${joinCode.enabled ? 'is-enabled' : 'is-disabled'}`}>
+            <i /> {joinCode.enabled ? 'Enabled' : 'Disabled'}
+          </span>
+        )}
       </div>
 
       {loading ? (
@@ -100,21 +100,17 @@ export function WorkspaceInvitationCode({ workspaceId }) {
               spellCheck={false}
             />
             <button
-              className="button button-outline"
+              className="button button-outline button-compact"
               type="button"
               onClick={copyCode}
             >
               Copy code
             </button>
           </div>
-          <p className="invitation-code-hint">
-            {joinCode.enabled
-              ? 'Anyone with this code and a verified account can join.'
-              : 'Joining with this code is paused until you enable it.'}
-          </p>
+          {!joinCode.enabled && <p className="invitation-code-muted">Joining with this code is paused.</p>}
           <div className="invitation-code-actions">
             <button
-              className="button button-outline"
+              className="button button-outline button-compact"
               type="button"
               onClick={() => manageCode('reset')}
               disabled={Boolean(busyAction)}
@@ -123,7 +119,7 @@ export function WorkspaceInvitationCode({ workspaceId }) {
             </button>
             {joinCode.enabled ? (
               <button
-                className="button button-subtle"
+                className="button button-subtle button-compact"
                 type="button"
                 onClick={() => manageCode('disable')}
                 disabled={Boolean(busyAction)}
@@ -132,7 +128,7 @@ export function WorkspaceInvitationCode({ workspaceId }) {
               </button>
             ) : (
               <button
-                className="button button-primary"
+                className="button button-primary button-compact"
                 type="button"
                 onClick={() => manageCode('enable')}
                 disabled={Boolean(busyAction)}

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { api } from '../api'
+import { listWorkflowVersions } from '../services/workflowVersions'
 import { formatDateTime } from '../utils/format'
 import { FormFeedback } from './FormFeedback'
 import { Icon } from './Icon'
@@ -9,22 +9,13 @@ export function WorkflowVersionList({ workflowId, publishedVersion, onOpenVersio
 
   useEffect(() => {
     const controller = new AbortController()
-    const limit = 100
-    const path = `/api/workflows/${encodeURIComponent(workflowId)}/versions?limit=${limit}`
-    async function load() {
-      const versions = []
-      let batch = await api(path, { signal: controller.signal })
-      while (batch?.length) {
-        versions.push(...batch)
-        const oldest = batch.at(-1).version
-        if (batch.length < limit || oldest <= 1) break
-        batch = await api(`${path}&before=${encodeURIComponent(oldest)}`, { signal: controller.signal })
-      }
-      if (!controller.signal.aborted) setResult({ workflowId, versions })
-    }
-    load().catch((cause) => {
-      if (!controller.signal.aborted) setResult({ workflowId, error: cause.message || 'Could not load workflow versions.' })
-    })
+    listWorkflowVersions(workflowId, controller.signal)
+      .then((versions) => {
+        if (!controller.signal.aborted) setResult({ workflowId, versions })
+      })
+      .catch((cause) => {
+        if (!controller.signal.aborted) setResult({ workflowId, error: cause.message || 'Could not load workflow versions.' })
+      })
     return () => controller.abort()
   }, [workflowId, revision])
 

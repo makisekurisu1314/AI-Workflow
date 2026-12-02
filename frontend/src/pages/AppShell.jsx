@@ -2579,12 +2579,12 @@ export default function AppShell({ session }) {
                     <div className="workspace-settings-layout">
                       {canUpdateWorkspace && (
                         <form
-                          className="reference-card create-form settings-form"
+                          className="reference-card create-form settings-form workspace-settings-card"
                           onSubmit={updateWorkspace}
                         >
-                          <h3>Workspace details</h3>
+                          <h3 className="workspace-settings-heading">Workspace details</h3>
                           <label className="form-field">
-                            Workspace Name
+                            Workspace name
                             <input
                               className="form-control"
                               required
@@ -2602,7 +2602,7 @@ export default function AppShell({ session }) {
                             Description
                             <textarea
                               className="form-control"
-                              rows={4}
+                              rows={3}
                               value={workspaceForm.description}
                               onChange={(e) =>
                                 setWorkspaceForm({
@@ -2623,19 +2623,22 @@ export default function AppShell({ session }) {
                             }
                             icon={workspacePrefs.icon || 'layers'}
                           />
-                          <button
-                            className="button button-primary"
-                            disabled={busy}
-                          >
-                            {busy ? 'Saving' : 'Save changes'}
-                          </button>
+                          <div className="workspace-settings-actions">
+                            <button className="button button-primary button-compact" disabled={busy}>
+                              {busy ? 'Saving…' : 'Save changes'}
+                            </button>
+                          </div>
                         </form>
                       )}
-                      {canManageTestDelivery && (
-                        <WorkspaceTestDeliverySettings key={workspaceId} workspaceId={workspaceId} />
-                      )}
-                      {canManageJoinCode && (
-                        <WorkspaceInvitationCode workspaceId={workspaceId} />
+                      {(canManageTestDelivery || canManageJoinCode) && (
+                        <div className="workspace-settings-side" key={workspaceId}>
+                          {canManageTestDelivery && (
+                            <WorkspaceTestDeliverySettings workspaceId={workspaceId} />
+                          )}
+                          {canManageJoinCode && (
+                            <WorkspaceInvitationCode workspaceId={workspaceId} />
+                          )}
+                        </div>
                       )}
                       {workspaceMembership?.workspace_id === workspaceId &&
                         !canUpdateWorkspace &&

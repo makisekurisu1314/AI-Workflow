@@ -85,6 +85,9 @@ impl MongoTriggerRepository {
                     .keys(doc! {"workflow_id":1,"status":1,"id":-1})
                     .build(),
                 IndexModel::builder()
+                    .keys(doc! {"status":1,"received_at":1})
+                    .build(),
+                IndexModel::builder()
                     .keys(doc! {"expires_at":1})
                     .options(
                         IndexOptions::builder()
@@ -94,6 +97,42 @@ impl MongoTriggerRepository {
                     .build(),
             ])
             .await?;
+        Ok(())
+    }
+
+    pub(super) async fn fail_stale_deliveries(&self, limit: u64) -> Result<(), Error> {
+        let now = Utc::now();
+        let cutoff = bson::DateTime::from_chrono(now - chrono::Duration::minutes(5));
+        let collection = self.database.collection::<Document>("webhook_deliveries");
+        let mut filter = doc! {"status":"processing","received_at":{"$lte":cutoff}};
+        let mut cursor = collection
+            .find(filter.clone())
+            .projection(doc! {"_id":1})
+            .sort(doc! {"received_at":1})
+            .limit(limit as i64)
+            .await
+            .map_err(storage)?;
+        let mut ids = Vec::new();
+        while cursor.advance().await.map_err(storage)? {
+            let document = cursor.deserialize_current().map_err(storage)?;
+            ids.push(document.get("_id").cloned().ok_or(Error::Storage)?);
+        }
+        if ids.is_empty() {
+            return Ok(());
+        }
+        filter.insert("_id", doc! {"$in":ids});
+        // The execution transaction can only commit while the delivery is still Processing.
+        collection
+            .update_many(
+                filter,
+                doc! {"$set":{
+                    "status":"failed",
+                    "reason":"dispatch_interrupted",
+                    "finished_at":bson::DateTime::from_chrono(now),
+                }},
+            )
+            .await
+            .map_err(storage)?;
         Ok(())
     }
 

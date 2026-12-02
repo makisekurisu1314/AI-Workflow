@@ -25,6 +25,7 @@ const reasons = {
   invalid_input_mapping: 'The request body could not be mapped to workflow inputs.',
   input_contract_mismatch: 'The mapped values did not match the workflow input fields.',
   dispatch_conflict: 'A conflicting delivery or a trigger change prevented the run from starting.',
+  dispatch_interrupted: 'Processing was interrupted before a workflow run was queued. Resend the same webhook event from its source.',
   dispatch_failed: 'The workflow could not be started with the current configuration.',
   execution_capacity: 'The workspace reached its active execution limit.',
   resource_unavailable: 'A resource needed to start the workflow was unavailable.',

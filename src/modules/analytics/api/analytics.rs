@@ -73,6 +73,7 @@ struct RecommendationRequest {
 #[serde(deny_unknown_fields)]
 struct RecommendationQuery {
     entry_node_id: Option<crate::shared::types::id::NodeId>,
+    version: Option<u32>,
 }
 
 async fn recommendations(
@@ -99,7 +100,7 @@ async fn recommendations(
         None,
         None,
         AnalyticsPeriod::Month,
-        None,
+        query.version,
         crate::modules::execution::domain::execution::ExecutionMode::Published,
     )?;
     range.entry_node_id = query.entry_node_id;

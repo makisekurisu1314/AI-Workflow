@@ -4,6 +4,9 @@ pub fn start(
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         loop {
+            if let Err(error) = repository.reconcile_interrupted_deliveries(config.batch_size).await {
+                eprintln!("webhook delivery reconciliation unavailable: {error:?}");
+            }
             if let Err(error) = repository.dispatch_due(config.batch_size).await {
                 eprintln!("trigger scheduler dispatch unavailable: {error:?}");
             }
