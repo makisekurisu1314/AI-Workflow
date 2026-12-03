@@ -407,6 +407,17 @@ impl MongoExecutionRepository {
         if changed.matched_count != 1 {
             return Err(Error::Conflict);
         }
+        if previous.nodes.iter().zip(&current.nodes).any(|(old, new)| {
+            matches!(old.status, NodeStatus::WaitingForApproval | NodeStatus::WaitingForInput)
+                && matches!(new.status, NodeStatus::Cancelled | NodeStatus::Failed)
+        }) {
+            use crate::modules::task::{application::task_repository::TaskError, infrastructure::mongo_task_repository::MongoTaskRepository};
+            MongoTaskRepository::from_database(self.database.clone())
+                .cancel_execution_task_waits(current.id, session).await.map_err(|error| match error {
+                    TaskError::Conflict => Error::Conflict,
+                    _ => Error::Storage,
+                })?;
+        }
         if current.status.terminal() && !previous.status.terminal() {
             self.count(current, -1, session).await?;
         }
@@ -567,7 +578,7 @@ impl ExecutionRepository for MongoExecutionRepository {
         }
         let mut assignment = if let Some((id, _)) = task {
             let value = self.database.collection::<TaskDocument>("tasks").find_one(doc! {"id": id.to_string(), "workspace_id": parent.workspace_id.to_string(), "workflow_id": workflow.to_string(), "workflow_version": i64::from(version.ok_or(Error::InvalidInput)?)}).session(&mut session).await.map(|record| record.map(TaskDocument::into_domain)).map_err(storage)?.ok_or(Error::NotFound)?;
-            if value.assigned_to != actor {
+            if value.assigned_to != actor || value.source_execution_id.is_some() {
                 return Err(Error::Forbidden);
             }
             Some(value)
@@ -1030,7 +1041,7 @@ impl ExecutionRepository for MongoExecutionRepository {
             vec![queued]
         } else {
             let cursor = collection
-                .find(doc! {"status": "running", "nodes": {"$elemMatch": {"status": "pending"}}})
+                .find(doc! {"status": "running", "nodes": {"$elemMatch": {"status": "pending"}, "$not": {"$elemMatch": {"status": {"$in": ["waiting_for_approval", "waiting_for_input"]}}}}})
                 .sort(doc! {"updated_at": 1, "id": 1})
                 .limit(1000)
                 .await
@@ -1320,6 +1331,7 @@ impl ExecutionRepository for MongoExecutionRepository {
                 node.lease_until = None;
             }
             NodeResult::Failed(code) => current.fail_node(job.index, code, finished_at),
+            NodeResult::ParkedForTask => return Err(Error::Conflict),
         }
         if current.status == ExecutionStatus::Running {
             current.active_node_id = current
@@ -1342,6 +1354,10 @@ impl ExecutionRepository for MongoExecutionRepository {
             {
                 current.finished_at = Some(finished_at);
                 ExecutionStatus::Failed
+            } else if current.nodes.iter().any(|node| node.status == NodeStatus::WaitingForApproval) {
+                ExecutionStatus::WaitingForApproval
+            } else if current.nodes.iter().any(|node| node.status == NodeStatus::WaitingForInput) {
+                ExecutionStatus::WaitingForInput
             } else {
                 ExecutionStatus::Queued
             };

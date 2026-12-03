@@ -36,6 +36,22 @@ impl TaskService {
             .await
     }
 
+    pub async fn create_from_workflow(
+        s: &TaskServiceDependencies,
+        actor: UserId,
+        mut input: crate::modules::task::domain::WorkflowTask,
+    ) -> Result<TaskId, Error> {
+        input.title = input.title.trim().to_owned();
+        input.description = input.description.trim().to_owned();
+        if input.title.is_empty() || input.title.chars().count() > 200
+            || input.description.len() > 8192 || input.workflow_version == 0
+        {
+            return Err(Error::InvalidInput);
+        }
+        let event = Self::event(action::TASK_CREATED, input.workspace_id);
+        s.task_repository.create_from_workflow(actor, input, event).await
+    }
+
     fn validate_new(input: &mut NewTask) -> Result<(), Error> {
         input.title = input.title.trim().to_owned();
         input.description = input.description.trim().to_owned();
@@ -231,6 +247,9 @@ impl TaskService {
                     action::TASK_CHANGES_REQUESTED
                 }
             }
+            TaskChange::Complete => action::TASK_COMPLETED,
+            TaskChange::DecideApproval { .. } => action::TASK_APPROVAL_DECIDED,
+            TaskChange::SubmitInput { .. } => action::TASK_INPUT_SUBMITTED,
             TaskChange::Cancel => action::TASK_CANCELLED,
         };
         s.task_repository

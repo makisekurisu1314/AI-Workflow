@@ -1,6 +1,7 @@
 import { FormFeedback } from './FormFeedback'
 import { roundCoordinateUp } from '../utils/workflowGraph'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { WorkflowInputContractDialog } from './WorkflowInputContractDialog'
 import { listById } from '../services/listById'
 import { api } from '../api'
 import { Icon } from './Icon'
@@ -9,8 +10,8 @@ import { requiredSettingIssues } from '../utils/workflowNodeValidation'
 import { getSchedulePreview } from '../utils/schedulePreview'
 import { WorkflowTextEditor } from './WorkflowTextEditor'
 import { WorkflowDataPreview } from './WorkflowDataPreview'
-import { outputMayBeUnavailable } from '../utils/workflowRunInputs'
-import { matchesDataReference, textReferenceExpression } from '../utils/workflowTextReferences'
+import { outputMayBeUnavailable, reachable } from '../utils/workflowRunInputs'
+import { matchesDataReference, nestedOutputOptions, textReferenceExpression } from '../utils/workflowTextReferences'
 import { useDismissableLayer } from '../hooks/useDismissableLayer'
 import { useParameterPreview } from '../hooks/useParameterPreview'
 
@@ -211,6 +212,26 @@ export function WorkflowNodeInspector({
 
   useEffect(() => () => clearTimeout(autoSaveTimer.current), [])
 
+  const taskForm = definition?.execution?.kind === 'wait_for_input'
+  const taskAssigneeField = ['create_task', 'wait_for_approval', 'wait_for_input'].includes(definition?.execution?.kind)
+  const [taskFormNodeId, setTaskFormNodeId] = useState(null)
+  const [taskMembers, setTaskMembers] = useState(null)
+  const [taskMembersError, setTaskMembersError] = useState('')
+  useEffect(() => {
+    if (!taskAssigneeField || !workspaceId) return undefined
+    const controller = new AbortController()
+    setTaskMembers(null)
+    setTaskMembersError('')
+    listById(`/api/workspaces/${encodeURIComponent(workspaceId)}/members`, controller.signal, 'user_id')
+      .then((members) => {
+        if (!controller.signal.aborted) setTaskMembers(members.filter((member) => member.can_work_tasks))
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) setTaskMembersError(error.message)
+      })
+    return () => controller.abort()
+  }, [workspaceId, taskAssigneeField])
+
   const credentialField = definition?.execution?.credential_field
   const credentialMode = definition?.execution?.credential_injection?.mode
   const aiConnectionField =
@@ -371,14 +392,22 @@ export function WorkflowNodeInspector({
       )
       if (!sourceDefinition?.data_outputs?.length) return []
       const mayBeUnavailable = outputMayBeUnavailable(nodes, edges, sourceNode.id, nodeId)
+      const inputRequest = sourceNode.node_type === 'wait_for_input'
+      const reachableAfterTimeout = inputRequest && reachable(edges
+        .filter((edge) => edge.source_node_id === sourceNode.id && edge.source_port === 'timed_out')
+        .map((edge) => edge.target_node_id), edges).has(nodeId)
       return (sourceDefinition?.data_outputs || [])
         .map((output) => ({
           value: JSON.stringify([sourceNode.id, output.key]),
           label: `${sourceNode.name || sourceDefinition?.name || sourceNode.node_type} → ${output.label || output.key}`,
           kind: output.kind,
           nullable: output.nullable,
-          mayBeUnavailable,
-          schema: sourceNode.node_type === 'ai_extract_data' && output.key === 'data'
+          mayBeUnavailable: mayBeUnavailable || (output.key === 'data' && reachableAfterTimeout),
+          taskFields: inputRequest && output.key === 'data',
+          schema: sourceNode.node_type === 'wait_for_input' && output.key === 'data'
+            ? { type: 'object', properties: Object.fromEntries(Object.entries(sourceNode.setting?.form_fields || {})
+                .map(([name, field]) => [name, { type: field.kind === 'date' ? 'string' : field.kind }])) }
+            : sourceNode.node_type === 'ai_extract_data' && output.key === 'data'
             ? sourceNode.setting?.schema
             : sourceDefinition?.output_schema?.properties?.[output.key],
           nodeName: sourceNode.name || sourceDefinition?.name || sourceNode.node_type,
@@ -386,6 +415,17 @@ export function WorkflowNodeInspector({
         }))
     })
   }, [nodeId, nodes, edges, nodeDefinitions])
+  const typedOutputs = useMemo(() => upstreamOutputs.flatMap((output) => {
+    if (!output.taskFields || output.mayBeUnavailable) return [output]
+    const [nodeId, field] = JSON.parse(output.value)
+    return [output, ...nestedOutputOptions({
+      ...output, part: { source: 'node_output', node_id: nodeId, field },
+    }).map((child) => ({
+      ...child,
+      value: JSON.stringify([nodeId, field, child.part.pointer]),
+      nullable: false,
+    }))]
+  }), [upstreamOutputs])
   useEffect(() => {
     if (!node) return
     if (formBaseline.current?.id === node.id && pendingConfiguration.current) return
@@ -428,12 +468,14 @@ export function WorkflowNodeInspector({
   function canBindField(field) {
     return !field.choices?.length &&
       field.key !== credentialField &&
+      !(taskAssigneeField && field.key === 'assignee') &&
+      !(taskForm && field.key === 'form_fields') &&
       !node.node_type.endsWith('_trigger') &&
       !(aiConnectionField && ['connection', 'model', 'schema'].includes(field.key))
   }
 
   function usesTextEditorFor(field) {
-    if (aiConnectionField && field.key === 'connection') return false
+    if ((aiConnectionField && field.key === 'connection') || (taskAssigneeField && field.key === 'assignee')) return false
     return field.kind === 'string' && (canBindField(field) || Boolean(bindingFor(field.key)))
   }
 
@@ -722,13 +764,18 @@ export function WorkflowNodeInspector({
                   const usesTextEditor = usesTextEditorFor(field)
                   const canBindTyped = canBindField(field) && ['integer', 'boolean', 'object', 'array'].includes(field.kind)
                   const matchingOutputs = canBindTyped
-                    ? upstreamOutputs.filter((output) =>
+                    ? typedOutputs.filter((output) =>
                         output.direct && output.kind === field.kind &&
                         (!output.nullable || field.nullable),
                       )
                     : []
-                  const boundOutput = outputBindingFor(binding)
-                  const currentOutput = upstreamOutputs.find((output) => output.value === boundOutput)
+                  const nestedBinding = binding?.source === 'node_output' && binding.pointer
+                    ? JSON.stringify([binding.node_id, binding.field, binding.pointer])
+                    : ''
+                  const boundOutput = nestedBinding && typedOutputs.some((output) => output.value === nestedBinding)
+                    ? nestedBinding
+                    : outputBindingFor(binding)
+                  const currentOutput = typedOutputs.find((output) => output.value === boundOutput)
                   const selectedSource = boundOutput || (binding ? 'existing' : '')
                   const remote = Object.values(previews[field.key] || {}).at(-1)
                   const hasLocalEdit = changedFields.current.has(field.key)
@@ -785,6 +832,32 @@ export function WorkflowNodeInspector({
                               </option>
                             ))}
                           </select>
+                        ) : taskForm && field.key === 'form_fields' ? (
+                          <button className="button button-subtle button-compact" type="button" disabled={readOnly}
+                            onClick={() => setTaskFormNodeId(node.id)}>
+                            Configure form fields
+                          </button>
+                        ) : taskAssigneeField && field.key === 'assignee' ? (
+                          <>
+                            <select
+                              className="form-control form-control-compact"
+                              required
+                              disabled={readOnly || !taskMembers}
+                              value={values[field.key] ?? ''}
+                              onChange={(event) => changeValue(field.key, event.target.value)}
+                            >
+                              <option value="">
+                                {taskMembers?.length ? 'Choose a member' : taskMembers ? 'No eligible members' : (definition?.execution?.kind === 'wait_for_approval' ? 'Select an approver' : 'Select an assignee')}
+                              </option>
+                              {values[field.key] && !taskMembers?.some((member) => member.user_id === values[field.key]) && (
+                                <option value={values[field.key]}>Saved assignee</option>
+                              )}
+                              {taskMembers?.map((member) => (
+                                <option key={member.user_id} value={member.user_id}>{member.name || member.email}</option>
+                              ))}
+                            </select>
+                            {taskMembersError && <small role="status">{taskMembersError}</small>}
+                          </>
                         ) : field.key === 'connection' && aiConnectionField && (!canListAiConnections || readOnly) ? (
                           <span className="muted">
                             {node.setting?.connection ? 'Saved AI connection' : 'Default AI connection'}
@@ -987,8 +1060,8 @@ export function WorkflowNodeInspector({
                             if (selection === selectedSource) return
                             const output = matchingOutputs.find((item) => item.value === selection)
                             if (output) {
-                              const [node_id, outputField] = JSON.parse(output.value)
-                              changeBinding(field.key, { source: 'node_output', node_id, field: outputField })
+                              const [node_id, outputField, pointer] = JSON.parse(output.value)
+                              changeBinding(field.key, { source: 'node_output', node_id, field: outputField, ...(pointer ? { pointer } : {}) })
                             } else if (!selection) {
                               changeBinding(field.key, null)
                             }
@@ -1003,7 +1076,7 @@ export function WorkflowNodeInspector({
                           )}
                           {matchingOutputs.map((output) => (
                             <option key={output.value} value={output.value}>
-                              {JSON.parse(output.value)[1]} · {output.kind} · {output.nodeName}
+                              {output.fieldName || JSON.parse(output.value)[1]} · {output.kind} · {output.nodeName}
                               {output.value === boundOutput && binding?.pointer && ` · ${binding.pointer}`}
                             </option>
                           ))}
@@ -1110,6 +1183,17 @@ export function WorkflowNodeInspector({
           </div>
         </form>
       </aside>
+      {taskForm && taskFormNodeId === node.id && (
+        <WorkflowInputContractDialog
+          taskForm
+          inputs={typeof values.form_fields === 'string' && values.form_fields ? JSON.parse(values.form_fields) : node.setting?.form_fields || {}}
+          onClose={() => setTaskFormNodeId(null)}
+          onSave={(fields) => {
+            changeValue('form_fields', JSON.stringify(fields))
+            setTaskFormNodeId(null)
+          }}
+        />
+      )}
       <WorkflowDataPreview
         workflowId={workflowId}
         outputs={upstreamOutputs}

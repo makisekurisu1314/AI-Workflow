@@ -9,6 +9,7 @@ use crate::{
 #[derive(Debug)]
 pub enum TaskError {
     InvalidInput,
+    InvalidForm(String),
     AttachmentTooLarge,
     AttachmentInUse,
     AttachmentCapacity,
@@ -28,6 +29,13 @@ pub trait TaskRepository: Send + Sync {
         input: NewTask,
         event: AuditEvent,
     ) -> Result<Task, TaskError>;
+    async fn create_from_workflow(
+        &self,
+        actor: UserId,
+        input: super::super::domain::WorkflowTask,
+        event: AuditEvent,
+    ) -> Result<TaskId, TaskError>;
+    async fn expire_task_wait(&self) -> Result<bool, TaskError>;
     async fn create_batch(
         &self,
         workspace: WorkspaceId,

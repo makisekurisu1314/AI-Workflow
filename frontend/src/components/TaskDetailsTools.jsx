@@ -116,7 +116,7 @@ export function TaskDetailsTools({
         ? {
             revision: form.revision,
             assigned_to: form.assigned_to,
-            reviewer_id: form.reviewer_id,
+            reviewer_id: task.source_execution_id ? form.assigned_to : form.reviewer_id,
           }
         : {
             revision: form.revision,
@@ -498,29 +498,30 @@ export function TaskDetailsTools({
                     </select>
                   </label>
                   {assignmentCredentialHint(assignmentRequirement) && <p className="muted" role="status">{assignmentCredentialHint(assignmentRequirement)}</p>}
-                  <label className="form-field">
-                    Reviewer
-                    <select
-                      className="form-control"
-                      required
-                      value={form.reviewer_id}
-                      onChange={(event) =>
-                        setForm({ ...form, reviewer_id: event.target.value })
-                      }
-                    >
-                      <option value="">Choose reviewer</option>
-                      {reviewers
-                        .filter((member) => member.user_id !== form.assigned_to)
-                        .map((member) => (
-                          <option key={member.user_id} value={member.user_id}>
-                            {member.name || member.email}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
+                  {!task.source_execution_id && (
+                    <label className="form-field">
+                      Reviewer
+                      <select
+                        className="form-control"
+                        required
+                        value={form.reviewer_id}
+                        onChange={(event) =>
+                          setForm({ ...form, reviewer_id: event.target.value })
+                        }
+                      >
+                        <option value="">Choose reviewer</option>
+                        {reviewers
+                          .filter((member) => member.user_id !== form.assigned_to)
+                          .map((member) => (
+                            <option key={member.user_id} value={member.user_id}>
+                              {member.name || member.email}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  )}
                   <p>
-                    Changing the assignee returns the task to Pending and clears
-                    its current execution.
+                    {task.source_execution_id ? 'Changing the assignee returns the task to Pending.' : 'Changing the assignee returns the task to Pending and clears its current execution.'}
                   </p>
                 </>
               )}
@@ -568,7 +569,7 @@ export function TaskDetailsTools({
           ) : (
             <div className="modal-form workspace-action-form">
               <p>
-                Status: <strong>{execution?.status}</strong>
+                Status: <strong>{execution?.status === 'waiting_for_input' ? 'Waiting for input' : execution?.status === 'waiting_for_approval' ? 'Waiting for approval' : execution?.status}</strong>
               </p>
               <div className="modal-actions">
                 {allows(execution, 'cancel') && (

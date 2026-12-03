@@ -205,6 +205,10 @@ impl ExecutionProgress {
             result.remaining_max_ms = Some(0.0);
             return result;
         }
+        if matches!(execution.status, ExecutionStatus::WaitingForApproval | ExecutionStatus::WaitingForInput) {
+            result.remaining_basis = if execution.status == ExecutionStatus::WaitingForInput { "waiting_for_input" } else { "waiting_for_approval" };
+            return result;
+        }
         let Some(prediction) = execution
             .estimate
             .as_ref()

@@ -137,6 +137,9 @@ fn request_action(method: &str, route: &str) -> Option<&'static str> {
         ("POST", "/api/workspaces/{workspace_id}/tasks/batch") => Some(action::TASK_BATCH_CREATED),
         ("GET", "/api/tasks/my") => Some(action::TASK_ACCESS),
         ("POST", "/api/workspaces/{workspace_id}/tasks") => Some(action::TASK_CREATED),
+        ("POST", "/api/tasks/{task_id}/complete") => Some(action::TASK_COMPLETED),
+        ("POST", "/api/tasks/{task_id}/input") => Some(action::TASK_INPUT_SUBMITTED),
+        ("POST", "/api/tasks/{task_id}/approval") => Some(action::TASK_APPROVAL_DECIDED),
         ("GET", "/api/workspaces/{workspace_id}/tasks" | "/api/tasks/{task_id}") => {
             Some(action::TASK_ACCESS)
         }

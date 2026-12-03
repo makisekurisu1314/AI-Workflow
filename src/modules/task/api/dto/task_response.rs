@@ -23,6 +23,10 @@ pub struct TaskResponse {
     description: String,
     assigned_to: UserId,
     reviewer_id: UserId,
+    source_execution_id: Option<crate::shared::types::id::ExecutionId>,
+    approval: Option<crate::modules::task::domain::Approval>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    input_request: Option<crate::modules::task::domain::InputRequest>,
     created_by: UserId,
     status: TaskStatus,
     revision: i64,
@@ -50,6 +54,9 @@ impl From<Task> for TaskResponse {
             description: value.description,
             assigned_to: value.assigned_to,
             reviewer_id: value.reviewer_id,
+            source_execution_id: value.source_execution_id,
+            approval: value.approval,
+            input_request: value.input_request,
             created_by: value.created_by,
             status: value.status,
             revision: value.revision,
@@ -106,6 +113,9 @@ pub struct TaskSummaryResponse {
     overdue: bool,
     assigned_to: UserId,
     reviewer_id: UserId,
+    source_execution_id: Option<crate::shared::types::id::ExecutionId>,
+    approval: Option<crate::modules::task::domain::Approval>,
+    input_requested: bool,
     created_by: UserId,
     status: TaskStatus,
     revision: i64,
@@ -130,6 +140,9 @@ impl From<TaskSummary> for TaskSummaryResponse {
             overdue: crate::modules::task::domain::overdue(value.status, value.due_at, Utc::now()),
             assigned_to: value.assigned_to,
             reviewer_id: value.reviewer_id,
+            source_execution_id: value.source_execution_id,
+            approval: value.approval,
+            input_requested: value.input_request.is_some(),
             created_by: value.created_by,
             status: value.status,
             revision: value.revision,
@@ -182,6 +195,9 @@ impl TaskResponse {
             self.active_execution_count,
             self.current_execution_id.is_some(),
         );
+        if self.source_execution_id.is_some() {
+            standalone_actions(&mut self.allowed_actions, actor == self.assigned_to, self.status, self.approval.is_some(), self.input_request.is_some());
+        }
         if self.allowed_actions.contains(&"attach") {
             let manage = context
                 .workspace(self.workspace_id)
@@ -222,7 +238,24 @@ impl TaskSummaryResponse {
             self.active_execution_count,
             self.current_execution_id.is_some(),
         );
+        if self.source_execution_id.is_some() {
+            standalone_actions(&mut self.allowed_actions, actor == self.assigned_to, self.status, self.approval.is_some(), self.input_requested);
+        }
         self
+    }
+}
+
+fn standalone_actions(actions: &mut AllowedActions, is_assignee: bool, status: TaskStatus, approval: bool, input_requested: bool) {
+    let can_complete = actions.contains(&"execute") && is_assignee && status.runnable();
+    actions.retain(|action| !matches!(*action, "open_workflow" | "execute" | "submit" | "review"));
+    if input_requested || approval {
+        actions.clear();
+        if can_complete && status == TaskStatus::Pending {
+            if input_requested { actions.push("submit_input"); }
+            else { actions.extend(["approve", "reject"]); }
+        }
+    } else if can_complete {
+        actions.push("complete");
     }
 }
 

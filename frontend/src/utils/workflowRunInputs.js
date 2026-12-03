@@ -101,6 +101,8 @@ export function buildWorkflowInput(fields, form, requireComplete = true) {
     const value = input.get(name)
     const valid = {
       string: () => typeof value === 'string',
+      date: () => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+        && new Date(value).toJSON()?.startsWith(value),
       integer: () => Number.isSafeInteger(value),
       number: () => typeof value === 'number' && Number.isFinite(value),
       boolean: () => typeof value === 'boolean',

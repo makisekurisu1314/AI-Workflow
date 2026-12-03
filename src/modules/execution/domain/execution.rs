@@ -71,6 +71,8 @@ pub enum ExecutionSource {
 pub enum ExecutionStatus {
     Queued,
     Running,
+    WaitingForApproval,
+    WaitingForInput,
     Completed,
     Failed,
     Cancelled,
@@ -87,6 +89,8 @@ impl ExecutionStatus {
 pub enum NodeStatus {
     Pending,
     Running,
+    WaitingForApproval,
+    WaitingForInput,
     Completed,
     Skipped,
     Failed,
@@ -246,7 +250,7 @@ impl Execution {
 
     pub fn stop(&mut self, status: ExecutionStatus, code: Option<&str>, now: DateTime<Utc>) {
         for node in &mut self.nodes {
-            if matches!(node.status, NodeStatus::Running | NodeStatus::Pending) {
+            if matches!(node.status, NodeStatus::Running | NodeStatus::Pending | NodeStatus::WaitingForApproval | NodeStatus::WaitingForInput) {
                 node.finished_at = Some(now);
                 node.status =
                     if node.status == NodeStatus::Running && status == ExecutionStatus::Failed {
@@ -275,7 +279,7 @@ impl Execution {
             node.lease_until = None;
         }
         for node in &mut self.nodes {
-            if node.status == NodeStatus::Pending {
+            if matches!(node.status, NodeStatus::Pending | NodeStatus::WaitingForApproval | NodeStatus::WaitingForInput) {
                 node.status = NodeStatus::Cancelled;
                 node.finished_at = Some(now);
                 node.lease_id = None;
@@ -301,6 +305,56 @@ impl Execution {
             self.status = ExecutionStatus::Failed;
             self.finished_at = Some(now);
         }
+    }
+
+    pub fn park_for_task(&mut self, index: usize, task_id: TaskId, is_input: bool) {
+        let node = &mut self.nodes[index];
+        node.status = if is_input { NodeStatus::WaitingForInput } else { NodeStatus::WaitingForApproval };
+        node.lease_id = None;
+        node.lease_until = None;
+        node.outputs.insert("task_id".into(), serde_json::json!(task_id));
+        self.refresh_active_nodes();
+    }
+
+    pub fn resolve_approval(&mut self, task_id: TaskId, decision: &str, now: DateTime<Utc>) -> bool {
+        self.resume_task_wait(task_id, NodeStatus::WaitingForApproval, decision,
+            "decision", serde_json::json!(decision), now)
+    }
+
+    pub fn resolve_task_input(&mut self, task_id: TaskId, input: Option<Map<String, Value>>, now: DateTime<Utc>) -> bool {
+        let port = if input.is_some() { "submitted" } else { "timed_out" };
+        self.resume_task_wait(task_id, NodeStatus::WaitingForInput, port, "data",
+            input.map(Value::Object).unwrap_or(Value::Null), now)
+    }
+
+    fn resume_task_wait(&mut self, task_id: TaskId, waiting: NodeStatus, port: &str, output: &str, value: Value, now: DateTime<Utc>) -> bool {
+        if self.status.terminal() { return false; }
+        let task_id = serde_json::json!(task_id);
+        let Some(node) = self.nodes.iter_mut().find(|node| {
+            node.status == waiting && node.outputs.get("task_id") == Some(&task_id)
+        }) else { return false; };
+        node.status = NodeStatus::Completed;
+        node.finished_at = Some(now);
+        node.outputs.insert(output.into(), value);
+        node.selected_ports = vec![port.into()];
+        self.refresh_active_nodes();
+        true
+    }
+
+    fn refresh_active_nodes(&mut self) {
+        self.active_node_id = self.nodes.iter().find(|node| node.status == NodeStatus::Running)
+            .map(|node| node.node_id);
+        self.lease_until = self.nodes.iter().filter(|node| node.status == NodeStatus::Running)
+            .filter_map(|node| node.lease_until).max();
+        self.status = if self.active_node_id.is_some() {
+            ExecutionStatus::Running
+        } else if self.nodes.iter().any(|node| node.status == NodeStatus::WaitingForApproval) {
+            ExecutionStatus::WaitingForApproval
+        } else if self.nodes.iter().any(|node| node.status == NodeStatus::WaitingForInput) {
+            ExecutionStatus::WaitingForInput
+        } else {
+            ExecutionStatus::Queued
+        };
     }
 
     pub fn schedule(&mut self, snapshot: &WorkflowVersion, now: DateTime<Utc>) -> Option<usize> {

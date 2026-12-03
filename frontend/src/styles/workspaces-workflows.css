@@ -848,7 +848,8 @@ button.workflow-activity-row:is(:hover, :focus-visible) {
 }
 
 .workflow-execution-status.status-running,
-.workflow-execution-status.status-queued {
+.workflow-execution-status.status-queued,
+.workflow-execution-status.status-waiting_for_approval {
   color: #5754a8;
 }
 

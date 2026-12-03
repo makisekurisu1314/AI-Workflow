@@ -586,6 +586,9 @@ pub enum ExecutionDefinition {
     Condition,
     FilterList,
     FormatText,
+    CreateTask,
+    WaitForApproval,
+    WaitForInput,
     AiText,
     AiStructured,
 }
@@ -838,6 +841,41 @@ impl NodeType {
                     });
                 if !fields_match || !outputs_match {
                     return Err("Filter list settings or outputs do not match the executor");
+                }
+            }
+            Some(ExecutionDefinition::WaitForInput) => {
+                if self.outputs.len() != 2
+                    || !["submitted", "timed_out"].iter().all(|id| self.outputs.iter().any(|port| port.id == *id))
+                    || self.data_outputs.len() != 2
+                    || !self.data_outputs.iter().any(|field| field.key == "task_id" && field.kind == SettingKind::String && !field.nullable)
+                    || !self.data_outputs.iter().any(|field| field.key == "data" && field.kind == SettingKind::Object && field.nullable)
+                {
+                    return Err("Input request ports and outputs must match the executor");
+                }
+            }
+            Some(ExecutionDefinition::WaitForApproval) => {
+                if self.outputs.len() != 3 || !["approved", "rejected", "timed_out"].iter().all(|id| {
+                    self.outputs.iter().any(|port| port.id == *id)
+                }) || self.data_outputs.len() != 2 || !["task_id", "decision"].iter().all(|key| {
+                    self.data_outputs.iter().any(|field| field.key == *key && field.kind == SettingKind::String && !field.nullable)
+                }) {
+                    return Err("Approval ports and outputs must match the executor");
+                }
+            }
+            Some(ExecutionDefinition::CreateTask) => {
+                if self.fields.len() != 3
+                    || !["title", "description", "assignee"].iter().all(|key| {
+                        self.fields.iter().any(|field| field.key == *key
+                            && field.kind == SettingKind::String
+                            && !field.nullable
+                            && field.required == (*key != "description"))
+                    })
+                    || self.data_outputs.len() != 1
+                    || !self.data_outputs.iter().any(|output| {
+                        output.key == "task_id" && output.kind == SettingKind::String && !output.nullable
+                    })
+                {
+                    return Err("Create Task settings or outputs do not match the executor");
                 }
             }
             Some(ExecutionDefinition::FormatText) => {

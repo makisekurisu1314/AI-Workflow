@@ -10,6 +10,7 @@ pub type InputContract = BTreeMap<String, InputField>;
 #[serde(rename_all = "snake_case")]
 pub enum InputKind {
     String,
+    Date,
     Integer,
     Number,
     Boolean,
@@ -21,7 +22,7 @@ impl InputKind {
     pub fn matches_setting(&self, setting: &SettingKind) -> bool {
         matches!(
             (self, setting),
-            (Self::String, SettingKind::String)
+            (Self::String | Self::Date, SettingKind::String)
                 | (Self::Integer, SettingKind::Integer)
                 | (Self::Boolean, SettingKind::Boolean)
                 | (Self::Object, SettingKind::Object)
@@ -48,6 +49,7 @@ impl InputField {
             InputKind::String => value.as_str().is_some_and(|text| {
                 self.choices.is_empty() || self.choices.iter().any(|choice| choice == text)
             }),
+            InputKind::Date => value.as_str().is_some_and(|date| date.len() == 10 && chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok()),
             InputKind::Integer => value.is_i64(),
             InputKind::Number => value.is_number(),
             InputKind::Boolean => value.is_boolean(),
@@ -72,6 +74,10 @@ pub fn valid_contract(contract: &InputContract) -> bool {
                     .as_ref()
                     .is_none_or(|value| field.accepts(value))
         })
+}
+
+pub fn valid_task_form(contract: &InputContract) -> bool {
+    !contract.is_empty() && valid_contract(contract)
 }
 
 pub fn with_defaults(contract: &InputContract, input: &Map<String, Value>) -> Map<String, Value> {

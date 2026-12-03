@@ -83,6 +83,8 @@ pub struct AuditMetadata {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub task_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub execution_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub attachment_id: Option<String>,
 }
 
@@ -138,6 +140,11 @@ pub mod action {
     pub const TASK_ATTACHMENT_DELETED: &str = "task.attachment_deleted";
     pub const TASK_ATTACHMENT_ACCESS: &str = "task.attachment_access";
     pub const TASK_UPDATED: &str = "task.updated";
+    pub const TASK_INPUT_SUBMITTED: &str = "task.input_submitted";
+    pub const TASK_INPUT_TIMED_OUT: &str = "task.input_timed_out";
+    pub const TASK_APPROVAL_DECIDED: &str = "task.approval_decided";
+    pub const TASK_APPROVAL_TIMED_OUT: &str = "task.approval_timed_out";
+    pub const TASK_COMPLETED: &str = "task.completed";
     pub const TASK_BATCH_CREATED: &str = "task.batch_created";
     pub const TASK_CREATED: &str = "task.created";
     pub const TASK_ASSIGNED: &str = "task.assigned";

@@ -11,6 +11,9 @@ const failureGuidance = {
   EMAIL_DELIVERY_FAILED: 'Check the mail connection and whether the message was delivered before running the test again.',
   AI_UNAVAILABLE: 'Check that an AI service is configured for this step and available in the workspace.',
   PREVIEW_STEP_UNSUPPORTED: 'This step needs a live service. Use Live test to verify it.',
+  TASK_INPUT_INVALID: 'Enter a task title and choose an assignee in node settings.',
+  TASK_ASSIGNMENT_FORBIDDEN: 'The run needs permission to manage tasks, and the assignee must be able to work on tasks in this workspace.',
+  TASK_CREATE_FAILED: 'The task could not be saved. Check the execution details and try again.',
   AI_FORBIDDEN: 'This AI connection is unavailable to your role for this run. For a draft test, use the same connection as the published node.',
   TEST_DESTINATION_UNAVAILABLE: 'The approved test destination changed. Run a new test with the current Workspace settings.',
   NODE_TIMEOUT: 'The step took too long to respond. Check the connected service and whether it already processed the request before trying again.',
@@ -90,7 +93,7 @@ export function WorkflowTestResult({
             const heading = (
               <span className="workflow-test-node-heading">
                 <span>{canvas?.nodes?.find((item) => item.id === node.node_id)?.name || node.node_id}</span>
-                <strong className={`test-node-status status-${node.status}`}>{node.status}</strong>
+                <strong className={`test-node-status status-${node.status}`}>{node.status === 'waiting_for_input' ? 'Waiting for input' : node.status === 'waiting_for_approval' ? 'Waiting for approval' : node.status}</strong>
               </span>
             )
             if (node.output == null && !node.error_code) return <div key={node.node_id}>{heading}</div>

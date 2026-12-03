@@ -506,7 +506,7 @@ export default function WorkflowExecutionsDialog({
                           onClick={() => openRun(item)}
                         >
                           <span>{formatDateTime(item.created_at)}</span>
-                          <span className={`workflow-execution-status status-${item.status}`}>{item.status}</span>
+                          <span className={`workflow-execution-status status-${item.status}`}>{item.status === 'waiting_for_input' ? 'Waiting for input' : item.status === 'waiting_for_approval' ? 'Waiting for approval' : item.status}</span>
                           <small title={item.id}>{item.version != null && `v${item.version} · `} {item.id}</small>
                         </button>
                       ))}
@@ -517,7 +517,7 @@ export default function WorkflowExecutionsDialog({
                       <header className="workflow-execution-detail-heading">
                         <div className="workflow-execution-detail-title">
                           <h3>Execution details</h3>
-                          <span className={`workflow-execution-status status-${selected.status}`}>{selected.status}</span>
+                          <span className={`workflow-execution-status status-${selected.status}`}>{selected.status === 'waiting_for_input' ? 'Waiting for input' : selected.status === 'waiting_for_approval' ? 'Waiting for approval' : selected.status}</span>
                         </div>
                         {(canCancelSelected || canRetrySelected) && (
                           <button

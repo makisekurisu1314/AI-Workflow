@@ -1110,6 +1110,11 @@
   user-select: text;
 }
 
+.workflow-canvas-grid,
+.workflow-canvas-node {
+  touch-action: none;
+}
+
 .workflow-canvas-world {
   position: absolute;
   z-index: 3;

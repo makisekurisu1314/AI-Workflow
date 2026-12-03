@@ -123,7 +123,11 @@ export default function WorkspaceTasksPage({
   const [selectedId, setSelectedId] = useState('')
   const [selectedTask, setSelectedTask] = useState(null)
   const [taskWorkflow, setTaskWorkflow] = useState(null)
-  const taskWorkflowId = selectedTask?.workflow_id
+  const standaloneTask = Boolean(selectedTask?.source_execution_id)
+  const inputTask = selectedTask?.input_request
+  const [taskFormInput, setTaskFormInput] = useState({ mode: 'fields', values: {} })
+  const taskFormFields = declaredWorkflowInputs({ inputs: inputTask?.fields })
+  const taskWorkflowId = standaloneTask ? undefined : selectedTask?.workflow_id
   const canEditTaskWorkflow = taskWorkflow?.id === taskWorkflowId && allows(taskWorkflow, 'edit')
 
   useEffect(() => {
@@ -437,13 +441,13 @@ export default function WorkspaceTasksPage({
   )
   const createWorkflow = publishedWorkflows.find((workflow) => workflow.id === createForm.workflow_id)
   const createVersionPath = createOpen && createWorkflow ? taskVersionPath(createWorkflow.id, createWorkflow.published_version) : ''
-  const detailVersionPath = allows(selectedTask, 'assign') ? taskVersionPath(selectedTask.workflow_id, selectedTask.workflow_version) : ''
+  const detailVersionPath = allows(selectedTask, 'assign') && !standaloneTask ? taskVersionPath(selectedTask.workflow_id, selectedTask.workflow_version) : ''
   const canAssignSelectedTasks = selectedTasks.length > 0 && selectedTasks.every((task) => allows(task, 'assign'))
   const canEditSelectedTasks = selectedTasks.length > 0 && selectedTasks.every((task) => allows(task, 'edit'))
-  const bulkVersionPaths = canAssignSelectedTasks ? selectedTasks.map((task) => taskVersionPath(task.workflow_id, task.workflow_version)) : []
+  const bulkVersionPaths = canAssignSelectedTasks ? selectedTasks.filter((task) => !task.source_execution_id).map((task) => taskVersionPath(task.workflow_id, task.workflow_version)) : []
   const requirements = useTaskAssignmentRequirements([createVersionPath, detailVersionPath, ...bulkVersionPaths])
   const createRequirement = requirements[createVersionPath]
-  const detailRequirement = requirements[detailVersionPath]
+  const detailRequirement = standaloneTask ? false : requirements[detailVersionPath]
   const bulkRequirements = bulkVersionPaths.map((path) => requirements[path])
   const bulkRequirement = bulkRequirements.includes(null) ? null : bulkRequirements.includes(undefined) ? undefined : bulkRequirements.includes(true)
   const eligibleAssignees = (requirement) => requirement === true ? credentialAssignees : requirement === false ? taskAssignees : []
@@ -482,7 +486,7 @@ export default function WorkspaceTasksPage({
     if (action === 'assignee' && !canSubmitBulkAssignee) return
     if (
       action === 'assignee' &&
-      selected.some((task) => task.reviewer_id === bulkAssignee)
+      selected.some((task) => !task.source_execution_id && task.reviewer_id === bulkAssignee)
     ) {
       setError(
         'The selected assignee is a reviewer on one or more selected tasks. Change those reviewers first.',
@@ -649,6 +653,7 @@ export default function WorkspaceTasksPage({
     const request = ++detailRequest.current
     setDetailTab('overview')
     setSelectedId(task.id)
+    setTaskFormInput({ mode: 'fields', values: {} })
     setSelectedAttachments([])
     setResult('')
     setFeedback('')
@@ -822,6 +827,66 @@ export default function WorkspaceTasksPage({
       await loadTasks()
     } catch (err) {
       setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function submitTaskInput(event) {
+    event.preventDefault()
+    if (busy || !allows(selectedTask, 'submit_input')) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const values = buildWorkflowInput(taskFormFields, taskFormInput)
+      const updated = await api(`/api/tasks/${encodeURIComponent(selectedTask.id)}/input`, {
+        method: 'POST',
+        body: JSON.stringify({ revision: selectedTask.revision, values }),
+      })
+      updateTask(updated)
+      setNotice('Input submitted.')
+    } catch (error) {
+      setError(error.details?.message || error.message)
+      if (error.code === 'TASK_CONFLICT') await refreshSelectedTask()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function decideApproval(task, approved) {
+    if (busy || !allows(task, approved ? 'approve' : 'reject')) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const updated = await api(`/api/tasks/${encodeURIComponent(task.id)}/approval`, {
+        method: 'POST',
+        body: JSON.stringify({ revision: task.revision, approved }),
+      })
+      updateTask(updated)
+      setNotice(approved ? 'Approval recorded.' : 'Rejection recorded.')
+    } catch (error) {
+      setError(error.message)
+      await refreshSelectedTask()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function completeTask(task) {
+    if (busy || !allows(task, 'complete')) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      updateTask(await api(`/api/tasks/${encodeURIComponent(task.id)}/complete`, {
+        method: 'POST',
+        body: JSON.stringify({ revision: task.revision }),
+      }))
+      setNotice('Task completed.')
+    } catch (error) {
+      setError(error.message)
     } finally {
       setBusy(false)
     }
@@ -1700,16 +1765,36 @@ export default function WorkspaceTasksPage({
                     {workflows.find(
                       (item) => item.id === selectedTask.workflow_id,
                     )?.name || 'Workflow'}{' '}
-                    · Task uses version {selectedTask.workflow_version}
+                    {inputTask ? '· Input request' : selectedTask.approval ? '· Approval request' : standaloneTask ? '· Created by workflow' : `· Task uses version ${selectedTask.workflow_version}`}
                   </span>
                   <h3>{selectedTask.title}</h3>
                   <span
                     className={`workspace-task-status status-${selectedTask.status}`}
                   >
-                    {label(selectedTask.status)}
+                    {inputTask?.values ? 'Submitted'
+                      : inputTask && selectedTask.status === 'pending' ? 'Waiting for input'
+                      : inputTask && selectedTask.status === 'completed' ? 'Timed out'
+                      : selectedTask.approval?.decision ? label(selectedTask.approval.decision)
+                      : selectedTask.approval && selectedTask.status === 'pending' ? 'Waiting for approval'
+                      : label(selectedTask.status)}
                   </span>
                 </div>
                 <div className="task-window-primary-actions">
+                  {allows(selectedTask, 'reject') && (
+                    <button type="button" className="button button-outline button-compact" disabled={busy} onClick={() => decideApproval(selectedTask, false)}>
+                      Reject
+                    </button>
+                  )}
+                  {allows(selectedTask, 'approve') && (
+                    <button type="button" className="button button-primary button-compact" disabled={busy} onClick={() => decideApproval(selectedTask, true)}>
+                      Approve
+                    </button>
+                  )}
+                  {allows(selectedTask, 'complete') && (
+                    <button type="button" className="button button-primary button-compact" disabled={busy} onClick={() => completeTask(selectedTask)}>
+                      Mark complete
+                    </button>
+                  )}
                   {canEditTaskWorkflow && onEditWorkflowDraft && (
                     <button
                       className="button button-outline button-compact"
@@ -1737,7 +1822,7 @@ export default function WorkspaceTasksPage({
                 role="tablist"
                 aria-label="Task details"
               >
-                {['overview', 'attachments', 'executions', 'submissions'].map(
+                {(selectedTask.approval || inputTask ? ['overview'] : standaloneTask ? ['overview', 'attachments'] : ['overview', 'attachments', 'executions', 'submissions']).map(
                   (value) => (
                     <button
                       key={value}
@@ -1797,15 +1882,31 @@ export default function WorkspaceTasksPage({
                   <p className="task-window-description">
                     {selectedTask.description || 'No description provided.'}
                   </p>
+                  {allows(selectedTask, 'submit_input') && (
+                    <form className="workspace-task-action-form" onSubmit={submitTaskInput}>
+                      <WorkflowRunInputFields fields={taskFormFields} input={taskFormInput}
+                        onChange={setTaskFormInput} allowJson={false} disabled={busy} />
+                      <button className="button button-primary button-compact" disabled={busy}>Submit input</button>
+                    </form>
+                  )}
+                  {inputTask?.values && (
+                    <dl className="task-window-meta">
+                      {taskFormFields.filter(({ name }) => Object.hasOwn(inputTask.values, name)).map(({ name, label }) => (
+                        <div key={name}><dt>{label || name}</dt><dd>{String(inputTask.values[name])}</dd></div>
+                      ))}
+                    </dl>
+                  )}
                   <dl className="task-window-meta">
                     <div>
-                      <dt>Assignee</dt>
+                      <dt>{selectedTask.approval ? 'Approver' : 'Assignee'}</dt>
                       <dd>{memberName(selectedTask.assigned_to)}</dd>
                     </div>
-                    <div>
-                      <dt>Reviewer</dt>
-                      <dd>{memberName(selectedTask.reviewer_id)}</dd>
-                    </div>
+                    {!standaloneTask && (
+                      <div>
+                        <dt>Reviewer</dt>
+                        <dd>{memberName(selectedTask.reviewer_id)}</dd>
+                      </div>
+                    )}
                     <div>
                       <dt>Priority</dt>
                       <dd>

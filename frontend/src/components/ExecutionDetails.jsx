@@ -58,7 +58,7 @@ export function ExecutionDetails({ execution, progress, analysis, nodeSnapshot, 
           <div className="execution-metrics-summary">
             {progress && <strong>{progress.completed_nodes ?? 0} / {progress.total_nodes ?? 0} completed</strong>}
             {pendingCounts.map(([count, label]) => <span key={label}>{count} {label}</span>)}
-            {remaining > 0 && !['completed', 'failed', 'cancelled'].includes(execution?.status) && (
+            {remaining > 0 && !['completed', 'failed', 'cancelled', 'waiting_for_approval', 'waiting_for_input'].includes(execution?.status) && (
               <span>≈ {(remaining / 1000).toFixed(1)}s remaining</span>
             )}
             {duration != null && <span>Duration {(duration / 1000).toFixed(2)}s</span>}
@@ -77,7 +77,7 @@ export function ExecutionDetails({ execution, progress, analysis, nodeSnapshot, 
           <details key={node.node_id}>
             <summary>
               {showNodeNames ? name || type || `Step ${index + 1}` : node.node_id}
-              {showNodeNames && duplicate && type && ` · ${type}`} · {node.status}
+              {showNodeNames && duplicate && type && ` · ${type}`} · {node.status === 'waiting_for_input' ? 'Waiting for input' : node.status === 'waiting_for_approval' ? 'Waiting for approval' : node.status}
               {node.reused_from && ' · Reused from a previous run'}
             </summary>
             {showNodeNames && <p><small>Node ID <code>{node.node_id}</code></small></p>}

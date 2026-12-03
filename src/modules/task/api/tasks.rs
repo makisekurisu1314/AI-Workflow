@@ -53,6 +53,9 @@ pub fn router() -> Router<AppState> {
         .route("/api/tasks/{task_id}/submit", post(submit))
         .route("/api/tasks/{task_id}/review", post(review))
         .route("/api/tasks/{task_id}/cancel", post(cancel))
+        .route("/api/tasks/{task_id}/complete", post(complete))
+        .route("/api/tasks/{task_id}/approval", post(decide_approval))
+        .route("/api/tasks/{task_id}/input", post(submit_input))
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(axum::middleware::from_fn(
             crate::api::routes::no_store::no_store,
@@ -93,6 +96,7 @@ async fn estimate(
 ) -> Result<Response, ApiError> {
     let actor = user(&s, &headers).await?;
     let task = TaskService::get(&s.task_service(), id(&task)?, actor).await?;
+    if task.source_execution_id.is_some() { return Err(Error::InvalidInput.into()); }
     let result = ExecutionService::estimate_published(
         &s.execution_service(),
         task.workflow_id,
@@ -293,6 +297,7 @@ async fn execute(
 ) -> Result<Response, ApiError> {
     let actor = user(&s, &headers).await?;
     let task = TaskService::get(&s.task_service(), id(&task)?, actor).await?;
+    if task.source_execution_id.is_some() { return Err(Error::InvalidInput.into()); }
     let execution = ExecutionService::start_scoped(
         &s.execution_service(),
         task.workflow_id,
@@ -354,6 +359,55 @@ async fn review(
     Ok(success(TaskResponse::for_actor(task, &s, actor).await).into_response())
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TaskInputRequest {
+    revision: i64,
+    values: Map<String, Value>,
+}
+
+async fn submit_input(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(task): Path<String>,
+    ApiJson(body): ApiJson<TaskInputRequest>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    let task = TaskService::change(&s.task_service(), id(&task)?, actor, body.revision,
+        TaskChange::SubmitInput { values: body.values }).await?;
+    Ok(success(TaskResponse::for_actor(task, &s, actor).await).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ApprovalRequest {
+    revision: i64,
+    approved: bool,
+}
+
+async fn decide_approval(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(task): Path<String>,
+    ApiJson(body): ApiJson<ApprovalRequest>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    let task = TaskService::change(&s.task_service(), id(&task)?, actor, body.revision,
+        TaskChange::DecideApproval { approved: body.approved }).await?;
+    Ok(success(TaskResponse::for_actor(task, &s, actor).await).into_response())
+}
+
+async fn complete(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(task): Path<String>,
+    ApiJson(body): ApiJson<RevisionRequest>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    let task = TaskService::change(&s.task_service(), id(&task)?, actor, body.revision, TaskChange::Complete).await?;
+    Ok(success(TaskResponse::for_actor(task, &s, actor).await).into_response())
+}
+
 async fn cancel(
     State(s): State<AppState>,
     headers: HeaderMap,
@@ -375,6 +429,8 @@ async fn cancel(
 impl From<Error> for ApiError {
     fn from(error: Error) -> Self {
         let (status, code, message) = match error {
+            Error::InvalidForm(message) => return Self::new(StatusCode::BAD_REQUEST, "INVALID_TASK_INPUT", "Check the submitted task fields")
+                .with_details(serde_json::json!({ "message": message })),
             Error::AttachmentTooLarge => (
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "TASK_ATTACHMENT_TOO_LARGE",

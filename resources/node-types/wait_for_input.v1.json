@@ -1,0 +1,106 @@
+{
+  "node_type": "wait_for_input",
+  "version": 1,
+  "definition": {
+    "name": "Wait for Input",
+    "description": "Ask a workspace member to fill in a form. Continue when they submit it or when the deadline passes.",
+    "category": "tasks",
+    "presentation": {
+      "icon": "generic"
+    },
+    "placement": "anywhere",
+    "fields": [
+      {
+        "key": "title",
+        "label": "Task title",
+        "kind": "string",
+        "required": true,
+        "nullable": false,
+        "max_length": 200,
+        "description": "Tell the assignee what information is needed.",
+        "choices": []
+      },
+      {
+        "key": "assignee",
+        "label": "Assignee",
+        "kind": "string",
+        "required": true,
+        "nullable": false,
+        "min_length": 26,
+        "max_length": 26,
+        "description": "Choose the member who will fill in this form.",
+        "choices": []
+      },
+      {
+        "key": "description",
+        "label": "Description",
+        "kind": "string",
+        "required": false,
+        "nullable": false,
+        "max_length": 8192,
+        "default": "",
+        "description": "Add context for the assignee.",
+        "choices": []
+      },
+      {
+        "key": "form_fields",
+        "label": "Form fields",
+        "description": "Set what the assignee needs to provide.",
+        "kind": "object",
+        "required": true,
+        "nullable": false,
+        "choices": []
+      },
+      {
+        "key": "timeout_minutes",
+        "label": "Timeout (minutes)",
+        "description": "Time to wait for a decision before following the Timed out branch.",
+        "kind": "integer",
+        "required": true,
+        "nullable": false,
+        "minimum": 1,
+        "maximum": 43200,
+        "default": 1440,
+        "choices": []
+      }
+    ],
+    "inputs": [
+      {
+        "id": "in",
+        "label": "Start"
+      }
+    ],
+    "outputs": [
+      {
+        "id": "submitted",
+        "label": "Submitted",
+        "max_connections": null
+      },
+      {
+        "id": "timed_out",
+        "label": "Timed out",
+        "max_connections": null
+      }
+    ],
+    "execution": {
+      "kind": "wait_for_input"
+    },
+    "data_outputs": [
+      {
+        "key": "task_id",
+        "label": "Task ID",
+        "kind": "string",
+        "nullable": false,
+        "description": "The data request task ID."
+      },
+      {
+        "key": "data",
+        "label": "Submitted fields",
+        "description": "The completed form. This value is null if the request times out.",
+        "kind": "object",
+        "nullable": true
+      }
+    ],
+    "duration_hint": null
+  }
+}

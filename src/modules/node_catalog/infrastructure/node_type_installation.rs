@@ -80,3 +80,18 @@ pub fn load(directory: &Path) -> io::Result<Vec<NodeType>> {
     }
     Ok(definitions)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn create_task_is_a_valid_builtin_with_a_task_id_output() {
+        let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/node-types");
+        let definition = load(&directory).unwrap().into_iter()
+            .find(|definition| definition.node_type == "create_task").unwrap();
+        assert_eq!(definition.execution, Some(crate::modules::node_catalog::domain::node_type::ExecutionDefinition::CreateTask));
+        assert_eq!(definition.data_outputs[0].key, "task_id");
+        assert!(definition.fields.iter().any(|field| field.key == "assignee" && field.required));
+    }
+}

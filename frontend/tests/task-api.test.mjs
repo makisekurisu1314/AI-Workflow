@@ -297,6 +297,101 @@ test('task details open in a separate tabbed window and leave list cards compact
   } finally { view.dispose() }
 })
 
+test('workflow-created tasks can be completed without running a workflow', async (t) => {
+  mockTaskWindow(t)
+  const current = {
+    ...task, workflow_id: 'wf', workflow_version: 1, source_execution_id: 'e',
+    status: 'pending', allowed_actions: ['complete'], submissions: [], attachments: [],
+  }
+  const requests = []
+  const view = await mount('pages/WorkspaceTasksPage.jsx', 'WorkspaceTasksPage', {
+    workspaceId: 'w', workflows: [], members: [], userId: 'u',
+    onOpenWorkflow: () => assert.fail('Standalone task should not open a workflow'),
+  }, async (path, options) => {
+    if (path === '/api/tasks/t') return current
+    if (path === '/api/tasks/t/complete') {
+      requests.push(JSON.parse(options.body))
+      return { ...current, status: 'completed', allowed_actions: [] }
+    }
+    assert.ok(!path.startsWith('/api/workflows/'), path)
+    return { items: [current], total: 1 }
+  })
+  try {
+    await view.flush()
+    await new Promise((resolve) => setTimeout(resolve, 280))
+    await nodes(view.render(), (node) => node.props?.className === 'workspace-task-summary')[0].props.onClick()
+    const detail = nodes(view.render(), (node) => node.props?.dialogClassName?.includes('task-detail-window'))[0]
+    assert.equal(nodes(detail, (node) => node.props?.role === 'tab').length, 2)
+    await button(view.render(), 'Mark complete').props.onClick()
+    assert.deepEqual(requests, [{ revision: current.revision }])
+    assert.match(text(view.render()), /Task completed/)
+  } finally { view.dispose() }
+})
+
+test('an approval task submits the decision from the Tasks tab', async (t) => {
+  mockTaskWindow(t)
+  const current = {
+    ...task, workflow_id: 'wf', workflow_version: 1, source_execution_id: 'e',
+    approval: { decision: null }, allowed_actions: ['approve', 'reject'],
+  }
+  const requests = []
+  const view = await mount('pages/WorkspaceTasksPage.jsx', 'WorkspaceTasksPage', {
+    workspaceId: 'w', workflows: [], members: [], userId: 'u',
+  }, async (path, options) => {
+    if (path === '/api/tasks/t') return current
+    if (path === '/api/tasks/t/approval') {
+      requests.push(JSON.parse(options.body))
+      return { ...current, status: 'completed', approval: { decision: 'rejected' }, allowed_actions: [] }
+    }
+    return { items: [current], total: 1 }
+  })
+  try {
+    await view.flush()
+    await new Promise((resolve) => setTimeout(resolve, 280))
+    await nodes(view.render(), (node) => node.props?.className === 'workspace-task-summary')[0].props.onClick()
+    assert.match(text(view.render()), /Waiting for approval/)
+    assert.ok(button(view.render(), 'Approve'))
+    await button(view.render(), 'Reject').props.onClick()
+    assert.deepEqual(requests, [{ revision: current.revision, approved: false }])
+    assert.match(text(view.render()), /Rejection recorded/)
+  } finally { view.dispose() }
+})
+
+test('assignees submit a typed input request from Tasks', async (t) => {
+  mockTaskWindow(t)
+  const current = {
+    ...task, source_execution_id: 'e', allowed_actions: ['submit_input'],
+    input_request: { fields: { amount: { label: 'Amount', kind: 'number', required: true } }, values: null },
+  }
+  const requests = []
+  const view = await mount('pages/WorkspaceTasksPage.jsx', 'WorkspaceTasksPage', {
+    workspaceId: 'w', workflows: [], members: [], userId: 'u',
+  }, async (path, options) => {
+    if (path === '/api/tasks/t') return current
+    if (path === '/api/tasks/t/input') {
+      const request = JSON.parse(options.body)
+      requests.push(request)
+      return { ...current, status: 'completed', input_request: { ...current.input_request, values: request.values }, allowed_actions: [] }
+    }
+    return { items: [current], total: 1 }
+  })
+  try {
+    await view.flush()
+    await new Promise((resolve) => setTimeout(resolve, 280))
+    await nodes(view.render(), (node) => node.props?.className === 'workspace-task-summary')[0].props.onClick()
+    assert.match(text(view.render()), /Waiting for input/)
+    const form = nodes(view.render(), (node) => node.type === 'form' && text(node).includes('Submit input'))[0]
+    await form.props.onSubmit({ preventDefault() {} })
+    assert.equal(requests.length, 0)
+    const input = nodes(view.render(), (node) => typeof node.type === 'function' && node.props?.fields?.[0]?.name === 'amount')[0]
+    input.props.onChange({ mode: 'fields', values: { amount: '19.25' } })
+    await nodes(view.render(), (node) => node.type === 'form' && text(node).includes('Submit input'))[0]
+      .props.onSubmit({ preventDefault() {} })
+    assert.deepEqual(requests, [{ revision: current.revision, values: { amount: 19.25 } }])
+    assert.match(text(view.render()), /Input submitted/)
+  } finally { view.dispose() }
+})
+
 test('slash focuses the Tasks search input', async (t) => {
   const listeners = mockTaskWindow(t)
   const view = await mount('pages/WorkspaceTasksPage.jsx', 'WorkspaceTasksPage', {

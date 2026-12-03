@@ -23,7 +23,9 @@ pub(super) async fn emit(
     match event.action.as_str() {
         action::TASK_CREATED => {
             recipients.push((task.assigned_to, Kind::TaskAssigned));
-            recipients.push((task.reviewer_id, Kind::TaskReviewAssigned));
+            if task.source_execution_id.is_none() {
+                recipients.push((task.reviewer_id, Kind::TaskReviewAssigned));
+            }
         }
         action::TASK_ASSIGNED => {
             if let Some(old) = previous {
@@ -31,7 +33,7 @@ pub(super) async fn emit(
                     recipients.push((old.assigned_to, Kind::TaskUnassigned));
                     recipients.push((task.assigned_to, Kind::TaskAssigned));
                 }
-                if old.reviewer_id != task.reviewer_id {
+                if task.source_execution_id.is_none() && old.reviewer_id != task.reviewer_id {
                     recipients.push((old.reviewer_id, Kind::TaskReviewUnassigned));
                     recipients.push((task.reviewer_id, Kind::TaskReviewAssigned));
                 }
@@ -44,16 +46,20 @@ pub(super) async fn emit(
         }
         action::TASK_CANCELLED => {
             recipients.push((task.assigned_to, Kind::TaskCancelled));
-            recipients.push((task.reviewer_id, Kind::TaskCancelled));
+            if task.source_execution_id.is_none() {
+                recipients.push((task.reviewer_id, Kind::TaskCancelled));
+            }
         }
         action::TASK_UPDATED => {
             recipients.push((task.assigned_to, Kind::TaskUpdated));
-            recipients.push((task.reviewer_id, Kind::TaskUpdated));
+            if task.source_execution_id.is_none() {
+                recipients.push((task.reviewer_id, Kind::TaskUpdated));
+            }
         }
         _ => {}
     }
     recipients.retain(|(recipient, _)| scope.members.contains(recipient));
     let mut notification = NotificationEvent::new(event, task.workspace_id, "task", task.id);
-    notification.actor_id = Some(actor);
+    notification.actor_id = if (task.approval.is_some() || task.input_request.is_some()) && event.action == action::TASK_CREATED { None } else { Some(actor) };
     notification.write(database, session, &recipients).await
 }

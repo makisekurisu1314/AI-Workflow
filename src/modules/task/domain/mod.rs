@@ -52,6 +52,12 @@ pub struct Task {
     pub workspace_id: WorkspaceId,
     pub workflow_id: WorkflowId,
     pub workflow_version: u32,
+    #[serde(default)]
+    pub source_execution_id: Option<ExecutionId>,
+    #[serde(default)]
+    pub approval: Option<Approval>,
+    #[serde(default)]
+    pub input_request: Option<InputRequest>,
     pub title: String,
     pub description: String,
     pub assigned_to: UserId,
@@ -82,6 +88,50 @@ pub struct NewTask {
     pub reviewer_id: UserId,
 }
 
+#[derive(Clone)]
+pub struct WorkflowTask {
+    pub workspace_id: WorkspaceId,
+    pub workflow_id: WorkflowId,
+    pub workflow_version: u32,
+    pub execution_id: ExecutionId,
+    pub node_id: crate::shared::types::id::NodeId,
+    pub lease_id: String,
+    pub wait_timeout_minutes: Option<u32>,
+    pub form_fields: Option<crate::modules::workflow::domain::input_contract::InputContract>,
+    pub assigned_to: UserId,
+    pub title: String,
+    pub description: String,
+}
+
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalDecision {
+    Approved,
+    Rejected,
+    TimedOut,
+}
+
+impl ApprovalDecision {
+    pub fn port(self) -> &'static str {
+        match self {
+            Self::Approved => "approved",
+            Self::Rejected => "rejected",
+            Self::TimedOut => "timed_out",
+        }
+    }
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Approval {
+    pub decision: Option<ApprovalDecision>,
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct InputRequest {
+    pub fields: crate::modules::workflow::domain::input_contract::InputContract,
+    pub values: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
 pub enum TaskChange {
     Attach {
         filename: String,
@@ -109,6 +159,9 @@ pub enum TaskChange {
         approved: bool,
         feedback: String,
     },
+    Complete,
+    DecideApproval { approved: bool },
+    SubmitInput { values: serde_json::Map<String, serde_json::Value> },
     Cancel,
 }
 
@@ -140,12 +193,17 @@ impl Task {
         workspace.can(actor, Permission::ReadWorkflows)
             && (workspace.can(actor, Permission::ManageTasks)
                 || (self.assigned_to == actor && workspace.can(actor, Permission::WorkTasks))
-                || (self.reviewer_id == actor && workspace.can(actor, Permission::ReviewTasks)))
+                || (self.source_execution_id.is_none() && self.reviewer_id == actor && workspace.can(actor, Permission::ReviewTasks)))
     }
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct TaskSummary {
+    pub source_execution_id: Option<ExecutionId>,
+    #[serde(default)]
+    pub approval: Option<Approval>,
+    #[serde(default)]
+    pub input_request: Option<InputRequest>,
     pub priority: TaskPriority,
     pub due_at: Option<DateTime<Utc>>,
     pub id: TaskId,

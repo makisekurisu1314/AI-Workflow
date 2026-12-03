@@ -870,8 +870,12 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
   ) {
     if (readOnly || !connection || saving) return
     const latestCanvas = currentCanvasRef.current
-    if (!latestCanvas?.nodes.some((node) => node.id === connection.nodeId) ||
-      !latestCanvas.nodes.some((node) => node.id === targetNode.id)) return
+    const latestTarget = latestCanvas?.nodes.find((node) => node.id === targetNode.id)
+    if (!latestTarget || !latestCanvas.nodes.some((node) => node.id === connection.nodeId)) return
+    const targetDefinition = definitionsByIdentity.get(
+      `${latestTarget.node_type}:${latestTarget.node_type_version}`,
+    )
+    if (!targetDefinition?.inputs?.some((port) => port.id === targetPort)) return
     const currentEdges = latestCanvas.edges || []
     if (connection.nodeId === targetNode.id) {
       setPendingConnection(null)
@@ -1207,11 +1211,12 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
       const input = target && definitionsByIdentity.get(`${target.node_type}:${target.node_type_version}`)?.inputs?.[0]
       if (!input || target.id === node.id || createsCycle(node.id, target.id, latest.edges)) return null
       const handle = card.querySelector('.workflow-node-input-port i')
-      const bounds = handle?.getBoundingClientRect()
-      return { target, port: input.id, point: bounds ? {
+      if (!handle) return null
+      const bounds = handle.getBoundingClientRect()
+      return { target, port: input.id, point: {
         x: bounds.left + bounds.width / 2,
         y: bounds.top + bounds.height / 2,
-      } : { x: pointer.clientX, y: pointer.clientY } }
+      } }
     }
 
     startDrag(event, {
@@ -1243,7 +1248,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
   }
 
   function handleCanvasPointerDown(event) {
-    if (event.button !== 0) return
+    if (event.button !== 0 || !event.isPrimary) return
     const nodeTarget = event.target.closest('.workflow-canvas-node')
     if (
       event.target.closest(
@@ -1280,6 +1285,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
   }
 
   function handleCanvasPointerMove(event) {
+    if (!event.isPrimary) return
     if (selectionBoxRef.current) {
       const bounds = canvasRef.current.getBoundingClientRect()
       const box = selectionBoxRef.current
@@ -1307,6 +1313,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
   }
 
   function handleCanvasPointerUp(event) {
+    if (event && !event.isPrimary) return
     const box = selectionBoxRef.current
     if (box) {
       selectionBoxRef.current = null
@@ -1656,8 +1663,12 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
             const position = displayedNodePosition(node)
             const outputSide = nodeOutputSide(node, nodes, edges)
             const inputSide = nodeInputSide(node, nodes, edges)
+            const inputPort = definition?.inputs?.[0]
+            const outputPorts = definition?.outputs || []
             const sharedPortClass =
-              inputSide === outputSide ? `has-shared-ports-${inputSide}` : ''
+              inputPort && outputPorts.length && inputSide === outputSide
+                ? `has-shared-ports-${inputSide}`
+                : ''
             return (
               <article
                 className={`workflow-canvas-node category-${definition?.category || 'other'} has-output-${outputSide} has-input-${inputSide} ${sharedPortClass} ${selectedNodeIds.includes(node.id) ? 'is-selected' : ''}`}
@@ -1685,26 +1696,21 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
                 }}
               >
                 {editingThisNode.length > 0 && <WorkflowNodeCollaborators editors={editingThisNode} />}
-                <button
-                  className={`workflow-node-input-port has-input-${inputSide}${dragPreview?.targetId === node.id ? ' is-drop-target' : ''}`}
-                  type="button"
-                  aria-label={`Connect to ${node.name}`}
-                  title={
-                    pendingConnection
-                      ? 'Click to connect from the selected output'
-                      : 'Select node input'
-                  }
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    handleInputClick(
-                      node,
-                      definition?.inputs?.[0] || { id: 'in' },
-                    )
-                  }}
-                  disabled={readOnly}
-                >
-                  <i />
-                </button>
+                {inputPort && (
+                  <button
+                    className={`workflow-node-input-port has-input-${inputSide}${dragPreview?.targetId === node.id ? ' is-drop-target' : ''}`}
+                    type="button"
+                    aria-label={`Connect to ${node.name}`}
+                    title={pendingConnection ? 'Click to connect from the selected output' : 'Select node input'}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      handleInputClick(node, inputPort)
+                    }}
+                    disabled={readOnly}
+                  >
+                    <i />
+                  </button>
+                )}
                 <span className="workflow-node-card-icon">
                   <NodeIcon
                     icon={definition?.presentation?.icon}
@@ -1726,7 +1732,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
                 </strong>
                 <small>{definition?.description || node.node_type}</small>
                 <div className="workflow-node-outputs">
-                  {(definition?.outputs || []).map((port) => (
+                  {outputPorts.map((port) => (
                     <button
                       type="button"
                       key={port.id}

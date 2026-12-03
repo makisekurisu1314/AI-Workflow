@@ -18,9 +18,20 @@ pub fn start(
     config: ExecutionConfig,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        let workers = (0..config.max_parallel_nodes)
+        let approvals = state.tasks.task_repository.clone();
+        let mut workers = Vec::with_capacity(config.max_parallel_nodes as usize + 1);
+        workers.push(tokio::spawn(async move {
+            loop {
+                match approvals.expire_task_wait().await {
+                    Ok(true) => {}
+                    Ok(false) => tokio::time::sleep(Duration::from_secs(1)).await,
+                    Err(_) => tokio::time::sleep(Duration::from_secs(5)).await,
+                }
+            }
+        }));
+        workers.extend((0..config.max_parallel_nodes)
             .map(|_| tokio::spawn(run_worker(state.clone(), config.clone())))
-            .collect::<Vec<_>>();
+        );
         futures_util::future::join_all(workers).await;
     })
 }
@@ -35,6 +46,7 @@ async fn run_worker(state: ExecutionWorkerDependencies, config: ExecutionConfig)
                 )
                 .await
                 .unwrap_or(NodeResult::Failed("NODE_TIMEOUT"));
+                if matches!(result, NodeResult::ParkedForTask) { continue; }
                 for attempt in 0..3 {
                     match state
                         .execution_repository
@@ -152,6 +164,8 @@ async fn execute(
             }
         }
         Some(ExecutionDefinition::FormatText) => execute_format_text(job),
+        Some(ExecutionDefinition::CreateTask) => execute_create_task(state, job, false).await,
+        Some(ExecutionDefinition::WaitForApproval | ExecutionDefinition::WaitForInput) => execute_create_task(state, job, true).await,
         Some(ExecutionDefinition::Email) => {
             let (Some(to), Some(subject), Some(body)) = (
                 job.settings.get("to").and_then(Value::as_str),
@@ -212,6 +226,95 @@ async fn execute(
         }
         None => NodeResult::Failed("EXECUTOR_UNAVAILABLE"),
     }
+}
+
+async fn execute_create_task(state: &ExecutionWorkerDependencies, job: &ExecutionJob, wait: bool) -> NodeResult {
+    use crate::modules::task::{
+        application::{task_repository::TaskError, task_service::TaskService},
+        domain::WorkflowTask,
+    };
+    let Some(title) = job.settings.get("title").and_then(Value::as_str) else {
+        return NodeResult::Failed("TASK_INPUT_INVALID");
+    };
+    let Some(assigned_to) = job.settings.get("assignee").and_then(Value::as_str)
+        .and_then(|value| value.parse().ok()) else {
+        return NodeResult::Failed("TASK_INPUT_INVALID");
+    };
+    let description = job.settings.get("description").and_then(Value::as_str).unwrap_or_default();
+    let result = |task_id: String| NodeResult::Completed {
+        outputs: Map::from_iter([("task_id".into(), json!(task_id))]),
+        ports: job.definition.outputs.iter().map(|port| port.id.clone()).collect(),
+    };
+    if title.trim().is_empty() || title.trim().chars().count() > 200 || description.trim().len() > 8192 {
+        return NodeResult::Failed("TASK_INPUT_INVALID");
+    }
+    use crate::modules::workflow::domain::input_contract::{InputContract, InputKind, valid_task_form};
+    let form_fields = if matches!(job.definition.execution, Some(ExecutionDefinition::WaitForInput)) {
+        let Some(fields) = job.settings.get("form_fields").cloned()
+            .and_then(|value| serde_json::from_value::<InputContract>(value).ok())
+            .filter(valid_task_form) else { return NodeResult::Failed("INVALID_TASK_FORM"); };
+        Some(fields)
+    } else { None };
+    let timeout = if wait {
+        let Some(minutes) = job.settings.get("timeout_minutes").and_then(Value::as_u64)
+            .filter(|minutes| (1..=43_200).contains(minutes)) else {
+            return NodeResult::Failed("TASK_INPUT_INVALID");
+        };
+        Some(minutes as u32)
+    } else { None };
+    if job.execution.mode == crate::modules::execution::domain::execution::ExecutionMode::Draft {
+        if let Some(fields) = form_fields {
+            let data: Map<String, Value> = fields.into_iter().map(|(name, field)| {
+                let value = field.default.unwrap_or_else(|| match field.kind {
+                    InputKind::String => json!(field.choices.first().map(String::as_str).unwrap_or("Sample input")),
+                    InputKind::Date => json!("2026-01-01"),
+                    InputKind::Integer | InputKind::Number => json!(1),
+                    InputKind::Boolean => json!(true),
+                    InputKind::Object => json!({}),
+                    InputKind::Array => json!([]),
+                });
+                (name, value)
+            }).collect();
+            return NodeResult::Completed {
+                outputs: Map::from_iter([("task_id".into(), json!("preview-task")), ("data".into(), Value::Object(data))]),
+                ports: vec!["submitted".into()],
+            };
+        }
+        if wait {
+            return NodeResult::Completed {
+                outputs: Map::from_iter([("task_id".into(), json!("preview-task")), ("decision".into(), json!("approved"))]),
+                ports: vec!["approved".into()],
+            };
+        }
+        return result("preview-task".into());
+    }
+    let Some(workflow_version) = job.execution.version else {
+        return NodeResult::Failed("TASK_INPUT_INVALID");
+    };
+    let input = WorkflowTask {
+        workspace_id: job.execution.workspace_id,
+        workflow_id: job.execution.workflow_id,
+        workflow_version,
+        execution_id: job.execution.id,
+        node_id: job.execution.nodes[job.index].node_id,
+        lease_id: job.lease_id.clone(),
+        wait_timeout_minutes: timeout,
+        form_fields,
+        assigned_to,
+        title: title.to_owned(),
+        description: description.to_owned(),
+    };
+    for attempt in 0..3 {
+        match TaskService::create_from_workflow(&state.tasks, job.execution.started_by, input.clone()).await {
+            Ok(_) if wait => return NodeResult::ParkedForTask,
+            Ok(id) => return result(id.to_string()),
+            Err(TaskError::Conflict) if attempt < 2 => tokio::time::sleep(Duration::from_millis(50)).await,
+            Err(TaskError::Forbidden) => return NodeResult::Failed("TASK_ASSIGNMENT_FORBIDDEN"),
+            Err(TaskError::InvalidInput) => return NodeResult::Failed("TASK_INPUT_INVALID"),
+            Err(_) => return NodeResult::Failed("TASK_CREATE_FAILED"),
+        }
+    }
+    NodeResult::Failed("TASK_CREATE_FAILED")
 }
 
 fn preview_external_step(job: &ExecutionJob) -> Option<NodeResult> {
@@ -321,6 +424,7 @@ fn execute_format_text(job: &ExecutionJob) -> NodeResult {
 
 #[derive(Clone)]
 pub struct ExecutionWorkerDependencies {
+    pub(crate) tasks: crate::modules::task::application::task_service::TaskServiceDependencies,
     pub(crate) ai_executor: Option<std::sync::Arc<dyn super::ai_executor::AiNodeExecutor>>,
     pub(crate) http_executor: std::sync::Arc<dyn super::http_executor::HttpNodeExecutor>,
     pub(crate) mailer: std::sync::Arc<dyn crate::platform::mail::Mailer>,
@@ -579,6 +683,95 @@ mod input_contract_tests {
         workflow.inputs = package.workflow.inputs;
         apply_defaults(&mut workflow, &definitions);
         (workflow, definitions.to_vec())
+    }
+
+
+    #[test]
+    fn approval_resolves_the_same_execution_once_on_the_selected_port() {
+        use crate::modules::execution::domain::execution::ExecutionStatus;
+        use crate::shared::types::id::{NodeId, TaskId, UserId, WorkspaceId};
+
+        let definitions = crate::modules::node_catalog::infrastructure::node_type_installation::load(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/node-types"),
+        ).unwrap();
+        let definition = definitions.iter().find(|node| node.node_type == "wait_for_approval").unwrap();
+        let owner = UserId::new();
+        let workflow = Workflow::new(WorkspaceId::new(), owner, "Approvals".into(), None);
+        let snapshot = invoice_snapshot(workflow, Vec::new());
+        for decision in ["approved", "rejected", "timed_out"] {
+            let now = chrono::Utc::now();
+            let mut execution = Execution::new(&snapshot, owner, "approval-test".into(), Map::new(), now);
+            let id = execution.id;
+            execution.nodes.push(crate::modules::execution::domain::execution::NodeRun {
+                node_id: NodeId::new(), status: NodeStatus::Running, started_at: Some(now),
+                finished_at: None, outputs: Map::new(), selected_ports: Vec::new(),
+                error_code: None, reused_from: None, lease_id: Some("lease".into()),
+                lease_until: Some(now + chrono::Duration::seconds(10)),
+            });
+            let task_id = TaskId::new();
+            execution.park_for_task(0, task_id, false);
+            assert!(execution.status == ExecutionStatus::WaitingForApproval);
+            assert!(execution.lease_until.is_none());
+            assert!(!execution.resolve_approval(TaskId::new(), decision, now));
+            assert!(execution.resolve_approval(task_id, decision, now));
+            assert_eq!(execution.id, id);
+            assert!(execution.status == ExecutionStatus::Queued);
+            assert_eq!(execution.nodes[0].selected_ports, vec![decision]);
+            assert!(valid_outputs(definition, &execution.nodes[0].outputs));
+            assert!(!execution.resolve_approval(task_id, "rejected", now));
+        }
+    }
+
+    #[test]
+    fn task_form_submission_and_timeout_resume_the_original_execution() {
+        use crate::modules::execution::domain::execution::{ExecutionStatus, NodeRun};
+        use crate::modules::workflow::domain::input_contract::{InputContract, validate_input, valid_task_form};
+        use crate::shared::types::id::{NodeId, TaskId, UserId, WorkspaceId};
+
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/node-types");
+        let definitions = crate::modules::node_catalog::infrastructure::node_type_installation::load(&directory).unwrap();
+        let definition = definitions.iter().find(|node| node.node_type == "wait_for_input").unwrap();
+        let fields: InputContract = serde_json::from_value(json!({
+            "paid_on": {"label": "Payment date", "kind": "date", "required": true},
+            "reference": {"label": "Reference", "kind": "string", "required": true, "choices": ["confirmed"]},
+            "amount": {"label": "Amount", "kind": "number", "required": true}
+        })).unwrap();
+        assert!(valid_task_form(&fields));
+        assert!(validate_input(&fields, &Map::new()).is_err());
+        let map = |value: Value| value.as_object().unwrap().clone();
+        let submitted = map(json!({"paid_on": "2026-12-03", "reference": "confirmed", "amount": 12.75}));
+        assert!(validate_input(&fields, &submitted).is_ok());
+        let mut invalid = submitted.clone();
+        invalid.insert("paid_on".into(), json!("2026-02-30"));
+        assert!(validate_input(&fields, &invalid).is_err());
+        invalid = submitted.clone();
+        invalid.insert("amount".into(), json!("12.75"));
+        assert!(validate_input(&fields, &invalid).is_err());
+
+        let actor = UserId::new();
+        let snapshot = invoice_snapshot(Workflow::new(WorkspaceId::new(), actor, "Input request".into(), None), vec![]);
+        for (port, values) in [("submitted", Some(submitted)), ("timed_out", None)] {
+            let now = chrono::Utc::now();
+            let mut execution = Execution::new(&snapshot, actor, "input-test".into(), Map::new(), now);
+            let id = execution.id;
+            execution.nodes.push(NodeRun {
+                node_id: NodeId::new(), status: NodeStatus::Running, started_at: Some(now),
+                finished_at: None, outputs: Map::new(), selected_ports: Vec::new(), error_code: None,
+                reused_from: None, lease_id: None, lease_until: None,
+            });
+            let task = TaskId::new();
+            execution.park_for_task(0, task, true);
+            assert!(execution.status == ExecutionStatus::WaitingForInput);
+            assert!(!execution.resolve_approval(task, "approved", now));
+            assert!(execution.resolve_task_input(task, values.clone(), now));
+            assert_eq!(execution.id, id);
+            assert!(execution.status == ExecutionStatus::Queued);
+            let node = &execution.nodes[0];
+            assert_eq!(node.selected_ports, vec![port]);
+            assert!(valid_outputs(definition, &node.outputs));
+            assert_eq!(node.outputs.get("data"), Some(&values.map(Value::Object).unwrap_or(Value::Null)));
+            assert!(!execution.resolve_task_input(task, None, now));
+        }
     }
 
     fn invoice_snapshot(workflow: Workflow, definitions: Vec<NodeType>) -> WorkflowVersion {

@@ -123,6 +123,7 @@ struct MemberQuery {
 }
 #[derive(Serialize)]
 struct MemberResponse {
+    can_work_tasks: bool,
     user_id: UserId,
     name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -240,6 +241,8 @@ async fn members(
             .ok_or(WorkspaceError::Storage)?;
         let role = workspace.role(id).ok_or(WorkspaceError::Storage)?;
         result.push(MemberResponse {
+            can_work_tasks: workspace.can(id, WorkspacePermission::WorkTasks)
+                && workspace.can(id, WorkspacePermission::ReadWorkflows),
             user_id: id,
             name: member.name.clone(),
             avatar: member.avatar.clone(),

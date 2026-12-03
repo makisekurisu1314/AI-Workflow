@@ -3,9 +3,9 @@ import { DialogShell } from './DialogShell'
 import { Icon } from './Icon'
 
 const kinds = ['string', 'integer', 'number', 'boolean', 'object', 'array']
-const kindLabels = { string: 'Text', integer: 'Whole number', number: 'Number', boolean: 'True / false', object: 'Object', array: 'List' }
+const kindLabels = { date: 'Date', string: 'Text', integer: 'Whole number', number: 'Number', boolean: 'True / false', object: 'Object', array: 'List' }
 
-export function WorkflowInputContractDialog({ inputs, suggested, continueToTest, onSave, onClose }) {
+export function WorkflowInputContractDialog({ inputs, suggested, continueToTest, onSave, onClose, taskForm = false }) {
   const [rows, setRows] = useState(() => Object.entries({ ...suggested, ...inputs }).map(([name, field], id) => ({
     ...field, id, name,
     choicesText: field.choices?.join('\n') || '',
@@ -34,6 +34,7 @@ export function WorkflowInputContractDialog({ inputs, suggested, continueToTest,
     let validatingRow = null
     setError('')
     try {
+      if (taskForm && !rows.length) throw new Error('Add at least one field.')
       for (const row of rows) {
         validatingRow = row.id
         const name = row.name.trim()
@@ -60,13 +61,13 @@ export function WorkflowInputContractDialog({ inputs, suggested, continueToTest,
   }
 
   return (
-    <DialogShell title="Workflow inputs" dialogClassName="workflow-input-dialog" closeDisabled={busy} onClose={onClose}>
+    <DialogShell title={taskForm ? "Task form fields" : "Workflow inputs"} dialogClassName="workflow-input-dialog" closeDisabled={busy} onClose={onClose}>
       <form className="workflow-input-form" noValidate onSubmit={save}>
         <div className="workflow-input-scroll" ref={scrollArea}>
           {Object.keys(suggested || {}).length > 0 && (
             <p className="workflow-input-contract-hint">Review the suggested inputs, then save.</p>
           )}
-          {!rows.length && <p className="workflow-input-contract-hint">Add a field if this workflow needs information when it runs.</p>}
+          {!rows.length && <p className="workflow-input-contract-hint">{taskForm ? "Add the information the assignee needs to provide." : "Add a field if this workflow needs information when it runs."}</p>}
           {rows.map((row) => {
             const expanded = expandedId === row.id
             return (
@@ -96,7 +97,7 @@ export function WorkflowInputContractDialog({ inputs, suggested, continueToTest,
                       <span>Type</span>
                       <select className="form-control form-control-compact" value={row.kind}
                         onChange={(event) => update(row.id, { kind: event.target.value })}>
-                        {kinds.map((kind) => <option key={kind} value={kind}>{kindLabels[kind]}</option>)}
+                        {(taskForm ? ['string', 'integer', 'number', 'date', 'boolean'] : kinds).map((kind) => <option key={kind} value={kind}>{kindLabels[kind]}</option>)}
                       </select>
                     </label>
                     <label className="workflow-input-contract-required">

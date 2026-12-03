@@ -143,6 +143,8 @@ pub fn validate_outputs(outputs: &[DataOutput]) -> Result<(), &'static str> {
 pub(crate) fn binding_allowed(definition: &NodeType, key: &str) -> bool {
     let credential = matches!(&definition.execution, Some(ExecutionDefinition::Http { credential_field: Some(field), .. }) if field == key);
     !credential
+        && !(matches!(definition.execution, Some(ExecutionDefinition::CreateTask | ExecutionDefinition::WaitForApproval | ExecutionDefinition::WaitForInput)) && key == "assignee")
+        && !(matches!(definition.execution, Some(ExecutionDefinition::WaitForInput)) && key == "form_fields")
         && !(matches!(
             definition.execution,
             Some(ExecutionDefinition::AiText | ExecutionDefinition::AiStructured)
@@ -231,6 +233,19 @@ pub fn validate_bindings(
         }) else {
             continue;
         };
+        if matches!(definition.execution, Some(ExecutionDefinition::WaitForInput))
+            && (complete || node.setting.contains_key("form_fields"))
+            && !node.setting.get("form_fields").cloned()
+                .and_then(|value| serde_json::from_value(value).ok())
+                .is_some_and(|contract| super::input_contract::valid_task_form(&contract))
+        {
+            issues.push(crate::modules::node_catalog::domain::node_type::NodeIssue {
+                node_id: node.id.to_string(),
+                field: "form_fields".into(),
+                code: "INVALID_TASK_FORM",
+                message: "Add at least one valid field to the task form",
+            });
+        }
         if complete && matches!(definition.execution, Some(ExecutionDefinition::Condition)) {
             let valid = node
                 .setting
@@ -383,6 +398,28 @@ pub fn validate_bindings(
                     );
                     continue;
                 };
+                if source.node_type == "wait_for_input" && field == "data" {
+                    if !pointer.is_empty() {
+                        let source_field = source.setting.get("form_fields")
+                            .and_then(|contract| contract.pointer(pointer))
+                            .and_then(|value| serde_json::from_value::<super::input_contract::InputField>(value.clone()).ok());
+                        match source_field {
+                            None if complete => issue("UNKNOWN_OUTPUT", "Select a field declared on the source task form"),
+                            Some(source_field) if if template {
+                                matches!(source_field.kind, InputKind::Object | InputKind::Array)
+                            } else {
+                                !source_field.kind.matches_setting(&input.kind)
+                            } => issue("BINDING_TYPE_MISMATCH", "The submitted field type is incompatible with this parameter"),
+                            _ => {},
+                        }
+                    }
+                    if complete && workflow.edges.iter().any(|edge| {
+                        edge.source_node_id == node_id && edge.source_port == "timed_out"
+                            && reachable(workflow, edge.target_node_id, node.id, |_| true)
+                    }) {
+                        issue("BRANCH_OUTPUT_UNAVAILABLE", "Submitted fields are unavailable on the Timed out branch");
+                    }
+                }
                 let structured = matches!(output.kind, SettingKind::Object | SettingKind::Array);
                 if (!pointer.is_empty() && !structured)
                     || (pointer.is_empty()

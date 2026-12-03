@@ -62,7 +62,7 @@ export function WorkflowRunInputFields({ fields, input, onChange, allowJson = tr
             ) : ['object', 'array'].includes(kind) ? (
               <textarea {...props} rows={2} spellCheck={false} />
             ) : (
-              <input {...props} type={['integer', 'number'].includes(kind) ? 'number' : 'text'}
+              <input {...props} type={['integer', 'number'].includes(kind) ? 'number' : kind === 'date' ? 'date' : 'text'}
                 step={kind === 'number' ? 'any' : undefined}
               />
             )}

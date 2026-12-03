@@ -19,7 +19,7 @@ use crate::{
         task::{
             application::task_repository::{TaskError as Error, TaskRepository},
             domain::{
-                NewTask, NewTaskBatch, Task, TaskChange, TaskListQuery, TaskRole, TaskSort,
+                Approval, ApprovalDecision, InputRequest, NewTask, NewTaskBatch, Task, TaskChange, TaskListQuery, TaskRole, TaskSort,
                 TaskStatus, TaskSubmission, TaskSummary,
             },
         },
@@ -37,6 +37,8 @@ pub struct MongoTaskRepository {
     database: Database,
     transactions: WorkspaceTransaction,
 }
+
+fn storage_serialization<T>(_: T) -> Error { Error::Storage }
 
 fn storage(error: mongodb::error::Error) -> Error {
     if error.contains_label("TransientTransactionError")
@@ -59,6 +61,8 @@ impl MongoTaskRepository {
 
     pub async fn ensure_indexes(&self) -> mongodb::error::Result<()> {
         for (keys, unique) in [
+            (doc! {"status": 1, "due_at": 1}, false),
+            (doc! {"source_execution_id": 1, "status": 1}, false),
             (doc! {"id": 1}, true),
             (doc! {"workspace_id": 1, "id": -1}, false),
             (doc! {"workspace_id": 1, "created_at": -1, "id": -1}, false),
@@ -193,6 +197,9 @@ impl MongoTaskRepository {
             workspace_id: workspace,
             workflow_id: input.workflow_id,
             workflow_version: input.workflow_version,
+            source_execution_id: None,
+            approval: None,
+            input_request: None,
             title: input.title,
             priority: input.priority,
             due_at: input.due_at,
@@ -210,12 +217,22 @@ impl MongoTaskRepository {
             updated_at: now,
             finished_at: None,
         };
+        self.persist_new_task(task, event, scope, session).await
+    }
+
+    async fn persist_new_task(
+        &self,
+        task: Task,
+        event: AuditEvent,
+        scope: &Workspace,
+        session: &mut ClientSession,
+    ) -> Result<Task, Error> {
         crate::modules::task::infrastructure::task_notifications::emit(
             &self.database,
             session,
             &task,
             None,
-            actor,
+            task.created_by,
             scope,
             &event,
         )
@@ -235,6 +252,111 @@ impl MongoTaskRepository {
             .map_err(storage)?;
         self.count(&task, 1, &mut *session).await?;
         Ok(task)
+    }
+
+    async fn save_task_execution(
+        &self,
+        execution: &mut crate::modules::execution::domain::execution::Execution,
+        session: &mut ClientSession,
+    ) -> Result<(), Error> {
+        let revision = execution.revision;
+        execution.revision = revision.checked_add(1).ok_or(Error::Conflict)?;
+        execution.updated_at = bson::DateTime::now().to_chrono();
+        let document = bson::serialize_to_document(&ExecutionDocument::from(&*execution))
+            .map_err(storage_serialization)?;
+        let changed = self.database.collection::<ExecutionDocument>("executions")
+            .update_one(doc! {"id": execution.id.to_string(), "revision": revision}, doc! {"$set": document})
+            .session(session).await.map_err(storage)?;
+        if changed.matched_count != 1 { return Err(Error::Conflict); }
+        Ok(())
+    }
+
+    async fn resolve_approval_execution(
+        &self,
+        task: &mut Task,
+        decision: ApprovalDecision,
+        now: chrono::DateTime<chrono::Utc>,
+        session: &mut ClientSession,
+    ) -> Result<(), Error> {
+        let approval = task.approval.as_mut().ok_or(Error::InvalidInput)?;
+        if task.status != TaskStatus::Pending || approval.decision.is_some() {
+            return Err(Error::Conflict);
+        }
+        let execution_id = task.source_execution_id.ok_or(Error::Storage)?;
+        let mut execution = self.database.collection::<ExecutionDocument>("executions")
+            .find_one(doc! {"id": execution_id.to_string(), "workspace_id": task.workspace_id.to_string()})
+            .session(&mut *session).await.map_err(storage)?
+            .map(ExecutionDocument::into_domain).ok_or(Error::NotFound)?;
+        if !execution.resolve_approval(task.id, decision.port(), now) {
+            return Err(Error::Conflict);
+        }
+        self.save_task_execution(&mut execution, &mut *session).await?;
+        approval.decision = Some(decision);
+        task.status = TaskStatus::Completed;
+        Ok(())
+    }
+
+    async fn resolve_input_execution(
+        &self,
+        task: &mut Task,
+        values: Option<serde_json::Map<String, serde_json::Value>>,
+        now: chrono::DateTime<chrono::Utc>,
+        session: &mut ClientSession,
+    ) -> Result<(), Error> {
+        use crate::modules::workflow::domain::input_contract::{validate_input, with_defaults};
+        let request = task.input_request.as_mut().ok_or(Error::InvalidInput)?;
+        if task.status != TaskStatus::Pending || request.values.is_some() {
+            return Err(Error::Conflict);
+        }
+        let values = values.map(|values| {
+            validate_input(&request.fields, &values).map_err(Error::InvalidForm)?;
+            let values = with_defaults(&request.fields, &values);
+            if serde_json::to_vec(&values).map_err(storage_serialization)?.len() > 8000 {
+                return Err(Error::InvalidForm("The submitted values exceed 8000 bytes.".into()));
+            }
+            Ok(values)
+        }).transpose()?;
+        let execution_id = task.source_execution_id.ok_or(Error::Storage)?;
+        let mut execution = self.database.collection::<ExecutionDocument>("executions")
+            .find_one(doc! {"id": execution_id.to_string(), "workspace_id": task.workspace_id.to_string()})
+            .session(&mut *session).await.map_err(storage)?
+            .map(ExecutionDocument::into_domain).ok_or(Error::NotFound)?;
+        if !execution.resolve_task_input(task.id, values.clone(), now) {
+            return Err(Error::Conflict);
+        }
+        self.save_task_execution(&mut execution, session).await?;
+        request.values = values;
+        task.status = TaskStatus::Completed;
+        Ok(())
+    }
+
+    pub(crate) async fn cancel_execution_task_waits(
+        &self,
+        execution: crate::shared::types::id::ExecutionId,
+        session: &mut ClientSession,
+    ) -> Result<(), Error> {
+        let filter = doc! {"source_execution_id": execution.to_string(), "status": "pending", "$or": [{"approval": {"$type": "object"}}, {"input_request": {"$type": "object"}}]};
+        let collection = self.database.collection::<TaskDocument>("tasks");
+        let mut cursor = collection.find(filter.clone()).session(&mut *session).await.map_err(storage)?;
+        let mut tasks = Vec::new();
+        while let Some(task) = cursor.next(&mut *session).await {
+            tasks.push(task.map_err(storage)?.into_domain());
+        }
+        for task in tasks {
+            let now = bson::DateTime::now();
+            let mut event = AuditEvent::new(crate::modules::audit::domain::action::TASK_CANCELLED,
+                crate::modules::audit::domain::AuditOutcome::Success);
+            event.actor.kind = crate::modules::audit::domain::ActorKind::System;
+            let update = audit_outbox::append(doc! {
+                "$set": {"status": "cancelled", "finished_at": now, "updated_at": now},
+                "$inc": {"revision": 1_i64},
+            }, &Self::event(&task, event), false).map_err(storage_serialization)?;
+            let changed = collection.update_one(doc! {"id": task.id.to_string(), "revision": task.revision}, update)
+                .session(&mut *session).await.map_err(storage)?;
+            if changed.matched_count != 1 { return Err(Error::Conflict); }
+            self.count(&task, -1, &mut *session).await?;
+        }
+        Ok(())
     }
 
     fn event(task: &Task, mut event: AuditEvent) -> AuditEvent {
@@ -269,6 +391,150 @@ impl TaskRepository for MongoTaskRepository {
             .await?;
         WorkspaceTransaction::commit(&mut session).await?;
         Ok(task)
+    }
+
+    async fn create_from_workflow(
+        &self,
+        actor: UserId,
+        input: crate::modules::task::domain::WorkflowTask,
+        mut event: AuditEvent,
+    ) -> Result<TaskId, Error> {
+        use sha2::{Digest, Sha256};
+        let mut session = self.transactions.begin().await?;
+        let scope = self.transactions
+            .workspace(input.workspace_id, actor, Permission::ManageTasks, &mut session)
+            .await?;
+
+        let executions = self.database.collection::<ExecutionDocument>("executions");
+        let mut origin = input.execution_id;
+        let mut approval_execution = None;
+        loop {
+            let execution = executions.find_one(doc! {
+                "id": origin.to_string(),
+                "workspace_id": input.workspace_id.to_string(),
+                "workflow_id": input.workflow_id.to_string(),
+            })
+            .session(&mut session)
+            .await
+            .map_err(storage)?
+            .ok_or(Error::NotFound)?;
+            if origin == input.execution_id
+                && (execution.started_by != actor
+                    || execution.status != ExecutionStatus::Running
+                    || !execution.nodes.iter().any(|node| {
+                        node.node_id == input.node_id
+                            && node.status == crate::modules::execution::domain::execution::NodeStatus::Running
+                            && node.lease_id.as_deref() == Some(input.lease_id.as_str())
+                            && node.lease_until.is_some_and(|until| until > chrono::Utc::now())
+                    }))
+            {
+                return Err(Error::Conflict);
+            }
+            if input.wait_timeout_minutes.is_some() {
+                approval_execution = Some(execution.into_domain());
+                break;
+            }
+            match execution.retry_of {
+                Some(previous) => origin = previous,
+                None => break,
+            }
+        }
+
+        let digest = Sha256::digest(format!("workflow-task:{origin}:{}", input.node_id));
+        let mut bytes = origin.0.to_bytes();
+        bytes[6..].copy_from_slice(&digest[..10]);
+        let id = TaskId::from(ulid::Ulid::from_bytes(bytes));
+        if self.database.collection::<TaskDocument>("tasks")
+            .find_one(doc! {"id": id.to_string(), "source_execution_id": origin.to_string()})
+            .session(&mut session)
+            .await
+            .map_err(storage)?
+            .is_some()
+        {
+            WorkspaceTransaction::commit(&mut session).await?;
+            return Ok(id);
+        }
+        if !scope.can(input.assigned_to, Permission::WorkTasks)
+            || !scope.can(input.assigned_to, Permission::ReadWorkflows)
+        {
+            return Err(Error::Forbidden);
+        }
+
+        let now = bson::DateTime::now().to_chrono();
+        if let Some(mut execution) = approval_execution {
+            let index = execution.nodes.iter().position(|node| node.node_id == input.node_id)
+                .ok_or(Error::Conflict)?;
+            execution.park_for_task(index, id, input.form_fields.is_some());
+            self.save_task_execution(&mut execution, &mut session).await?;
+        }
+        event.actor = crate::modules::audit::domain::AuditActor {
+            kind: crate::modules::audit::domain::ActorKind::User,
+            id: Some(actor.to_string()),
+        };
+        event.metadata.execution_id = Some(input.execution_id.to_string());
+        self.persist_new_task(Task {
+            id,
+            workspace_id: input.workspace_id,
+            workflow_id: input.workflow_id,
+            workflow_version: input.workflow_version,
+            source_execution_id: Some(origin),
+            approval: input.wait_timeout_minutes.filter(|_| input.form_fields.is_none()).map(|_| Approval { decision: None }),
+            input_request: input.form_fields.map(|fields| InputRequest { fields, values: None }),
+            title: input.title,
+            description: input.description,
+            assigned_to: input.assigned_to,
+            reviewer_id: input.assigned_to,
+            created_by: actor,
+            priority: Default::default(),
+            due_at: input.wait_timeout_minutes.map(|minutes| now + chrono::Duration::minutes(i64::from(minutes))),
+            status: TaskStatus::Pending,
+            revision: 1,
+            active_execution_count: 0,
+            current_execution_id: None,
+            submissions: Vec::new(),
+            attachments: Vec::new(),
+            created_at: now,
+            updated_at: now,
+            finished_at: None,
+        }, event, &scope, &mut session).await?;
+        WorkspaceTransaction::commit(&mut session).await?;
+        Ok(id)
+    }
+
+    async fn expire_task_wait(&self) -> Result<bool, Error> {
+        let now = bson::DateTime::now();
+        let filter = doc! {"status": "pending", "due_at": {"$lte": now}, "$or": [{"approval": {"$type": "object"}}, {"input_request": {"$type": "object"}}]};
+        let collection = self.database.collection::<TaskDocument>("tasks");
+        let Some(candidate) = collection.find_one(filter).sort(doc! {"due_at": 1}).await.map_err(storage)? else {
+            return Ok(false);
+        };
+        let mut session = self.transactions.begin().await?;
+        let Some(mut task) = collection.find_one(doc! {"id": candidate.id.to_string(), "revision": candidate.revision})
+            .session(&mut session).await.map_err(storage)?.map(TaskDocument::into_domain) else { return Ok(true); };
+        let now = now.to_chrono();
+        let action = if task.input_request.is_some() {
+            self.resolve_input_execution(&mut task, None, now, &mut session).await?;
+            crate::modules::audit::domain::action::TASK_INPUT_TIMED_OUT
+        } else {
+            self.resolve_approval_execution(&mut task, ApprovalDecision::TimedOut, now, &mut session).await?;
+            crate::modules::audit::domain::action::TASK_APPROVAL_TIMED_OUT
+        };
+        let revision = task.revision;
+        task.revision = revision.checked_add(1).ok_or(Error::Conflict)?;
+        task.finished_at = Some(now);
+        task.updated_at = now;
+        let mut event = AuditEvent::new(action,
+            crate::modules::audit::domain::AuditOutcome::Success);
+        event.actor.kind = crate::modules::audit::domain::ActorKind::System;
+        let document = bson::serialize_to_document(&TaskDocument::from(&task)).map_err(storage_serialization)?;
+        let update = audit_outbox::append(doc! {"$set": document}, &Self::event(&task, event), false)
+            .map_err(storage_serialization)?;
+        let changed = collection.update_one(doc! {"id": task.id.to_string(), "revision": revision}, update)
+            .session(&mut session).await.map_err(storage)?;
+        if changed.matched_count != 1 { return Err(Error::Conflict); }
+        self.count(&task, -1, &mut session).await?;
+        WorkspaceTransaction::commit(&mut session).await?;
+        Ok(true)
     }
 
     async fn create_batch(
@@ -430,7 +696,7 @@ impl TaskRepository for MongoTaskRepository {
                 if (query.page.is_none() || !matches!(query.role, Some(TaskRole::Assigned)))
                     && scope.can(actor, Permission::ReviewTasks)
                 {
-                    alternatives.push(doc! {"reviewer_id": actor.to_string()});
+                    alternatives.push(doc! {"reviewer_id": actor.to_string(), "source_execution_id": null});
                 }
                 if alternatives.is_empty() {
                     return if personal {
@@ -490,8 +756,8 @@ impl TaskRepository for MongoTaskRepository {
         }
         match query.role {
             Some(TaskRole::Assigned) => conditions.push(doc! {"assigned_to": actor.to_string()}),
-            Some(TaskRole::Reviewer) => conditions.push(doc! {"reviewer_id": actor.to_string()}),
-            None if personal => conditions.push(doc! {"$or": [{"assigned_to": actor.to_string()}, {"reviewer_id": actor.to_string()}]}),
+            Some(TaskRole::Reviewer) => conditions.push(doc! {"reviewer_id": actor.to_string(), "source_execution_id": null}),
+            None if personal => conditions.push(doc! {"$or": [{"assigned_to": actor.to_string()}, {"reviewer_id": actor.to_string(), "source_execution_id": null}]}),
             None => {}
         }
         if let Some(keyword) = query.q {
@@ -591,15 +857,19 @@ impl TaskRepository for MongoTaskRepository {
                 if !workspace.can(actor, Permission::ManageTasks) {
                     return Err(Error::Forbidden);
                 }
-                let needs_handoff =
-                    Self::participants(&workspace, task.assigned_to, task.reviewer_id).is_err();
+                let needs_handoff = if task.source_execution_id.is_some() {
+                    !workspace.can(task.assigned_to, Permission::WorkTasks)
+                        || !workspace.can(task.assigned_to, Permission::ReadWorkflows)
+                } else {
+                    Self::participants(&workspace, task.assigned_to, task.reviewer_id).is_err()
+                };
                 if needs_handoff != expected {
                     continue;
                 }
             }
             let assigned = task.assigned_to == actor && workspace.can(actor, Permission::WorkTasks);
-            let reviewer =
-                task.reviewer_id == actor && workspace.can(actor, Permission::ReviewTasks);
+            let reviewer = task.source_execution_id.is_none()
+                && task.reviewer_id == actor && workspace.can(actor, Permission::ReviewTasks);
             let visible = match query.role {
                 Some(TaskRole::Assigned) => assigned,
                 Some(TaskRole::Reviewer) => reviewer,
@@ -642,7 +912,7 @@ impl TaskRepository for MongoTaskRepository {
             TaskChange::Attach { .. } | TaskChange::DeleteAttachment { .. } => {
                 Permission::ReadWorkflows
             }
-            TaskChange::Submit { .. } => Permission::WorkTasks,
+            TaskChange::Submit { .. } | TaskChange::Complete | TaskChange::DecideApproval { .. } | TaskChange::SubmitInput { .. } => Permission::WorkTasks,
             TaskChange::Review { .. } => Permission::ReviewTasks,
         };
         let scope = self
@@ -654,6 +924,12 @@ impl TaskRepository for MongoTaskRepository {
             || (task.active_execution_count != 0 && !matches!(&change, TaskChange::Details { .. }))
         {
             return Err(Error::Conflict);
+        }
+        if task.approval.is_some() && !matches!(&change, TaskChange::DecideApproval { .. }) {
+            return Err(Error::Forbidden);
+        }
+        if task.input_request.is_some() && !matches!(&change, TaskChange::SubmitInput { .. }) {
+            return Err(Error::Forbidden);
         }
         let now = bson::DateTime::now().to_chrono();
         match change {
@@ -754,15 +1030,23 @@ impl TaskRepository for MongoTaskRepository {
                 reviewer_id,
             } => {
                 let assignee_changed = task.assigned_to != assigned_to;
-                Self::participants(&scope, assigned_to, reviewer_id)?;
-                let version = self.database.collection::<WorkflowVersionDocument>("workflow_versions").find_one(doc! {"workflow_id": task.workflow_id.to_string(), "version": i64::from(task.workflow_version)}).session(&mut session).await.map(|record| record.map(WorkflowVersionDocument::into_domain)).map_err(storage)?.ok_or(Error::NotFound)?;
-                if !version.credential_ids.is_empty()
-                    && !scope.can(assigned_to, Permission::UseCredentials)
-                {
-                    return Err(Error::Forbidden);
+                if task.source_execution_id.is_some() {
+                    if !scope.can(assigned_to, Permission::WorkTasks) || !scope.can(assigned_to, Permission::ReadWorkflows) {
+                        return Err(Error::Forbidden);
+                    }
+                    task.assigned_to = assigned_to;
+                    task.reviewer_id = assigned_to;
+                } else {
+                    Self::participants(&scope, assigned_to, reviewer_id)?;
+                    let version = self.database.collection::<WorkflowVersionDocument>("workflow_versions").find_one(doc! {"workflow_id": task.workflow_id.to_string(), "version": i64::from(task.workflow_version)}).session(&mut session).await.map(|record| record.map(WorkflowVersionDocument::into_domain)).map_err(storage)?.ok_or(Error::NotFound)?;
+                    if !version.credential_ids.is_empty()
+                        && !scope.can(assigned_to, Permission::UseCredentials)
+                    {
+                        return Err(Error::Forbidden);
+                    }
+                    task.assigned_to = assigned_to;
+                    task.reviewer_id = reviewer_id;
                 }
-                task.assigned_to = assigned_to;
-                task.reviewer_id = reviewer_id;
                 if assignee_changed {
                     task.current_execution_id = None;
                     task.status = TaskStatus::Pending;
@@ -832,6 +1116,27 @@ impl TaskRepository for MongoTaskRepository {
                 if !approved {
                     task.current_execution_id = None;
                 }
+            }
+            TaskChange::SubmitInput { values } => {
+                if task.assigned_to != actor { return Err(Error::Forbidden); }
+                if task.due_at.is_none_or(|deadline| now >= deadline) { return Err(Error::Conflict); }
+                self.resolve_input_execution(&mut task, Some(values), now, &mut session).await?;
+            }
+            TaskChange::DecideApproval { approved } => {
+                if task.assigned_to != actor { return Err(Error::Forbidden); }
+                if task.due_at.is_none_or(|deadline| now >= deadline) { return Err(Error::Conflict); }
+                let decision = if approved { ApprovalDecision::Approved } else { ApprovalDecision::Rejected };
+                self.resolve_approval_execution(&mut task, decision, now, &mut session).await?;
+                event.metadata.operation = Some(decision.port().into());
+            }
+            TaskChange::Complete => {
+                if task.assigned_to != actor {
+                    return Err(Error::Forbidden);
+                }
+                if task.source_execution_id.is_none() || !task.status.runnable() {
+                    return Err(Error::Conflict);
+                }
+                task.status = TaskStatus::Completed;
             }
             TaskChange::Cancel => task.status = TaskStatus::Cancelled,
         }

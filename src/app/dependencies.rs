@@ -48,6 +48,7 @@ impl AppState {
     }
     pub fn execution_worker(&self) -> ExecutionWorkerDependencies {
         ExecutionWorkerDependencies {
+            tasks: self.task_service(),
             ai_executor: self.ai_executor.clone(),
             http_executor: self.http_executor.clone(),
             mailer: self.mailer.clone(),

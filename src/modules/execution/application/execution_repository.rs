@@ -35,6 +35,7 @@ pub enum NodeResult {
         ports: Vec<String>,
     },
     Failed(&'static str),
+    ParkedForTask,
 }
 
 #[derive(Debug)]
