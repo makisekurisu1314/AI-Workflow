@@ -65,6 +65,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
     testRun,
     canvasLoading = false,
     canvasLoadError = '',
+    onNodeDefinitionsLoadingChange,
     onRetryCanvasLoad,
     onCanvasChange,
     onDirtyChange,
@@ -78,6 +79,8 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
   ref,
 ) {
   const canvasRef = useRef(null)
+  const nodeDefinitionsLoadingChangeRef = useRef(onNodeDefinitionsLoadingChange)
+  nodeDefinitionsLoadingChangeRef.current = onNodeDefinitionsLoadingChange
   const { preview: dragPreview, startDrag, activeKind } = useWorkflowPointerDrag()
   const nodeDrag = dragPreview?.kind === 'node' ? dragPreview : null
   const draggingNode = Boolean(nodeDrag)
@@ -120,10 +123,13 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
 
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
   const [error, setError] = useState('')
+  const canvasIsLoading =
+    canvasLoading ||
+    (Boolean(workflowId) && canvas?.workflow?.id !== workflowId && !canvasLoadError)
   const { zoom, pan, setZoom, setPan, fit: centerCanvasOnNodes } = useWorkflowViewport({
     key: workflowViewportKey(viewportUserId, workspaceId, workflowId, viewportVersion),
     stageRef: canvasRef,
-    ready: !canvasLoading && canvas?.workflow?.id === workflowId && Array.isArray(canvas?.nodes),
+    ready: !canvasIsLoading && canvas?.workflow?.id === workflowId && Array.isArray(canvas?.nodes),
     nodes: canvas?.nodes,
   })
 
@@ -248,23 +254,39 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
 
   useEffect(() => {
     let active = true
-    if (canvas?.node_definitions && !canManageNodeTypes) {
+    nodeDefinitionsLoadingChangeRef.current?.(true)
+    const hasCanvasDefinitions = Array.isArray(canvas?.node_definitions)
+    if (
+      hasCanvasDefinitions &&
+      !canManageNodeTypes &&
+      (canvas.node_definitions.length > 0 || !canvas.nodes?.length)
+    ) {
       setDefinitions(canvas.node_definitions)
+      nodeDefinitionsLoadingChangeRef.current?.(false)
       return () => {
         active = false
       }
     }
     setDefinitions([])
-    if (!workflowId || !workspaceId) return undefined
+    if (!workflowId || !workspaceId) {
+      nodeDefinitionsLoadingChangeRef.current?.(false)
+      return undefined
+    }
     const definitionsPath = canManageNodeTypes
       ? `/api/workspaces/${encodeURIComponent(workspaceId)}/node-types?include_unpublished=true`
       : `/api/workflows/${encodeURIComponent(workflowId)}/node-types`
     api(definitionsPath)
       .then((items) => {
-        if (active) setDefinitions(items || [])
+        if (active) {
+          setDefinitions(items || [])
+          nodeDefinitionsLoadingChangeRef.current?.(false)
+        }
       })
       .catch((err) => {
-        if (active) setError(`Could not load node types. ${err.message}`)
+        if (active) {
+          setError(`Could not load node types. ${err.message}`)
+          nodeDefinitionsLoadingChangeRef.current?.(false)
+        }
       })
     return () => {
       active = false
@@ -302,9 +324,14 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
   const definitionsByIdentity = useMemo(
     () =>
       new Map(
-        definitions.map((item) => [`${item.node_type}:${item.version}`, item]),
+        [
+          ...(Array.isArray(canvas?.node_definitions)
+            ? canvas.node_definitions
+            : []),
+          ...definitions,
+        ].map((item) => [`${item.node_type}:${item.version}`, item]),
       ),
-    [definitions],
+    [canvas?.node_definitions, definitions],
   )
   const nodeSettingIssuesById = useMemo(
     () =>
@@ -1783,10 +1810,11 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
             )
           })}
         </svg>
-        {canvasLoading && (
-          <div className="workflow-canvas-empty-state" role="status">
+        {canvasIsLoading && (
+          <div className="workflow-canvas-empty-state is-loading" role="status">
+            <span className="workflow-canvas-loading-spinner" aria-hidden="true" />
             <strong>Loading workflow…</strong>
-            <p>Fetching the saved canvas.</p>
+            <p>Loading nodes and preparing the canvas.</p>
           </div>
         )}
         {!canvasLoading && canvasLoadError && (
@@ -1802,7 +1830,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
             </button>
           </div>
         )}
-        {!canvasLoading &&
+        {!canvasIsLoading &&
           !canvasLoadError &&
           currentCanvas &&
           !nodes.length && (

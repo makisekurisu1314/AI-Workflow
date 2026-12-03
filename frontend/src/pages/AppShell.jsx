@@ -210,7 +210,11 @@ export default function AppShell({ session }) {
   const [workflowListRevision, setWorkflowListRevision] = useState(0)
   const [selectedWorkflow, setSelectedWorkflow] = useState(null)
   const [canvas, setCanvas] = useState(null)
-  const [canvasLoading, setCanvasLoading] = useState(false)
+  const [canvasLoading, setCanvasLoading] = useState(
+    initialRoute.page === 'editor' && Boolean(initialRoute.workflowId),
+  )
+  const [workflowNodeDefinitionsLoading, setWorkflowNodeDefinitionsLoading] =
+    useState(initialRoute.page === 'editor' && Boolean(initialRoute.workflowId))
   const [canvasLoadError, setCanvasLoadError] = useState('')
   const [canvasLoadAttempt, setCanvasLoadAttempt] = useState(0)
   const workflowBuilderRef = useRef(null)
@@ -443,6 +447,21 @@ export default function AppShell({ session }) {
       (page !== 'workspace' || nextWorkspaceId !== workspaceId)
     )
       setWorkspacePageLoading(true)
+    const enteringAnotherWorkflow =
+      nextPage === 'editor' &&
+      Boolean(workflowId) &&
+      (page !== 'editor' ||
+        workflowId !== routeWorkflowId ||
+        workflowVersion !== routeWorkflowVersion)
+    if (enteringAnotherWorkflow) {
+      setCanvasLoading(true)
+      setWorkflowNodeDefinitionsLoading(true)
+      setCanvasLoadError('')
+      setCanvas(null)
+    } else if (nextPage !== 'editor') {
+      setCanvasLoading(false)
+      setWorkflowNodeDefinitionsLoading(false)
+    }
     if (currentLocation !== path) {
       if (fromVersions) {
         window.history.replaceState({ ...window.history.state, workflowVersions: workflowId }, '')
@@ -505,6 +524,11 @@ export default function AppShell({ session }) {
       setTabState(route.tab || 'dashboard')
       setRouteWorkflowId(route.workflowId || '')
       setRouteWorkflowVersion(route.workflowVersion || null)
+      setCanvasLoading(route.page === 'editor' && Boolean(route.workflowId))
+      setWorkflowNodeDefinitionsLoading(
+        route.page === 'editor' && Boolean(route.workflowId),
+      )
+      setCanvasLoadError('')
       if (route.workspaceId) {
         setWorkspaceId(route.workspaceId)
         localStorage.setItem('ai-workflow-workspace', route.workspaceId)
@@ -917,6 +941,7 @@ export default function AppShell({ session }) {
           setCanvas(null)
           setCanvasLoadError(err.message)
           setCanvasLoading(false)
+          setWorkflowNodeDefinitionsLoading(false)
         }
       })
     return () => {
@@ -2776,7 +2801,8 @@ export default function AppShell({ session }) {
                   }}
                 />
               )}
-              <Suspense fallback={<LoadingState label="Loading workflow editor…" />}>
+              <div className="workflow-builder-shell">
+                <Suspense fallback={<LoadingState label="Loading workflow editor…" />}>
               <WorkflowBuilder
                 key={`${routeWorkflowId}:${routeWorkflowVersion || 'draft'}`}
                 ref={workflowBuilderRef}
@@ -2790,6 +2816,7 @@ export default function AppShell({ session }) {
                 canvas={canvas}
                 testRun={draftTest}
                 canvasLoading={canvasLoading}
+                onNodeDefinitionsLoadingChange={setWorkflowNodeDefinitionsLoading}
                 canvasLoadError={canvasLoadError}
                 onRetryCanvasLoad={() =>
                   setCanvasLoadAttempt((attempt) => attempt + 1)
@@ -2814,7 +2841,14 @@ export default function AppShell({ session }) {
                   setWorkflowDirty(dirty)
                 }}
               />
-              </Suspense>
+                </Suspense>
+                {(canvasLoading || workflowNodeDefinitionsLoading) && (
+                  <div className="workflow-builder-loading-overlay" role="status" aria-live="polite">
+                    <span className="workflow-canvas-loading-spinner" aria-hidden="true" />
+                    <div><strong>Loading workflow…</strong><small>Preparing canvas and node library</small></div>
+                  </div>
+                )}
+              </div>
             </section>
           )}
 

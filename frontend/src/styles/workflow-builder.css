@@ -961,6 +961,58 @@
   margin-top: 12px;
 }
 
+.workflow-builder-shell {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: 12px;
+}
+
+.workflow-builder-shell > .workflow-builder {
+  min-height: 0;
+  flex: 1;
+  margin-top: 0;
+}
+
+.workflow-builder-loading-overlay {
+  position: absolute;
+  z-index: 100;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: color-mix(in srgb, #f8fbff 94%, transparent);
+  color: #405268;
+  backdrop-filter: blur(3px);
+  pointer-events: auto;
+}
+
+.workflow-builder-loading-overlay > div {
+  display: grid;
+  gap: 4px;
+}
+
+.workflow-builder-loading-overlay strong {
+  font-size: 14px;
+}
+
+.workflow-builder-loading-overlay small {
+  color: #8899a8;
+  font-size: 11px;
+}
+
+.site-dark-mode .workflow-builder-loading-overlay {
+  background: color-mix(in srgb, var(--dark-surface, #202d3f) 94%, transparent);
+  color: var(--dark-text, #e7edf5);
+}
+
+.site-dark-mode .workflow-builder-loading-overlay small {
+  color: var(--dark-muted, #a3afbf);
+}
+
 .workflow-draft-test-panel {
   flex: none;
 }
@@ -1750,6 +1802,43 @@
   text-align: center;
 }
 
+.workflow-canvas-empty-state.is-loading {
+  z-index: 20;
+  gap: 8px;
+  background: color-mix(in srgb, #f3fbff 92%, #fff);
+  pointer-events: auto;
+}
+
+.workflow-canvas-loading-spinner {
+  width: 28px;
+  height: 28px;
+  border: 3px solid #d8eaf4;
+  border-top-color: var(--control-accent, #258bc7);
+  border-radius: 50%;
+  animation: workflow-canvas-spin 750ms linear infinite;
+}
+
+.site-dark-mode .workflow-canvas-empty-state.is-loading {
+  background: color-mix(in srgb, var(--dark-surface, #202d3f) 94%, transparent);
+}
+
+.site-dark-mode .workflow-canvas-empty-state.is-loading strong {
+  color: var(--dark-text, #e7edf5);
+}
+
+.site-dark-mode .workflow-canvas-empty-state.is-loading p {
+  color: var(--dark-muted, #a3afbf);
+}
+
+.site-dark-mode .workflow-canvas-loading-spinner {
+  border-color: #465a73;
+  border-top-color: var(--control-accent, #8e84f7);
+}
+
+@keyframes workflow-canvas-spin {
+  to { transform: rotate(360deg); }
+}
+
 .workflow-canvas-empty-state .canvas-empty-icon {
   margin-bottom: 12px;
 }
@@ -1819,9 +1908,9 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 4px;
-  padding: 5px;
-  border-bottom: 1px solid var(--line);
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid #e7edf1;
 }
 
 .workflow-right-dock.is-collapsed .workflow-right-dock-bar {
@@ -1829,24 +1918,43 @@
 }
 
 .workflow-right-dock-bar > button:not(.workflow-panel-toggle) {
+  position: relative;
   display: inline-flex;
+  min-height: 32px;
   align-items: center;
-  gap: 5px;
-  padding: 6px 8px;
+  gap: 6px;
+  padding: 0 9px;
   border: 0;
-  border-radius: 6px;
-  color: inherit;
+  border-radius: 7px;
+  color: var(--control-text, #344054);
   background: transparent;
   font: inherit;
-  font-size: 12px;
+  font-size: 11px;
+  font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
+  transition: color 120ms ease, background-color 120ms ease;
 }
 
-.workflow-right-dock-bar > button:not(.workflow-panel-toggle):hover,
-.workflow-right-dock-bar > button[aria-pressed='true'] {
-  background: var(--control-background, #f0f6fa);
-  box-shadow: inset 0 -2px #4599ca;
+.workflow-right-dock-bar > button:not(.workflow-panel-toggle):hover {
+  color: var(--control-accent, #258bc7);
+  background: color-mix(in srgb, var(--control-accent, #258bc7) 7%, transparent);
+}
+
+.workflow-right-dock-bar > button:not(.workflow-panel-toggle)[aria-pressed='true'] {
+  color: var(--control-accent, #258bc7);
+  background: color-mix(in srgb, var(--control-accent, #258bc7) 10%, transparent);
+}
+
+.workflow-right-dock-bar > button:not(.workflow-panel-toggle)[aria-pressed='true']::after {
+  position: absolute;
+  right: 8px;
+  bottom: 0;
+  left: 8px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--control-accent, #258bc7);
+  content: '';
 }
 
 .workflow-right-dock-bar > .workflow-panel-toggle {
@@ -1855,6 +1963,10 @@
 
 .workflow-right-dock-bar > .workflow-panel-toggle > .app-icon {
   transform: rotate(-90deg);
+}
+
+.site-dark-mode .workflow-right-dock-bar {
+  border-bottom-color: var(--dark-border);
 }
 
 .workflow-node-layer-list {

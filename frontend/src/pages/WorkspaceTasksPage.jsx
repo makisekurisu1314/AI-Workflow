@@ -1649,7 +1649,7 @@ export default function WorkspaceTasksPage({
             </section>
           ))
         )}
-        {!loading && !visibleTasks.length && (
+        {!loading && !showLoading && !visibleTasks.length && (
           <div className="reference-empty">
             No tasks match these filters.{' '}
             <button
