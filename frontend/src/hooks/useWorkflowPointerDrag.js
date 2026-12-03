@@ -78,5 +78,5 @@ export function useWorkflowPointerDrag() {
     }, { signal })
   }
 
-  return { preview, startDrag, activeKind }
+  return { preview, startDrag, activeKind, cancelDrag: () => cancelRef.current?.(true) }
 }

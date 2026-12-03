@@ -384,6 +384,29 @@ export function nodeOutputSide(node, nodes, edges) {
   return count ? side : 'bottom'
 }
 
+export function orderOutputPorts(ports, side, outgoingEdges, nodesById) {
+  if (ports.length < 2 || outgoingEdges.length < 2) return ports
+
+  const axis = side === 'left' || side === 'right' ? 'y' : 'x'
+  const destinations = new Map()
+  for (const edge of outgoingEdges) {
+    const target = nodesById.get(edge.target_node_id)
+    if (!target) continue
+    const position = nodeCanvasPosition(target)[axis]
+    const entry = destinations.get(edge.source_port) || { sum: 0, count: 0 }
+    destinations.set(edge.source_port, { sum: entry.sum + position, count: entry.count + 1 })
+  }
+
+  const connected = ports.filter((port) => destinations.has(port.id))
+  const averagePosition = (port) => {
+    const { sum, count } = destinations.get(port.id)
+    return sum / count
+  }
+  connected.sort((left, right) => averagePosition(left) - averagePosition(right))
+  let index = 0
+  return ports.map((port) => destinations.has(port.id) ? connected[index++] : port)
+}
+
 export function nodeInputSide(node, nodes, edges) {
   const counts = { top: 0, right: 0, bottom: 0, left: 0 }
   edges
