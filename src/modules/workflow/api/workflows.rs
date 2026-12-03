@@ -30,6 +30,7 @@ pub fn router() -> Router<AppState> {
             "/api/workspaces/{workspace_id}/workflows",
             post(create).get(list),
         )
+        .route("/api/workspaces/{workspace_id}/workflow-overview", get(overview))
         .route(
             "/api/workflows/{workflow_id}",
             get(get_one).put(update).delete(delete),
@@ -81,6 +82,15 @@ struct DeleteWorkflowRequest {
 struct WorkflowQuery {
     after: Option<String>,
     limit: Option<u32>,
+    page: Option<u32>,
+    search: Option<String>,
+    folder_id: Option<WorkflowFolderId>,
+}
+
+#[derive(Deserialize)]
+struct OverviewQuery {
+    #[serde(default)]
+    counts_only: bool,
 }
 
 #[derive(Deserialize)]
@@ -307,12 +317,24 @@ async fn list(
                 .map_err(|_| WorkflowRepositoryError::InvalidInput)
         })
         .transpose()?;
-    let workflows = WorkflowService::list(
+    if query.page == Some(0)
+        || (query.page.is_some() && after.is_some())
+        || query.search.as_ref().is_some_and(|value| value.chars().count() > 100)
+    {
+        return Err(WorkflowRepositoryError::InvalidInput.into());
+    }
+    let filter = crate::modules::workflow::application::workflow_repository::WorkflowListFilter {
+        page: query.page,
+        search: query.search,
+        folder_id: query.folder_id,
+    };
+    let (workflows, total) = WorkflowService::list(
         &s.workflow_service(),
         workspace_id(&value)?,
         actor,
         after,
         limit,
+        filter,
     )
     .await?;
     let mut context = crate::api::allowed_actions::ActionContext::new(&s, actor);
@@ -324,7 +346,22 @@ async fn list(
         response.trigger_status = Some(status);
         items.push(response);
     }
-    Ok(success(items).into_response())
+    Ok(match total {
+        Some(total) => success(serde_json::json!({"items": items, "total": total})).into_response(),
+        None => success(items).into_response(),
+    })
+}
+
+async fn overview(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(value): Path<String>,
+    Query(query): Query<OverviewQuery>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    Ok(success(WorkflowService::overview(
+        &s.workflow_service(), workspace_id(&value)?, actor, !query.counts_only,
+    ).await?).into_response())
 }
 
 async fn list_folders(

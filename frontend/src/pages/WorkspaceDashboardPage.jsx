@@ -8,6 +8,7 @@ import { ExecutionTrendChart } from '../components/ExecutionTrendChart'
 import { formatDate, humanizeKind } from '../utils/format'
 import { useWorkspaceDashboard } from '../hooks/useWorkspaceDashboard'
 import { activityDetail } from '../utils/activityDetails'
+import { listById } from '../services/listById'
 
 function executionCounts(trend) {
   return trend?.points?.reduce((counts, point) => ({
@@ -19,8 +20,6 @@ function executionCounts(trend) {
 
 export function WorkspaceDashboardPage({
   workspace,
-  workflows,
-  workflowsAvailable,
   canReadWorkflows,
   liveUpdates = {},
   folders,
@@ -28,16 +27,35 @@ export function WorkspaceDashboardPage({
   onNavigate,
   onCreate,
 }) {
-  const { trendResult, recentActivity } = useWorkspaceDashboard(workspace.id, canReadWorkflows, liveUpdates)
+  const { trendResult, recentActivity, workflowOverview } = useWorkspaceDashboard(workspace.id, canReadWorkflows, liveUpdates)
   const [analyticsOpen, setAnalyticsOpen] = useState(false)
   const [analyticsPeriod, setAnalyticsPeriod] = useState('month')
   const [analyticsMode, setAnalyticsMode] = useState('published')
   const [analyticsWorkflow, setAnalyticsWorkflow] = useState('')
   const [analyticsVersion, setAnalyticsVersion] = useState('')
-  const [analyticsTrend, setAnalyticsTrend] = useState(null)
-  const [analyticsError, setAnalyticsError] = useState('')
-  const [analyticsLoading, setAnalyticsLoading] = useState(false)
+  const [analyticsResult, setAnalyticsResult] = useState(null)
+  const [workflowOptions, setWorkflowOptions] = useState(null)
+  const options = workflowOptions?.workspaceId === workspace.id ? workflowOptions : null
+  const workflows = options?.items ?? []
   const trend = canReadWorkflows ? trendResult?.value : null
+  const usesDashboardTrend = canReadWorkflows && !trendResult?.error && analyticsPeriod === 'month'
+    && analyticsMode === 'published' && !analyticsWorkflow
+  const analyticsQuery = new URLSearchParams({
+    workspace_id: workspace.id,
+    period: analyticsPeriod,
+    mode: analyticsMode,
+  })
+  if (analyticsWorkflow) {
+    analyticsQuery.set('workflow_id', analyticsWorkflow)
+    if (analyticsVersion) analyticsQuery.set('version', analyticsVersion)
+  }
+  const analyticsPath = analyticsOpen && !usesDashboardTrend
+    ? `/api/analytics/executions/trend?${analyticsQuery}` : null
+  const activeAnalytics = usesDashboardTrend
+    ? trendResult : analyticsResult?.path === analyticsPath ? analyticsResult : null
+  const analyticsTrend = activeAnalytics?.value
+  const analyticsError = activeAnalytics?.error
+  const analyticsLoading = !activeAnalytics
   const trendLoading = canReadWorkflows && !trendResult
   const emptyStat = trendLoading ? '—' : 'Unavailable'
   const counts = executionCounts(trend)
@@ -47,51 +65,39 @@ export function WorkspaceDashboardPage({
   )
 
   useEffect(() => {
-    if (!analyticsOpen) return undefined
-    let active = true
-    setAnalyticsLoading(true)
-    setAnalyticsError('')
-    setAnalyticsTrend(null)
-    const query = new URLSearchParams({
-      workspace_id: workspace.id,
-      period: analyticsPeriod,
-      mode: analyticsMode,
-    })
-    if (analyticsWorkflow) query.set('workflow_id', analyticsWorkflow)
-    if (analyticsWorkflow && analyticsVersion)
-      query.set('version', analyticsVersion)
-    api(`/api/analytics/executions/trend?${query}`)
-      .then((result) => {
-        if (!active) return
-        setAnalyticsTrend(result)
+    if (!analyticsOpen || !canReadWorkflows) return undefined
+    const controller = new AbortController()
+    listById(`/api/workspaces/${encodeURIComponent(workspace.id)}/workflows`, controller.signal)
+      .then((items) => {
+        if (!controller.signal.aborted) setWorkflowOptions({ workspaceId: workspace.id, items })
       })
       .catch((error) => {
-        if (active) setAnalyticsError(error.message)
+        if (!controller.signal.aborted) setWorkflowOptions({ workspaceId: workspace.id, error: error.message })
       })
-      .finally(() => {
-        if (active) setAnalyticsLoading(false)
-      })
-    return () => {
-      active = false
-    }
-  }, [
-    analyticsOpen,
-    analyticsPeriod,
-    analyticsMode,
-    analyticsWorkflow,
-    analyticsVersion,
-    workspace.id,
-  ])
+    return () => controller.abort()
+  }, [analyticsOpen, canReadWorkflows, workspace.id, liveUpdates.workflows])
 
-  const publishedCount = workflows.filter((item) =>
-    Boolean(item.published_version),
-  ).length
-  const draftCount = workflows.length - publishedCount
-  const recentWorkflows = [...workflows]
-    .sort(
-      (left, right) => new Date(right.updated_at) - new Date(left.updated_at),
-    )
-    .slice(0, 5)
+  useEffect(() => {
+    setAnalyticsResult(null)
+    if (!analyticsPath) return undefined
+    const controller = new AbortController()
+    const { signal } = controller
+    api(analyticsPath, { signal })
+      .then((value) => {
+        if (!signal.aborted) setAnalyticsResult({ path: analyticsPath, value })
+      })
+      .catch((error) => {
+        if (!signal.aborted) setAnalyticsResult({ path: analyticsPath, error: error.message })
+      })
+    return () => controller.abort()
+  }, [analyticsPath])
+
+  const overview = workflowOverview?.value
+  const totalWorkflows = overview?.total
+  const publishedCount = overview?.published
+  const draftCount = totalWorkflows - publishedCount
+  const recentWorkflows = overview?.recent ?? []
+  const workflowPlaceholder = canReadWorkflows && !workflowOverview ? '—' : 'Unavailable'
   return (
     <section className="reference-section dashboard-view">
       <div className="dashboard-stats" aria-busy={trendLoading || undefined}>
@@ -101,7 +107,7 @@ export function WorkspaceDashboardPage({
           </span>
           <div>
             <small>Total workflows</small>
-            <strong>{workflowsAvailable ? workflows.length : 'Unavailable'}</strong>
+            <strong>{totalWorkflows ?? workflowPlaceholder}</strong>
           </div>
         </article>
         <article className="reference-card">
@@ -110,7 +116,7 @@ export function WorkspaceDashboardPage({
           </span>
           <div>
             <small>Published workflows</small>
-            <strong>{workflowsAvailable ? publishedCount : 'Unavailable'}</strong>
+            <strong>{publishedCount ?? workflowPlaceholder}</strong>
           </div>
         </article>
         <article className="reference-card">
@@ -170,9 +176,9 @@ export function WorkspaceDashboardPage({
             </button>
           </div>
           <div className="status-overview">
-            <strong>{workflowsAvailable ? workflows.length : 'Unavailable'}</strong>
+            <strong>{totalWorkflows ?? workflowPlaceholder}</strong>
           </div>
-          {workflowsAvailable && [
+          {overview && [
             { label: 'Published', count: publishedCount, tone: 'active' },
             { label: 'Draft', count: draftCount, tone: 'draft' },
           ].map(({ label, count, tone }) => (
@@ -181,7 +187,7 @@ export function WorkspaceDashboardPage({
               <div>
                 <i
                   style={{
-                    width: `${workflows.length ? (count / workflows.length) * 100 : 0}%`,
+                    width: `${totalWorkflows ? (count / totalWorkflows) * 100 : 0}%`,
                   }}
                 />
               </div>
@@ -209,7 +215,7 @@ export function WorkspaceDashboardPage({
               <div>
                 <strong>{humanizeKind(item.kind.replaceAll('.', '_'))}</strong>
                 <small>
-                  {[activityDetail(item, { workflows, folders, workspace }), formatDate(item.created_at)].filter(Boolean).join(' · ')}
+                  {[activityDetail(item, { workflows: recentWorkflows, folders, workspace }), formatDate(item.created_at)].filter(Boolean).join(' · ')}
                 </small>
               </div>
             </div>
@@ -241,7 +247,7 @@ export function WorkspaceDashboardPage({
             </div>
           ))}
           {!recentWorkflows.length && (
-            <p className="muted">Create your first workflow.</p>
+            <p className="muted">{overview ? 'Create your first workflow.' : workflowPlaceholder === '—' ? 'Loading workflows…' : 'Workflows unavailable.'}</p>
           )}
           {onCreate && (
             <button className="button button-outline" onClick={onCreate}>
@@ -316,12 +322,13 @@ export function WorkspaceDashboardPage({
                 <select
                   className="form-control form-control-compact"
                   value={analyticsWorkflow}
+                  disabled={canReadWorkflows && !options}
                   onChange={(event) => {
                     setAnalyticsWorkflow(event.target.value)
                     setAnalyticsVersion('')
                   }}
                 >
-                  <option value="">All workflows</option>
+                  <option value="">{canReadWorkflows && !options ? 'Loading workflows…' : 'All workflows'}</option>
                   {workflows.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.name}
@@ -329,6 +336,7 @@ export function WorkspaceDashboardPage({
                   ))}
                 </select>
               </label>
+              {options?.error && <FormFeedback error={options.error} />}
               {analyticsWorkflow &&
                 selectedAnalyticsWorkflow?.published_version &&
                 analyticsMode === 'published' && (

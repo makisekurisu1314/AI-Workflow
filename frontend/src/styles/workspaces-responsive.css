@@ -1,9 +1,16 @@
 @media (max-width: 900px) {
+  .reference-shell {
+    display: block;
+  }
+
   .reference-sidebar {
     width: 100%;
     min-width: 0;
     height: 60px;
     padding: 0 16px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
   }
 
   .reference-sidebar.collapsed {

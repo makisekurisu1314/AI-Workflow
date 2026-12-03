@@ -3,6 +3,7 @@ use crate::modules::workflow::infrastructure::bson_models::WorkflowDocument;
 use crate::modules::workflow::infrastructure::bson_models::WorkflowVersionDocument;
 use crate::modules::workspace::infrastructure::bson_models::WorkspaceDocument;
 use async_trait::async_trait;
+use futures_util::TryStreamExt;
 use mongodb::{
     Client, ClientSession, Collection, Database, IndexModel,
     bson::{self, Bson, Document, doc},
@@ -232,6 +233,12 @@ impl MongoWorkflowRepository {
                 IndexModel::builder()
                     .keys(doc! { "workspace_id": 1, "deleted": 1, "id": 1 })
                     .build(),
+                IndexModel::builder()
+                    .keys(doc! { "workspace_id": 1, "deleted": 1, "folder_id": 1, "id": 1 })
+                    .build(),
+                IndexModel::builder()
+                    .keys(doc! { "workspace_id": 1, "deleted": 1, "updated_at": -1, "id": 1 })
+                    .build(),
             ])
             .await?;
         Ok(())
@@ -258,7 +265,9 @@ impl MongoWorkflowRepository {
         {
             return Err(WorkflowRepositoryError::TransactionsRequired);
         }
-        self.ensure_indexes().await.map_err(storage)?;
+        if !matches!(&write, WorkflowWrite::CanvasPositions | WorkflowWrite::CanvasParameters(_)) {
+            self.ensure_indexes().await.map_err(storage)?;
+        }
         let mut session = self
             .database
             .client()
@@ -410,10 +419,12 @@ impl MongoWorkflowRepository {
     ) -> Result<Workflow, WorkflowRepositoryError> {
         let creating = write == WorkflowWrite::Create;
         let restoring = write == WorkflowWrite::Restore;
+        let moves_nodes = write == WorkflowWrite::CanvasPositions;
+        let changes_parameters = matches!(&write, WorkflowWrite::CanvasParameters(_));
         let updates_canvas = (creating
             && (!workflow.nodes.is_empty() || !workflow.edges.is_empty()))
             || restoring
-            || write == WorkflowWrite::Canvas;
+            || write == WorkflowWrite::Canvas || changes_parameters;
         let workspaces = self.database.collection::<WorkspaceDocument>("workspaces");
         let filter = doc! { "id": Self::value(&workflow.workspace_id)?, "deleted": false, "members": Self::value(&actor)? };
         let workspace = workspaces
@@ -428,7 +439,7 @@ impl MongoWorkflowRepository {
                 permission.as_str(),
             ));
         }
-        if updates_canvas && !workspace.can(actor, WorkspacePermission::ReadWorkflows) {
+        if (updates_canvas || moves_nodes) && !workspace.can(actor, WorkspacePermission::ReadWorkflows) {
             return Err(WorkflowRepositoryError::PermissionRequired(
                 WorkspacePermission::ReadWorkflows.as_str(),
             ));
@@ -449,7 +460,7 @@ impl MongoWorkflowRepository {
                     actor,
                     &workspace,
                     restoring,
-                    if write == WorkflowWrite::Canvas {
+                    if write == WorkflowWrite::Canvas || changes_parameters {
                         SnapshotCredentialPolicy::RetainDraftBindings
                     } else {
                         SnapshotCredentialPolicy::Require
@@ -495,16 +506,17 @@ impl MongoWorkflowRepository {
         }
         let mut filter = doc! { "id": Self::value(&workflow.id)?, "workspace_id": Self::value(&workflow.workspace_id)?, "deleted": false,
         "revision": workflow.revision };
-        if updates_canvas || write == WorkflowWrite::Inputs {
+        if updates_canvas || moves_nodes || write == WorkflowWrite::Inputs {
             filter.insert("status", "draft");
         }
         if workflow.deleted {
             filter.insert("active_execution_count", doc! {"$not": {"$gt": 0_i64}});
             filter.insert("active_task_count", doc! {"$not": {"$gt": 0_i64}});
         }
+        let revision = workflow.revision.checked_add(1).ok_or(WorkflowRepositoryError::Conflict)?;
         let mut fields = doc! {
             "updated_at": bson::DateTime::now(),
-            "revision": workflow.revision.checked_add(1).ok_or(WorkflowRepositoryError::Conflict)?,
+            "revision": revision,
         };
         if write == WorkflowWrite::Delete {
             fields.insert("deleted", workflow.deleted);
@@ -513,9 +525,26 @@ impl MongoWorkflowRepository {
             fields.insert("description", Self::value(&workflow.description)?);
         }
         if updates_canvas {
+            fields.insert("credential_ids", credential_ids);
+        }
+        if updates_canvas && !changes_parameters {
             fields.insert("nodes", Self::value(&workflow.nodes)?);
             fields.insert("edges", Self::value(&workflow.edges)?);
-            fields.insert("credential_ids", credential_ids);
+        }
+        if moves_nodes {
+            fields.insert("nodes", Self::value(&workflow.nodes)?);
+        }
+        if moves_nodes || write == WorkflowWrite::Canvas || changes_parameters {
+            use crate::modules::audit::application::audit::{CanvasNodePosition, CanvasUpdate};
+            fields.insert("canvas_update_revision", revision);
+            fields.insert("canvas_update", Self::value(&CanvasUpdate {
+                workflow_id: workflow.id,
+                revision,
+                positions: moves_nodes.then(|| workflow.nodes.iter().map(|node| CanvasNodePosition {
+                    id: node.id,
+                    position: node.position.clone(),
+                }).collect()),
+            })?);
         }
         if restoring {
             fields.insert("variables", Self::value(&workflow.variables)?);
@@ -523,7 +552,30 @@ impl MongoWorkflowRepository {
         if restoring || write == WorkflowWrite::Inputs {
             fields.insert("inputs", Self::value(&workflow.inputs)?);
         }
-        let update = audit_outbox::append(doc! {"$set": fields}, event, false).map_err(storage)?;
+        let mut unset = Document::new();
+        if let WorkflowWrite::CanvasParameters(paths) = &write {
+            for (index, key) in paths {
+                let prefix = format!("nodes.{index}");
+                let node = workflow.nodes.get(*index).ok_or(WorkflowRepositoryError::NodeNotFound)?;
+                let setting = format!("{prefix}.setting.{key}");
+                let binding = format!("{prefix}.bindings.{key}");
+                if let Some(value) = node.setting.get(key) {
+                    fields.insert(setting, Self::value(value)?);
+                } else {
+                    unset.insert(setting, "");
+                }
+                if let Some(value) = node.bindings.get(key) {
+                    fields.insert(binding, Self::value(value)?);
+                } else {
+                    unset.insert(binding, "");
+                }
+            }
+        }
+        let mut update = doc! {"$set": fields};
+        if !unset.is_empty() {
+            update.insert("$unset", unset);
+        }
+        let update = audit_outbox::append(update, event, false).map_err(storage)?;
         self.collection
             .find_one_and_update(audit_outbox::bounded(filter), update)
             .return_document(ReturnDocument::After)
@@ -842,15 +894,40 @@ impl WorkflowRepository for MongoWorkflowRepository {
         workspace: WorkspaceId,
         after: Option<WorkflowId>,
         limit: u32,
-    ) -> Result<Vec<(Workflow, WorkflowTriggerStatus)>, WorkflowRepositoryError> {
+        options: crate::modules::workflow::application::workflow_repository::WorkflowListFilter,
+    ) -> Result<(Vec<(Workflow, WorkflowTriggerStatus)>, Option<u64>), WorkflowRepositoryError> {
         let mut filter = doc! { "workspace_id": Self::value(&workspace)?, "deleted": false };
         if let Some(after) = after {
             filter.insert("id", doc! { "$gt": Self::value(&after)? });
         }
-        let pipeline = vec![
-            doc! {"$match": filter},
-            doc! {"$sort": {"id": 1}},
+        if let Some(folder) = options.folder_id {
+            filter.insert("folder_id", folder.to_string());
+        }
+        if let Some(search) = options.search.filter(|value| !value.is_empty()) {
+            let literal = search.chars().fold(String::new(), |mut escaped, character| {
+                if r"\.^$|?*+()[]{}".contains(character) {
+                    escaped.push('\\');
+                }
+                escaped.push(character);
+                escaped
+            });
+            filter.insert("$expr", doc! {"$regexMatch": {
+                "input": {"$concat": ["$name", " ", {"$ifNull": ["$description", ""]}]},
+                "regex": {"$literal": literal}, "options": "i"
+            }});
+        }
+        let total = match options.page {
+            Some(_) => Some(self.collection.count_documents(filter.clone()).await.map_err(storage)?),
+            None => None,
+        };
+        let mut pipeline = vec![doc! {"$match": filter}, doc! {"$sort": {"id": 1}}];
+        if let Some(page) = options.page.filter(|page| *page > 1) {
+            pipeline.push(doc! {"$skip": i64::from(page - 1) * i64::from(limit)});
+        }
+        pipeline.extend([
             doc! {"$limit": i64::from(limit)},
+            // The list response uses workflow metadata only.
+            doc! {"$set": {"nodes": [], "edges": [], "variables": {"$literal": {}}, "inputs": "$$REMOVE"}},
             doc! {"$lookup": {
                 "from": "workflow_versions", "localField": "id", "foreignField": "workflow_id",
                 "let": {"published": "$published_version"},
@@ -863,7 +940,7 @@ impl WorkflowRepository for MongoWorkflowRepository {
                 "from": "workflow_triggers", "localField": "id", "foreignField": "_id",
                 "pipeline": [{"$project": {"_id": 0, "enabled": 1}}], "as": "_runtime_activation"
             }},
-        ];
+        ]);
         let mut cursor = self.collection.aggregate(pipeline).await.map_err(storage)?;
         let mut items = Vec::new();
         while cursor.advance().await.map_err(storage)? {
@@ -882,7 +959,92 @@ impl WorkflowRepository for MongoWorkflowRepository {
                 .map_err(|_| WorkflowRepositoryError::Storage)?;
             items.push((workflow.into(), status));
         }
-        Ok(items)
+        Ok((items, total))
+    }
+
+    async fn overview(
+        &self,
+        workspace: WorkspaceId,
+        include_recent: bool,
+    ) -> Result<crate::modules::workflow::application::workflow_repository::WorkflowOverview, WorkflowRepositoryError> {
+        use crate::modules::workflow::application::workflow_repository::{RecentWorkflow, WorkflowOverview};
+        #[derive(serde::Deserialize)]
+        struct FolderTotals {
+            #[serde(rename = "_id")]
+            folder: Option<String>,
+            total: u64,
+            published: u64,
+        }
+        let filter = doc! {"workspace_id": workspace.to_string(), "deleted": false};
+        let counts = async {
+            self.collection.aggregate([
+                doc! {"$match": filter.clone()},
+                doc! {"$group": {"_id": "$folder_id", "total": {"$sum": 1_i64},
+                    "published": {"$sum": {"$cond": [
+                        {"$ne": [{"$ifNull": ["$published_version", null]}, null]}, 1_i64, 0_i64
+                    ]}}}},
+            ]).await?.with_type::<FolderTotals>().try_collect::<Vec<_>>().await
+        };
+        let recent = async {
+            if !include_recent { return Ok(Vec::new()); }
+            self.collection.clone_with_type::<RecentWorkflow>().find(filter.clone())
+                .sort(doc! {"updated_at": -1, "id": 1})
+                .projection(doc! {"id": 1, "name": 1, "published_version": 1})
+                .limit(5).await?.try_collect::<Vec<_>>().await
+        };
+        let (counts, recent) = tokio::try_join!(counts, recent).map_err(storage)?;
+        Ok(WorkflowOverview {
+            total: counts.iter().map(|row| row.total).sum(),
+            published: counts.iter().map(|row| row.published).sum(),
+            folder_counts: counts.into_iter().filter_map(|row| row.folder.map(|id| (id, row.total))).collect(),
+            recent,
+        })
+    }
+
+    async fn count_by_workspace(
+        &self,
+        workspaces: &[WorkspaceId],
+    ) -> Result<std::collections::HashMap<WorkspaceId, u64>, WorkflowRepositoryError> {
+        use std::collections::HashMap;
+
+        #[derive(serde::Deserialize)]
+        struct CountRow {
+            #[serde(rename = "_id")]
+            workspace_id: WorkspaceId,
+            count: u64,
+        }
+
+        if workspaces.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let ids = workspaces.iter().map(ToString::to_string).collect::<Vec<_>>();
+        let rows = self.collection.aggregate([
+            doc! {"$match": {"workspace_id": {"$in": ids}, "deleted": false}},
+            doc! {"$group": {"_id": "$workspace_id", "count": {"$sum": 1_i64}}},
+        ]).await.map_err(storage)?
+            .with_type::<CountRow>()
+            .try_collect::<Vec<_>>()
+            .await.map_err(storage)?;
+        Ok(rows.into_iter().map(|row| (row.workspace_id, row.count)).collect())
+    }
+
+    async fn canvas_presence_scope(
+        &self,
+        workflow: WorkflowId,
+        node: Option<NodeId>,
+    ) -> Result<Option<crate::modules::workflow::application::workflow_repository::CanvasPresenceScope>, WorkflowRepositoryError> {
+        let selection = node.map_or_else(
+            || doc! {"$literal": null},
+            |node| doc! {"$arrayElemAt": [{"$map": {
+                "input": {"$filter": {"input": {"$ifNull": ["$nodes", []]}, "cond": {"$eq": ["$$this.id", node.to_string()]}}},
+                "in": {"node_type": "$$this.node_type", "node_type_version": "$$this.node_type_version"}
+            }}, 0]},
+        );
+        self.collection.clone_with_type()
+            .find_one(doc! {"id": workflow.to_string(), "deleted": false})
+            .projection(doc! {"_id": 0, "workspace_id": 1, "status": 1, "revision": 1, "node": selection})
+            .await
+            .map_err(storage)
     }
 
     async fn update_canvas_presence(
@@ -891,7 +1053,6 @@ impl WorkflowRepository for MongoWorkflowRepository {
         actor: UserId,
         node_id: Option<NodeId>,
     ) -> Result<Vec<CanvasPresence>, WorkflowRepositoryError> {
-        use futures_util::TryStreamExt;
         let now = chrono::Utc::now();
         let collection = self
             .database
@@ -903,7 +1064,7 @@ impl WorkflowRepository for MongoWorkflowRepository {
                     "workflow_id": workflow.to_string(),
                     "actor": actor.to_string(),
                     "node_id": node_id.map(|id| id.to_string()),
-                    "expires_at": bson::DateTime::from_chrono(now + chrono::Duration::seconds(12)),
+                    "expires_at": bson::DateTime::from_chrono(now + chrono::Duration::seconds(24)),
                 }},
             )
             .upsert(true)

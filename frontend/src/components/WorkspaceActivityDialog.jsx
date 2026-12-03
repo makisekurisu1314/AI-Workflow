@@ -1,21 +1,23 @@
 import React, { useState } from 'react'
 import { Icon } from './Icon'
 import { DialogShell } from './DialogShell'
+import { Pagination } from './Pagination'
+import { useDashboardRequest } from '../hooks/useWorkspaceDashboard'
 import { formatDate, formatTime, humanizeKind } from '../utils/format'
 import { activityDetail } from '../utils/activityDetails'
 
 export function WorkspaceActivityDialog({
-  items = [],
   workspaces = [],
-  loading = false,
-  partialError = false,
   onClose,
 }) {
   const [workspaceFilter, setWorkspaceFilter] = useState('all')
-  const visibleItems =
-    workspaceFilter === 'all'
-      ? items
-      : items.filter((item) => item.workspace_id === workspaceFilter)
+  const [page, setPage] = useState(1)
+  const limit = 20
+  const query = new URLSearchParams({ page, limit })
+  if (workspaceFilter !== 'all') query.set('workspace_id', workspaceFilter)
+  const result = useDashboardRequest(`/api/workspaces/activity?${query}`)
+  const visibleItems = result?.value?.items ?? []
+  const total = result?.value?.total ?? 0
 
   return (
     <DialogShell
@@ -31,7 +33,10 @@ export function WorkspaceActivityDialog({
             <select
               className="form-control form-control-compact"
               value={workspaceFilter}
-              onChange={(event) => setWorkspaceFilter(event.target.value)}
+              onChange={(event) => {
+                setWorkspaceFilter(event.target.value)
+                setPage(1)
+              }}
             >
               <option value="all">All workspaces</option>
               {workspaces.map((workspace) => (
@@ -42,15 +47,9 @@ export function WorkspaceActivityDialog({
             </select>
           </label>
           <span className="home-activity-count">
-            {visibleItems.length}{' '}
-            {visibleItems.length === 1 ? 'activity' : 'activities'}
+            {result?.value && `${total} ${total === 1 ? 'activity' : 'activities'}`}
           </span>
         </div>
-        {partialError && (
-          <p className="home-activity-notice" role="status">
-            Activity from some workspaces could not be loaded.
-          </p>
-        )}
         <div className="home-activity-list">
           {visibleItems.map((item) => (
               <article
@@ -89,12 +88,18 @@ export function WorkspaceActivityDialog({
           ))}
           {!visibleItems.length && (
             <div className="reference-empty">
-              {loading
+              {!result
                 ? 'Loading workspace activity…'
-                : 'No activity found for this workspace.'}
+                : result.error || 'No activity found for this workspace.'}
             </div>
           )}
         </div>
+        {total > limit && <Pagination
+          page={page}
+          pageCount={Math.ceil(total / limit)}
+          onPageChange={setPage}
+          ariaLabel="Activity pages"
+        />}
       </div>
     </DialogShell>
   )

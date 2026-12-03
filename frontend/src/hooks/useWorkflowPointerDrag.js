@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 export function useWorkflowPointerDrag() {
   const [preview, setPreview] = useState(null)
   const cancelRef = useRef(null)
+  const activeKind = useRef(null)
 
   useEffect(() => () => cancelRef.current?.(false), [])
 
@@ -15,10 +16,14 @@ export function useWorkflowPointerDrag() {
     const { pointerId, clientX: startX, clientY: startY } = event
     const listeners = new AbortController()
     let dragging = false
+    let frame = null
+    let latestPointer
 
     function finish(notify) {
       listeners.abort()
+      if (frame !== null) window.cancelAnimationFrame(frame)
       cancelRef.current = null
+      activeKind.current = null
       if (source.hasPointerCapture(pointerId)) source.releasePointerCapture(pointerId)
       document.documentElement.classList.remove(cursorClass)
       if (dragging && notify) setPreview(null)
@@ -32,11 +37,19 @@ export function useWorkflowPointerDrag() {
           return
         }
         dragging = true
+        activeKind.current = item.kind
         source.setPointerCapture(pointerId)
         document.documentElement.classList.add(cursorClass)
       }
       pointer.preventDefault()
-      setPreview({ ...item, x: pointer.clientX, y: pointer.clientY, dark, ...previewDetails?.(pointer) })
+      latestPointer = pointer
+      if (frame === null) {
+        frame = window.requestAnimationFrame(() => {
+          frame = null
+          const current = latestPointer
+          setPreview({ ...item, x: current.clientX, y: current.clientY, dark, ...previewDetails?.(current) })
+        })
+      }
     }
     function up(pointer) {
       if (pointer.pointerId !== pointerId) return
@@ -65,5 +78,5 @@ export function useWorkflowPointerDrag() {
     }, { signal })
   }
 
-  return { preview, startDrag }
+  return { preview, startDrag, activeKind }
 }

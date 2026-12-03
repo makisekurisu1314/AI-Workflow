@@ -16,7 +16,7 @@ use crate::{
         },
         workspace::domain::WorkspacePermission,
     },
-    shared::types::id::{EdgeId, NodeId},
+    shared::types::id::{EdgeId, NodeId, UserId, WorkflowId, WorkspaceId},
 };
 use axum::{
     Router,
@@ -35,6 +35,8 @@ pub fn router() -> Router<AppState> {
             "/api/workflows/{workflow_id}/canvas/presence",
             put(canvas_presence),
         )
+        .route("/api/workflows/{workflow_id}/canvas/parameter-preview", post(parameter_preview))
+        .route("/api/workflows/{workflow_id}/canvas/parameters", axum::routing::patch(update_parameters))
         .route("/api/workflows/{workflow_id}/nodes", post(add_node))
         .route(
             "/api/workflows/{workflow_id}/nodes/{node_id}",
@@ -154,9 +156,10 @@ async fn canvas_presence(
     ApiJson(body): ApiJson<CanvasPresenceRequest>,
 ) -> Result<Response, ApiError> {
     let actor = user(&s, &headers).await?;
+    let id = workflow_id(&value)?;
     let workflow = s
         .workflow_repository
-        .find_by_id(workflow_id(&value)?)
+        .canvas_presence_scope(id, body.node_id)
         .await?
         .ok_or(Error::NotFound)?;
     let workspace = WorkflowService::authorize(
@@ -174,12 +177,10 @@ async fn canvas_presence(
     if workflow.status != crate::modules::workflow::domain::WorkflowStatus::Draft {
         return Err(Error::NotDraft.into());
     }
-    let node_id = body
-        .node_id
-        .filter(|id| workflow.nodes.iter().any(|node| node.id == *id));
+    let node_id = body.node_id.filter(|_| workflow.node.is_some());
     let presence = s
         .workflow_repository
-        .update_canvas_presence(workflow.id, actor, node_id)
+        .update_canvas_presence(id, actor, node_id)
         .await?;
     let actors: Vec<_> = presence
         .iter()
@@ -207,6 +208,94 @@ async fn canvas_presence(
         success(serde_json::json!({"revision": workflow.revision, "editors": editors}))
             .into_response(),
     )
+}
+
+#[derive(Clone, serde::Serialize)]
+pub struct ParameterPreview {
+    #[serde(skip)]
+    pub workspace_id: WorkspaceId,
+    pub workflow_id: WorkflowId,
+    pub actor_id: UserId,
+    pub node_id: NodeId,
+    pub field: String,
+    pub text: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ParameterPreviewRequest {
+    node_id: NodeId,
+    field: String,
+    text: Option<String>,
+}
+
+async fn parameter_preview(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(value): Path<String>,
+    ApiJson(body): ApiJson<ParameterPreviewRequest>,
+) -> Result<StatusCode, ApiError> {
+    use crate::modules::node_catalog::domain::node_type::SettingKind;
+    let actor = user(&s, &headers).await?;
+    if body.field.is_empty() || body.field.len() > 64
+        || body.text.as_ref().is_some_and(|text| text.len() > 8192)
+    {
+        return Err(Error::InvalidInput.into());
+    }
+    if !s.rate_limiter.allow_with_limit(format!("parameter-preview:{actor}"), 7200) {
+        return Ok(StatusCode::TOO_MANY_REQUESTS);
+    }
+    let id = workflow_id(&value)?;
+    let scope = s.workflow_repository.canvas_presence_scope(id, Some(body.node_id))
+        .await?.ok_or(Error::NotFound)?;
+    let workspace = WorkflowService::authorize(&s.workflow_service(), scope.workspace_id, actor, WorkspacePermission::UpdateWorkflows).await?;
+    if !workspace.can(actor, WorkspacePermission::ReadWorkflows) {
+        return Err(Error::PermissionRequired(WorkspacePermission::ReadWorkflows.as_str()).into());
+    }
+    if scope.status != crate::modules::workflow::domain::WorkflowStatus::Draft {
+        return Err(Error::NotDraft.into());
+    }
+    let node = scope.node.ok_or(Error::NodeNotFound)?;
+    let definition = s.node_type_repository.get(scope.workspace_id, &node.node_type, node.node_type_version)
+        .await?.ok_or(Error::InvalidInput)?;
+    let field_key = body.field.to_ascii_lowercase();
+    let sensitive = ["credential", "connection", "secret", "password", "token", "api_key", "private_key", "authorization"]
+        .iter().any(|key| field_key.contains(*key));
+    let credential_field = match &definition.execution {
+        Some(crate::modules::node_catalog::domain::node_type::ExecutionDefinition::Http { credential_field, .. }) => credential_field.as_deref(),
+        _ => None,
+    };
+    if sensitive || credential_field == Some(body.field.as_str())
+        || !definition.fields.iter().any(|field| field.key == body.field && field.kind == SettingKind::String)
+    {
+        return Err(Error::InvalidInput.into());
+    }
+    let _ = s.parameter_previews.send(ParameterPreview {
+        workspace_id: scope.workspace_id, workflow_id: id, actor_id: actor,
+        node_id: body.node_id, field: body.field, text: body.text,
+    });
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ParametersRequest {
+    revision: i64,
+    fields: Vec<crate::modules::workflow::application::canvas_service::ParameterChange>,
+}
+
+async fn update_parameters(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(value): Path<String>,
+    ApiJson(body): ApiJson<ParametersRequest>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    let workflow = CanvasService::change(
+        &s.canvas_service(), workflow_id(&value)?, actor, body.revision,
+        CanvasChange::Parameters(body.fields),
+    ).await?;
+    Ok(success(CanvasResponse::for_actor(workflow, &s, actor).await).into_response())
 }
 
 async fn replace_canvas(

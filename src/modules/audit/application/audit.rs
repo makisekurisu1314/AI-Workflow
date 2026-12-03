@@ -4,13 +4,13 @@ use async_trait::async_trait;
 
 use crate::{
     modules::audit::domain::{ActorKind, AuditActor, AuditContext, AuditEvent, AuditTarget},
-    shared::types::id::{UserId, WorkspaceId},
+    shared::types::id::{NodeId, UserId, WorkflowId, WorkspaceId},
 };
 
 pub type UpdateStream =
     std::pin::Pin<Box<dyn futures_util::Stream<Item = Result<Option<UpdateTopic>, String>> + Send>>;
 
-#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UpdateTopic {
     Inbox,
@@ -22,6 +22,23 @@ pub enum UpdateTopic {
     Members,
     Credentials,
     Webhooks,
+    #[serde(skip)]
+    CanvasUpdated(CanvasUpdate),
+    #[serde(skip)]
+    ParameterPreview(crate::modules::workflow::api::canvas::ParameterPreview),
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+pub struct CanvasUpdate {
+    pub workflow_id: WorkflowId,
+    pub revision: i64,
+    pub positions: Option<Vec<CanvasNodePosition>>,
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+pub struct CanvasNodePosition {
+    pub id: NodeId,
+    pub position: crate::modules::workflow::domain::Position,
 }
 
 #[async_trait]
@@ -36,15 +53,16 @@ pub trait AuditLog: Send + Sync {
     ) -> Result<Vec<AuditEvent>, String>;
     async fn workspace_activity_page(
         &self,
-        workspace_id: &str,
+        workspace_ids: &[String],
         action_prefix: Option<&str>,
-        page: u32,
+        page: Option<u32>,
         limit: u32,
     ) -> Result<(Vec<AuditEvent>, u64), String>;
     async fn watch_updates(
         &self,
         actor: UserId,
         workspace: Option<WorkspaceId>,
+        workflow: Option<WorkflowId>,
     ) -> Result<UpdateStream, String>;
 }
 

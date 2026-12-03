@@ -153,7 +153,12 @@ test('the first publication updates the workflow used by controls without replac
 
 test('one scoped stream batches inbox, task and execution updates', async (t) => {
   const previous = globalThis.document
-  globalThis.document = { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} }
+  let visibilityChanged
+  globalThis.document = {
+    visibilityState: 'visible',
+    addEventListener(type, callback) { if (type === 'visibilitychange') visibilityChanged = callback },
+    removeEventListener() {},
+  }
   t.after(() => {
     if (previous === undefined) delete globalThis.document
     else globalThis.document = previous
@@ -161,7 +166,7 @@ test('one scoped stream batches inbox, task and execution updates', async (t) =>
   let events
   let connection
   let requests = 0
-  const view = await mount('hooks/useLiveUpdates.js', 'useLiveUpdates', { userId: 'user', workspaceId: 'ws' }, undefined, {
+  const view = await mount('hooks/useLiveUpdates.js', 'useLiveUpdates', { userId: 'user', workspaceId: 'ws', view: 'tasks' }, undefined, {
     async apiStream(path, { signal }) {
       requests += 1
       assert.equal(path, '/api/updates/stream?workspace_id=ws')
@@ -177,16 +182,120 @@ test('one scoped stream batches inbox, task and execution updates', async (t) =>
     push('event: ready\ndata: {}\n\n')
     await new Promise((resolve) => setTimeout(resolve, 210))
     assert.equal(view.render().executions, 1)
+    assert.equal(view.render().webhooks, undefined)
+    visibilityChanged()
+    await new Promise((resolve) => setTimeout(resolve, 210))
+    assert.equal(view.render().executions, 1)
+    document.visibilityState = 'hidden'
     push('event: update\ndata: {"topic":"execution_finished"}\n\n')
     push('event: update\ndata: {"topic":"execution_finished"}\n\n')
     push('event: update\ndata: {"topic":"inbox"}\n\n')
     await new Promise((resolve) => setTimeout(resolve, 210))
+    assert.equal(view.render().executions, 1)
+    document.visibilityState = 'visible'
+    visibilityChanged()
+    await new Promise((resolve) => setTimeout(resolve, 210))
     const revisions = view.render()
     assert.equal(requests, 1)
-    assert.deepEqual([revisions.inbox, revisions.tasks, revisions.executions, revisions.dashboard, revisions.activity], [2, 2, 2, 2, 2])
-    assert.equal(revisions.webhooks, 1)
+    assert.deepEqual([revisions.inbox, revisions.tasks, revisions.executions, revisions.dashboard, revisions.activity], [2, 2, 2, 1, 1])
+    assert.equal(revisions.webhooks, undefined)
   } finally { view.dispose() }
   assert.equal(connection.aborted, true)
+})
+
+test('two editor sessions receive the committed canvas position on their existing scoped streams', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const original = globalThis.document
+  globalThis.document = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+  t.after(() => {
+    if (original === undefined) delete globalThis.document
+    else globalThis.document = original
+  })
+  const connections = new Map()
+  const previews = []
+  const editors = await Promise.all(['editor-a', 'editor-b'].map((userId) => mount(
+    'hooks/useLiveUpdates.js', 'useLiveUpdates',
+    { userId, workspaceId: 'workspace', workflowId: 'invoice', view: 'editor',
+      onParameterPreview: (preview) => previews.push([userId, preview]) },
+    undefined,
+    { async apiStream(path, { signal }) {
+      assert.equal(path, '/api/updates/stream?workspace_id=workspace&workflow_id=invoice')
+      const body = new ReadableStream({ start(controller) { connections.set(userId, controller) } })
+      signal.addEventListener('abort', () => connections.get(userId).close(), { once: true })
+      return { body }
+    } },
+  )))
+  try {
+    await Promise.all(editors.map((editor) => editor.flush()))
+    const encoder = new TextEncoder()
+    const emit = (data) => connections.forEach((stream) => {
+      stream.enqueue(encoder.encode(`event: canvas_update\ndata: ${JSON.stringify(data)}\n\n`))
+    })
+    emit({ workflow_id: 'other', revision: 9, positions: [] })
+    await Promise.all(editors.map((editor) => editor.flush()))
+    assert.ok(editors.every((editor) => editor.render().canvasUpdate === undefined))
+    const update = { workflow_id: 'invoice', revision: 8, positions: [{ id: 'node', position: { x: 27, y: 14 } }] }
+    emit(update)
+    emit({ ...update, revision: 7 })
+    await Promise.all(editors.map((editor) => editor.flush()))
+    for (const editor of editors) assert.deepEqual(editor.render().canvasUpdate, update)
+    const draft = { workflow_id: 'invoice', actor_id: 'editor-a', node_id: 'node', field: 'message', text: 'Still typing' }
+    connections.forEach((stream) => {
+      stream.enqueue(encoder.encode(`event: parameter_preview\ndata: ${JSON.stringify(draft)}\n\n`))
+    })
+    await Promise.all(editors.map((editor) => editor.flush()))
+    assert.deepEqual(previews, [['editor-b', draft]])
+  } finally { editors.forEach((editor) => editor.dispose()) }
+})
+
+test('workflow presence slows down while idle, reports node changes immediately, and pauses in hidden tabs', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const original = globalThis.document
+  const document = new EventTarget()
+  document.visibilityState = 'visible'
+  globalThis.document = document
+  t.after(() => {
+    if (original === undefined) delete globalThis.document
+    else globalThis.document = original
+  })
+  const props = { workflowId: 'invoice', nodeId: 'first', enabled: true }
+  const requests = []
+  let shared = false
+  const view = await mount('hooks/useWorkflowPresence.js', 'useWorkflowPresence', props, async (path, options) => {
+    requests.push({ path, node: JSON.parse(options.body).node_id })
+    return { revision: 2, editors: shared ? [{ user_id: 'peer', self: false }] : [] }
+  }, {
+    // The harness supplies a single props argument to the export.
+    args: (value) => [value.workflowId, value.nodeId, value.enabled],
+  })
+  try {
+    await view.flush()
+    assert.deepEqual(requests, [{ path: '/api/workflows/invoice/canvas/presence', node: 'first' }])
+    t.mock.timers.tick(7999)
+    await view.flush()
+    assert.equal(requests.length, 1)
+    t.mock.timers.tick(1)
+    await view.flush()
+    assert.equal(requests.length, 2)
+    shared = true
+    props.nodeId = 'second'
+    await view.flush()
+    assert.equal(requests.at(-1).node, 'second')
+    t.mock.timers.tick(4000)
+    await view.flush()
+    assert.equal(requests.length, 4)
+    document.visibilityState = 'hidden'
+    document.dispatchEvent(new Event('visibilitychange'))
+    props.nodeId = 'third'
+    t.mock.timers.tick(30000)
+    await view.flush()
+    assert.equal(requests.length, 4)
+    document.visibilityState = 'visible'
+    document.dispatchEvent(new Event('visibilitychange'))
+    await view.flush()
+    assert.equal(requests.length, 5)
+    assert.equal(requests.at(-1).node, 'third')
+  } finally { view.dispose() }
 })
 
 test('workflow history keeps the run list visible when opening execution details', async () => {
@@ -425,8 +534,9 @@ test('workflow cards show list statuses on the first render', async () => {
     ...workflow,
   }))
   const view = await mount('pages/WorkspaceWorkflowsPage.jsx', 'default', {
-    workflows, matchedWorkflows: workflows, visibleWorkflows: workflows, folders: [], folderFilter: 'all',
-    search: '', page: 1, pageCount: 1, pageSize: 12,
+    workflowTotal: 151, visibleWorkflows: workflows, folders: [{ id: 'folder-a', name: 'Finance' }], folderFilter: 'all',
+    overview: { total: 167, folder_counts: { 'folder-a': 124 } },
+    search: '', page: 13, pageCount: 13, pageSize: 12,
   })
   const badges = nodes(view.render(), (node) => node.props.className?.startsWith('status-badge '))
   assert.deepEqual(badges.map(text), [
@@ -434,21 +544,18 @@ test('workflow cards show list statuses on the first render', async () => {
     'Published', 'Manual only', 'Draft',
   ])
   assert.equal(badges[1].props.className, badges[3].props.className)
+  assert.match(text(view.render()), /All workflows167 workflows.*Finance124 workflows/)
+  assert.equal(nodes(view.render(), (node) => node.type === 'pagination')[0].props.caption, 'Showing 145 to 151 of 151 workflows')
   view.dispose()
 })
 
-test('workspace statistics page through more than 100 records', async () => {
-  const view = await mount('hooks/useWorkspaceStats.js', 'useWorkspaceStats', [{ id: 'w' }], async (path) => {
-    if (path.endsWith('/members/me')) return { permissions: ['members.read', 'workflows.read'] }
-    if (path.endsWith('/members?limit=100')) return Array.from({ length: 100 }, (_, i) => ({ user_id: `m${i}` }))
-    if (path.endsWith('/members?limit=100&after=m99')) return [{ user_id: 'owner', role: 'Owner', name: 'Alex' }]
-    if (path.endsWith('/workflows?limit=100')) return []
-    throw new Error('Unexpected request')
+test('workspace cards show server summaries including counts beyond 100', async () => {
+  const view = await mount('components/WorkspaceCard.jsx', 'WorkspaceCard', {
+    workspace: { id: 'w', name: 'Team', summary: {
+      owner_name: 'Alex', member_count: 101, workflow_count: 150, can_delete_workspace: false,
+    } },
   })
-  const { w } = await view.flush()
-  assert.equal(w.members.length, 101)
-  assert.equal(w.owner.name, 'Alex')
-  assert.equal(w.workflows.length, 0)
+  assert.match(text(view.render()), /Owner: Alex.*Members: 101.*Workflows: 150/)
   view.dispose()
 })
 
@@ -649,6 +756,23 @@ test('notification select all stays scoped to the page and tracks individual sel
   view.dispose()
 })
 
+test('notifications refresh the current page when a live inbox update shifts its rows', async () => {
+  const props = { liveRevision: 0 }
+  const pages = []
+  const view = await mount('pages/NotificationsPage.jsx', 'NotificationsPage', props, async (path) => {
+    pages.push(new URL(path, 'http://local').searchParams.get('page'))
+    return { items: [], total: 12 }
+  })
+  try {
+    await view.flush()
+    nodes(view.render(), (node) => node.type === 'pagination')[0].props.onPageChange(2)
+    await view.flush()
+    props.liveRevision += 1
+    await view.flush()
+    assert.deepEqual(pages, ['1', '2', '2'])
+  } finally { view.dispose() }
+})
+
 test('workspace activity filters at the server and requests a page after the first 100 events', async () => {
   const originalWindow = globalThis.window
   globalThis.window = { setTimeout: () => 0, clearTimeout() {} }
@@ -680,21 +804,32 @@ test('dashboard refreshes statistics and activity from shared updates without hi
   let finishTrend
   let failTrend
   let completed = false
-  const props = { workspace: { id: 'w' }, workflows: [], workflowsAvailable: true, members: [], canReadWorkflows: true, liveUpdates: {} }
+  const props = { workspace: { id: 'w' }, members: [], canReadWorkflows: true, liveUpdates: {} }
   const view = await mount('pages/WorkspaceDashboardPage.jsx', 'WorkspaceDashboardPage', props, async (path) => {
     requests.push(path)
     if (path.startsWith('/api/analytics/')) return new Promise((resolve, reject) => {
       finishTrend = resolve
       failTrend = reject
     })
+    if (path === '/api/workspaces/w/workflow-overview') {
+      return { total: 151, published: 123, recent: [{ id: 'old', name: 'Recent workflow', published_version: 2 }] }
+    }
+    if (path === '/api/workspaces/w/workflows?limit=100') return []
     return { items: [{ id: 'activity', kind: completed ? 'execution.completed' : 'workflow.published', resource_name: 'Invoice follow-up' }], total: 106 }
   })
   try {
     let content = text(await view.flush())
     assert.ok(requests.includes('/api/workspaces/w/activity?type=all&page=1&limit=4'))
     assert.match(content, /Recent activity.*Workflow published.*Invoice follow-up/)
-    assert.match(content, /Published workflows0/)
+    assert.match(content, /Published workflows123/)
+    assert.match(content, /Recently updated workflows.*Recent workflow/)
+    assert.ok(!requests.some((path) => path.includes('/workflows?')))
     assert.match(content, /Executions \(30d\)—/)
+    const requestsBeforeAnalytics = requests.length
+    nodes(view.render(), (node) => node.type === 'button' && text(node).trim() === 'Analytics')[0].props.onClick()
+    await view.flush()
+    assert.equal(requests.length, requestsBeforeAnalytics + 1)
+    assert.equal(requests.at(-1), '/api/workspaces/w/workflows?limit=100')
     finishTrend({ points: [] })
     content = text(await view.flush())
     assert.match(content, /Executions \(30d\)0/)
@@ -726,6 +861,95 @@ test('credential pagination keeps the kind filter on later requests', async () =
     '/api/workspaces/w/credentials?kind=bearer_token&limit=100',
     '/api/workspaces/w/credentials?kind=bearer_token&limit=100&after=credential-100',
   ])
+})
+
+test('Workflows requests only the selected page and lets the server apply search and folder filters', async () => {
+  const props = { workspaceId: 'workspace', active: true, page: 13, limit: 12, search: 'Invoice & Co', folder: 'finance' }
+  const requests = []
+  const view = await mount('hooks/useWorkspaceWorkflowList.js', 'useWorkspaceWorkflowList', props, async (path) => {
+    requests.push(path)
+    return path.includes('/workflow-overview') ? { total: 250 } : { total: 151, items: [{ id: 'last-page' }] }
+  })
+  try {
+    const result = await view.flush()
+    assert.deepEqual(requests, [
+      '/api/workspaces/workspace/workflows?page=13&limit=12&search=Invoice+%26+Co&folder_id=finance',
+      '/api/workspaces/workspace/workflow-overview?counts_only=true',
+    ])
+    assert.equal(result.result.value.total, 151)
+    props.page = 12
+    await view.flush()
+    assert.equal(requests.length, 3)
+    assert.match(requests.at(-1), /page=12&limit=12/)
+  } finally { view.dispose() }
+})
+
+test('the home activity dialog requests one server page with the selected workspace filter', async () => {
+  const requests = []
+  const view = await mount('components/WorkspaceActivityDialog.jsx', 'WorkspaceActivityDialog', {
+    workspaces: [{ id: 'finance', name: 'Finance' }],
+  }, async (path) => {
+    requests.push(path)
+    return { items: [], total: 140 }
+  })
+  try {
+    await view.flush()
+    nodes(view.render(), (node) => node.type === 'select')[0].props.onChange({ target: { value: 'finance' } })
+    await view.flush()
+    nodes(view.render(), (node) => node.type === 'pagination')[0].props.onPageChange(6)
+    await view.flush()
+    assert.deepEqual(requests, [
+      '/api/workspaces/activity?page=1&limit=20',
+      '/api/workspaces/activity?page=1&limit=20&workspace_id=finance',
+      '/api/workspaces/activity?page=6&limit=20&workspace_id=finance',
+    ])
+  } finally { view.dispose() }
+})
+
+test('AI connections preserve the last loaded list on error and Retry reloads only that list', async (t) => {
+  const originalWindow = globalThis.window
+  globalThis.window = { setTimeout: () => 0, clearTimeout() {} }
+  t.after(() => {
+    if (originalWindow === undefined) delete globalThis.window
+    else globalThis.window = originalWindow
+  })
+  const requests = []
+  let listRequest = 0
+  const path = '/api/workspaces/w/ai/connections'
+  const view = await mount('components/WorkspaceCredentials.jsx', 'default', {
+    workspaceId: 'w', canManage: true,
+  }, async (url) => {
+    requests.push(url)
+    if (url === path) {
+      listRequest += 1
+      if (listRequest === 1 || listRequest === 3) throw new Error('The AI service is temporarily unavailable.')
+      if (listRequest === 2) return [{ id: 'c', name: 'Saved AI', enabled: true, provider: 'test', model: 'test', revision: 1 }]
+      return []
+    }
+    return []
+  })
+  try {
+    await view.flush()
+    assert.match(text(view.render()), /Could not load AI connections.*temporarily unavailable/)
+    assert.doesNotMatch(text(view.render()), /No AI connections yet/)
+
+    const beforeRetry = requests.length
+    await button(view.render(), 'Retry').props.onClick()
+    assert.deepEqual(requests.slice(beforeRetry), [path])
+    assert.match(text(view.render()), /Saved AI/)
+    assert.doesNotMatch(text(view.render()), /Could not load AI connections/)
+
+    button(view.render(), 'Disable').props.onClick()
+    await nodes(view.render(), (node) => node.type === 'confirmation-dialog')[0].props.onConfirm()
+    assert.match(text(view.render()), /Showing the last loaded list/)
+    assert.match(text(view.render()), /Saved AI/)
+    assert.doesNotMatch(text(view.render()), /No AI connections yet/)
+
+    await button(view.render(), 'Retry').props.onClick()
+    assert.match(text(view.render()), /No AI connections yet/)
+    const aiCard = nodes(view.render(), (node) => node.props.className === 'reference-card credentials-list-card').at(-1)
+    assert.doesNotMatch(text(aiCard), /Saved AI|Could not load AI connections/)
+  } finally { view.dispose() }
 })
 
 test('custom role deletion requires confirmation and explains member and invitation blockers', async () => {
@@ -1021,7 +1245,7 @@ test('analytics paginates versions and scopes analysis, AI suggestions, and PDF 
   assert.ok(requests.includes('/api/analytics/ai/recommendation/w?version=1&entry_node_id=n'))
   const reportCount = requests.filter((url) => url.includes('/report?')).length
   await button('Export PDF').props.onClick()
-  assert.equal(requests.filter((url) => url.includes('/report?')).length, reportCount + 1)
+  assert.equal(requests.filter((url) => url.includes('/report?')).length, reportCount)
   assert.equal(latestReportQuery().get('version'), '1')
   assert.equal(latestReportQuery().get('entry_node_id'), 'n')
   const preview = nodes(view.render(), (node) => node.type === 'iframe')[0]

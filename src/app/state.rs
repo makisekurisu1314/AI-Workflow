@@ -32,6 +32,7 @@ pub struct AppState {
     pub analytics_repository:
         Arc<dyn crate::modules::analytics::application::analytics_repository::AnalyticsRepository>,
     pub update_stream_slots: Arc<tokio::sync::Semaphore>,
+    pub parameter_previews: tokio::sync::broadcast::Sender<crate::modules::workflow::api::canvas::ParameterPreview>,
     pub mailer: Arc<dyn Mailer>,
     pub notification_repository:
         Arc<dyn crate::modules::notification::application::notification_repository::NotificationRepository>,
@@ -112,6 +113,7 @@ impl AppState {
             http_executor,
             analytics_repository,
             update_stream_slots: Arc::new(tokio::sync::Semaphore::new(128)),
+            parameter_previews: tokio::sync::broadcast::channel(128).0,
             mailer,
             notification_repository,
             task_config: crate::app::config::TaskConfig::default(),

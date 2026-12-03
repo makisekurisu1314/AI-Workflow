@@ -15,6 +15,16 @@ pub struct WorkspaceResponse {
     description: String,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) summary: Option<WorkspaceCardSummary>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct WorkspaceCardSummary {
+    pub owner_name: Option<String>,
+    pub member_count: Option<usize>,
+    pub workflow_count: Option<u64>,
+    pub can_delete_workspace: bool,
 }
 
 impl WorkspaceResponse {
@@ -28,6 +38,7 @@ impl WorkspaceResponse {
             description: w.description,
             created_at: w.created_at,
             updated_at: w.updated_at,
+            summary: None,
         }
     }
 }

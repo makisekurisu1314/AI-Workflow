@@ -1,12 +1,13 @@
-import { mergeDraftCanvas } from '../src/utils/workflowCanvasMerge.js'
-import { centeredNodePosition, connectionPreviewPath, nodeDragAlignment, positionFromPointer, sameCanvasContent } from '../src/utils/workflowCanvasGeometry.js'
+import { applyRemoteCanvasPositions, mergeDraftCanvas } from '../src/utils/workflowCanvasMerge.js'
+import { canvasRoutingKey, centeredNodePosition, connectionPreviewPath, edgeDragPath, nodeDragAlignment, positionFromPointer, sameCanvasContent } from '../src/utils/workflowCanvasGeometry.js'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import test from 'node:test'
 import { buildWorkflowInput, declaredWorkflowInputs, outputMayBeUnavailable, suggestMissingWorkflowInputs, switchWorkflowInputMode } from '../src/utils/workflowRunInputs.js'
 import { event, field, mount, nodes, text } from './helpers/component-harness.mjs'
 import { draftDeliveryPlan, draftTestAiConnectionIssue, initialDraftTestDelivery } from '../src/utils/draftTestDelivery.js'
-import { prepareCanvasSave, removeCanvasNodes } from '../src/utils/workflowCanvasSave.js'
+import { prepareCanvasSave, prepareParameterSave, removeCanvasNodes, savePendingCanvas } from '../src/utils/workflowCanvasSave.js'
+import { fitWorkflowViewport, workflowViewportKey } from '../src/utils/workflowViewport.js'
 import {
   fetchRecentNodeOutputs,
   matchesDataReference,
@@ -14,6 +15,104 @@ import {
   resolveTextReference,
   textReferenceExpression,
 } from '../src/utils/workflowTextReferences.js'
+
+test('first fit waits for dimensions and centers the graph between the actual side panels', () => {
+  const items = [{ id: 'trigger', position: { x: 100, y: 100 } }]
+  const stage = {
+    getBoundingClientRect: () => ({ left: 100, width: 1000, height: 700 }),
+    querySelector: (selector) => ({
+      getBoundingClientRect: () => selector === '.workflow-node-library'
+        ? { width: 252, right: 366 } : { width: 56, left: 1030 },
+    }),
+    querySelectorAll: () => [],
+  }
+  assert.equal(fitWorkflowViewport({ getBoundingClientRect: () => ({ width: 0, height: 0 }) }, items), null)
+  assert.deepEqual(fitWorkflowViewport(stage, items), { zoom: 1, pan: { x: 403, y: 184 } })
+})
+
+test('workflow viewport restores only on refresh and fits on switching or reopening', async (t) => {
+  const previous = { window: globalThis.window, sessionStorage: globalThis.sessionStorage, ResizeObserver: globalThis.ResizeObserver }
+  const cache = new Map()
+  const url = 'http://local/workspace/workflow/a'
+  const navigation = { type: 'navigate', name: url }
+  globalThis.window = Object.assign(new EventTarget(), {
+    innerWidth: 1000,
+    location: { href: url },
+    performance: { getEntriesByType: () => [navigation] },
+  })
+  globalThis.sessionStorage = {
+    getItem: (key) => cache.get(key) ?? null,
+    setItem: (key, value) => cache.set(key, value),
+    removeItem: (key) => cache.delete(key),
+  }
+  let resized
+  globalThis.ResizeObserver = class {
+    constructor(callback) { resized = callback }
+    observe() {}
+    disconnect() { resized = undefined }
+  }
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete globalThis[key]
+      else globalThis[key] = value
+    }
+  })
+  let width = 0
+  const stageRef = { current: {
+    getBoundingClientRect: () => ({ left: 0, width, height: 700 }),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  } }
+  const keyA = workflowViewportKey('user', 'workspace', 'a', null)
+  const keyB = workflowViewportKey('user', 'workspace', 'b', null)
+  const props = { key: keyA, stageRef, ready: true, nodes: [] }
+  const mountViewport = () => mount('hooks/useWorkflowViewport.js', 'useWorkflowViewport', props)
+  const current = await mountViewport()
+  try {
+    await current.flush()
+    assert.equal(cache.size, 0)
+    width = 1000
+    resized()
+    let state = await current.flush()
+    assert.deepEqual(state.pan, { x: 500, y: 350 })
+    state.setZoom(1.4)
+    state.setPan({ x: 310, y: 401 })
+    await current.flush()
+    window.dispatchEvent(new Event('pagehide'))
+    navigation.type = 'reload'
+    const reload = await mountViewport()
+    try {
+      const restored = await reload.flush()
+      assert.equal(restored.zoom, 1.4)
+      assert.deepEqual(restored.pan, { x: 310, y: 401 })
+      assert.equal(cache.size, 0)
+    } finally { reload.dispose() }
+    current.render().setPan({ x: 318, y: 402 })
+    await current.flush()
+    props.key = keyB
+    await current.flush()
+    state = await current.flush()
+    assert.equal(state.zoom, 1)
+    assert.deepEqual(state.pan, { x: 500, y: 350 })
+    props.key = keyA
+    await current.flush()
+    state = await current.flush()
+    assert.equal(state.zoom, 1)
+    assert.deepEqual(state.pan, { x: 500, y: 350 })
+    state.setZoom(1.4)
+    await current.flush()
+    const reopened = await mountViewport()
+    try {
+      const fresh = await reopened.flush()
+      assert.equal(fresh.zoom, 1)
+      assert.deepEqual(fresh.pan, { x: 500, y: 350 })
+    } finally { reopened.dispose() }
+    assert.equal(state.fit([]), true)
+    state = await current.flush()
+    assert.equal(state.zoom, 1)
+    assert.deepEqual(state.pan, { x: 500, y: 350 })
+  } finally { current.dispose() }
+})
 
 test('node alignment snaps nearby edges and centers and releases outside the screen-pixel threshold', () => {
   const box = { left: 100, right: 250, top: 100, bottom: 200 }
@@ -46,6 +145,13 @@ test('a dragged connection starts at the output port and ends at the cursor or s
   assert.equal(connectionPreviewPath(output, end), 'M 120 40 C 160 40 160 40 200 40')
   assert.equal(connectionPreviewPath(output, end, 'left'), 'M 120 40 C 80 40 240 40 200 40')
   assert.match(connectionPreviewPath(output, { x: 160, y: 90 }, 'bottom'), / 160 90$/)
+})
+
+test('a moving node uses a fast curve attached to both ports and points the arrow into the target', () => {
+  const route = edgeDragPath({ x: 10, y: 20 }, { x: 70, y: 60 }, 'right', 'top', 800, 400)
+  assert.equal(route.d, 'M 10 20 C 13 20, 70 54, 70 60')
+  assert.equal(Math.abs(route.direction.x), 0)
+  assert.equal(route.direction.y, 1)
 })
 
 test('collaboration merges edits on separate nodes and parameters against the latest revision', () => {
@@ -87,6 +193,172 @@ test('collaboration retains the local field on conflict without dropping unrelat
   assert.deepEqual(result.conflicts.map(({ label }) => label), ['Email · body'])
   assert.deepEqual(result.canvas.nodes[0].setting, { body: 'local body', subject: 'remote subject' })
   assert.equal(result.canvas.nodes[0].bindings.body, undefined)
+})
+
+test('a canvas position event merges independent moves and preserves a conflicting local position', () => {
+  const base = {
+    workflow: { id: 'workflow', revision: 5 },
+    nodes: [{ id: 'a', name: 'Send', position: { x: 10, y: 10 } }, { id: 'b', position: { x: 50, y: 10 } }],
+    edges: [{ id: 'edge', source_node_id: 'a', target_node_id: 'b' }],
+  }
+  const update = {
+    workflow_id: 'workflow', revision: 6,
+    positions: [{ id: 'a', position: { x: 20, y: 20 } }, { id: 'b', position: { x: 50, y: 10 } }],
+  }
+  const remote = applyRemoteCanvasPositions(base, update)
+  assert.deepEqual(remote.edges, base.edges)
+  assert.equal(remote.workflow.revision, 6)
+  assert.equal(applyRemoteCanvasPositions(base, { ...update, revision: 7 }), null)
+  assert.equal(applyRemoteCanvasPositions(base, { ...update, workflow_id: 'different' }), null)
+  const local = structuredClone(base)
+  local.nodes[1].position.x = 80
+  const merged = mergeDraftCanvas(base, local, remote)
+  assert.deepEqual(merged.canvas.nodes.map((node) => node.position.x), [20, 80])
+  assert.deepEqual(merged.conflicts, [])
+  local.nodes[0].position.y = 30
+  const conflict = mergeDraftCanvas(base, local, remote)
+  assert.deepEqual(conflict.canvas.nodes[0].position, { x: 10, y: 30 })
+  assert.deepEqual(conflict.conflicts.map(({ key }) => key), ['node:a:position'])
+})
+
+test('consecutive drops save immediately and coalesce to the latest position while saving', async () => {
+  const pendingMove = { current: true }
+  const submitted = []
+  let position = 10
+  let finishFirst
+  const first = new Promise((resolve) => { finishFirst = resolve })
+  const saving = savePendingCanvas(async () => {
+    submitted.push(position)
+    return submitted.length === 1 ? first : true
+  }, pendingMove, () => false)
+  assert.deepEqual(submitted, [10])
+  position = 20
+  pendingMove.current = true
+  position = 30
+  pendingMove.current = true
+  finishFirst(true)
+  assert.equal(await saving, true)
+  assert.deepEqual(submitted, [10, 30])
+})
+
+test('a field-only change creates a revision-checked patch and leaves canvas routing geometry unchanged', () => {
+  const base = {
+    workflow: { revision: 12 },
+    nodes: [{ id: 'mail', name: 'Email', node_type: 'email', node_type_version: 1, position: { x: 5, y: 15 },
+      setting: { subject: 'Invoice', body: 'Before', nullable: 'some value' }, bindings: {} }],
+    edges: [],
+  }
+  const desired = structuredClone(base)
+  desired.nodes[0].setting.body = 'Latest'
+  desired.nodes[0].setting.nullable = null
+  assert.deepEqual(prepareParameterSave(base, desired), {
+    revision: 12, fields: [
+      { node_id: 'mail', field: 'body', change: { set: 'Latest' } },
+      { node_id: 'mail', field: 'nullable', change: { set: null } },
+    ],
+  })
+  assert.equal(canvasRoutingKey(base.nodes), canvasRoutingKey(desired.nodes))
+  desired.nodes[0].position.x = 16
+  assert.notEqual(canvasRoutingKey(base.nodes), canvasRoutingKey(desired.nodes))
+  assert.equal(prepareParameterSave(base, desired), null)
+})
+
+test('two parameter panels see unsaved previews, keep simultaneous edits, and commit the field on blur', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const firstEvents = new EventTarget()
+  const secondEvents = new EventTarget()
+  const sent = []
+  const committed = []
+  const makePanel = (actorId, previewEvents, peer) => mount('components/WorkflowNodeInspector.jsx', 'WorkflowNodeInspector', {
+    workflowId: 'invoice', previewEvents,
+    node: { id: 'mail', node_type: 'email', setting: { body: 'Before', subject: 'Invoice' } },
+    definition: { fields: [{ key: 'body', label: 'Body', kind: 'string' }, { key: 'subject', label: 'Subject', kind: 'string' }] },
+    onSave: (_, changes) => sent.push([actorId, changes.setting]),
+    onCommit: () => { committed.push(actorId); return true },
+  }, async (path, options) => {
+    assert.equal(path, '/api/workflows/invoice/canvas/parameter-preview')
+    const payload = JSON.parse(options.body)
+    peer.dispatchEvent(new CustomEvent('preview', { detail: { ...payload, workflow_id: 'invoice', actor_id: actorId } }))
+  })
+  const [first, second] = await Promise.all([
+    makePanel('a', firstEvents, secondEvents),
+    makePanel('b', secondEvents, firstEvents),
+  ])
+  const editor = (view) => nodes(view.render(), (item) => item.type?.name === 'WorkflowTextEditor' && item.props.label === 'Body')[0]
+  try {
+    await first.flush()
+    await second.flush()
+    editor(first).props.onChange('First draft', null)
+    t.mock.timers.tick(0)
+    await second.flush()
+    assert.match(text(second.render()), /Live preview from another editor.*First draft/)
+    assert.deepEqual(sent, [])
+    editor(second).props.onChange('Second draft', null)
+    t.mock.timers.tick(0)
+    await first.flush()
+    assert.match(text(first.render()), /Another editor is changing this field.*Second draft/)
+    assert.match(text(second.render()), /Another editor is changing this field.*First draft/)
+    assert.equal(editor(first).props.value, 'First draft')
+    assert.equal(editor(second).props.value, 'Second draft')
+    const parameter = nodes(first.render(), (node) => node.props?.className === 'workflow-parameter')[0]
+    parameter.props.onBlur({ currentTarget: { contains: () => false }, relatedTarget: null })
+    await first.flush()
+    assert.deepEqual(sent, [['a', { body: 'First draft', subject: 'Invoice' }]])
+    assert.deepEqual(committed, ['a'])
+    assert.equal(editor(second).props.value, 'Second draft')
+    t.mock.timers.tick(599)
+    await second.flush()
+    assert.deepEqual(committed, ['a'])
+    t.mock.timers.tick(1)
+    await second.flush()
+    assert.deepEqual(committed, ['a', 'b'])
+    assert.deepEqual(sent[1], ['b', { body: 'Second draft', subject: 'Invoice' }])
+  } finally { first.dispose(); second.dispose() }
+})
+
+test('parameter edits stay usable during a canvas save and flush the latest text', async () => {
+  const props = {
+    node: { id: 'node', node_type: 'format_text', setting: { input: 'Before' } },
+    definition: { fields: [{ key: 'input', label: 'Text', kind: 'string' }] },
+    saving: true, flushPendingRef: { current: null },
+  }
+  const saved = []
+  props.onSave = (_, changes) => saved.push(changes)
+  const view = await mount('components/WorkflowNodeInspector.jsx', 'WorkflowNodeInspector', props)
+  const editor = (panel) => nodes(panel, (item) => item.type?.name === 'WorkflowTextEditor')[0]
+  try {
+    let panel = await view.flush()
+    assert.equal(nodes(panel, (item) => item.type === 'form')[0].props.inert, undefined)
+    editor(panel).props.onChange('Still typing', null)
+    props.node = { ...props.node, position: { x: 15, y: 20 }, setting: { input: 'Older saved value' } }
+    panel = await view.flush()
+    assert.equal(editor(panel).props.value, 'Still typing')
+    assert.equal(await props.flushPendingRef.current(), true)
+    assert.equal(saved[0].setting.input, 'Still typing')
+    assert.deepEqual(saved[0].position, { x: 15, y: 20 })
+  } finally { view.dispose() }
+})
+
+test('canvas undo and redo update locally while an earlier save is pending', async () => {
+  const initial = { nodes: [{ id: 'a', position: { x: 0, y: 0 } }], edges: [] }
+  const noop = () => {}
+  const view = await mount('hooks/useWorkflowCanvasHistory.js', 'useWorkflowCanvasHistory', {
+    canvas: initial, readOnly: false, saving: true,
+    setHasUnsavedChanges: noop, setSelectedNodeId: noop, setSelectedNodeIds: noop,
+    setSelectedEdgeId: noop, setPendingConnection: noop, setNodeToDelete: noop, setEdgeToDelete: noop, setError: noop,
+  })
+  try {
+    const history = view.render()
+    const moved = (x) => ({ ...initial, nodes: [{ id: 'a', position: { x, y: 0 } }] })
+    history.applyCanvasChange(moved(10))
+    history.applyCanvasChange(moved(20))
+    assert.equal(history.restoreCanvasHistory('undo'), true)
+    assert.equal(history.currentCanvasRef.current.nodes[0].position.x, 10)
+    assert.equal(history.restoreCanvasHistory('undo'), true)
+    assert.equal(history.currentCanvasRef.current.nodes[0].position.x, 0)
+    assert.equal(history.restoreCanvasHistory('redo'), true)
+    assert.equal(history.currentCanvasRef.current.nodes[0].position.x, 10)
+  } finally { view.dispose() }
 })
 
 test('receiving a draft with reordered setting keys does not make it dirty again', () => {
@@ -155,6 +427,33 @@ test('replacing an upstream node saves the final edges and variable references t
   assert.equal(body.edges[0].id, edgeId('local-edge'))
   assert.deepEqual(body.nodes[1].setting, { subject: 'Invoice' })
   assert.equal(target.bindings.amount.node_id, source.id)
+})
+
+test('live draft delivery allows fixed public GET nodes and still blocks other HTTP actions', () => {
+  const publicGet = { kind: 'http', method: 'GET', url: 'https://example.test' }
+  const configuredGet = { ...publicGet, url_field: 'url' }
+  const setting = { url: 'https://jsonplaceholder.typicode.com/posts/1' }
+  const variants = [
+    ['public', publicGet],
+    ['configured', configuredGet, { setting }],
+    ['bound-url', configuredGet, { setting, bindings: { url: { source: 'input', field: 'address' } } }],
+    ['insecure-url', configuredGet, { setting: { url: 'http://example.test' } }],
+    ['ip-url', configuredGet, { setting: { url: 'https://127.0.0.1' } }],
+    ['embedded-credentials', configuredGet, { setting: { url: 'https://user:pass@example.test' } }],
+    ['write', { ...publicGet, method: 'POST' }],
+    ['dynamic-method', { ...publicGet, method_field: 'method' }],
+    ['missing-url', configuredGet],
+    ['credential', { ...publicGet, credential_field: 'connection' }],
+    ['custom-header', { ...publicGet, headers: { 'X-Api-Key': {} } }],
+    ['body', { ...publicGet, body: {} }],
+  ]
+  const canvas = {
+    nodes: variants.map(([id, , node]) => ({ id, node_type: id, node_type_version: 1, ...node })),
+    node_definitions: variants.map(([id, execution]) => ({ node_type: id, version: 1, execution })),
+  }
+  const plan = draftDeliveryPlan(canvas)
+  assert.deepEqual(plan.deliveries, [])
+  assert.deepEqual(plan.unsupported.map((node) => node.id), variants.slice(2).map(([id]) => id))
 })
 
 test('draft test shows only destinations reachable from the selected trigger', () => {

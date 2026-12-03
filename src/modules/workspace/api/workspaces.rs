@@ -1,7 +1,7 @@
 use crate::api::routes::no_store::no_store;
 use crate::api::routes::request_auth::user;
-use crate::modules::workspace::api::dto::workspace_response::WorkspaceResponse;
-use crate::modules::workspace::domain::TestDeliveryTargets;
+use crate::modules::workspace::api::dto::workspace_response::{WorkspaceCardSummary, WorkspaceResponse};
+use crate::modules::workspace::domain::{TestDeliveryTargets, WorkspacePermission};
 use axum::{
     Router,
     extract::{DefaultBodyLimit, Path, Query, State},
@@ -202,10 +202,41 @@ async fn list(
         })
         .transpose()?;
     let items = s.workspace_repository.list(user, after, limit).await?;
+    let readable_workspaces: Vec<_> = items.iter()
+        .filter(|workspace| workspace.can(user, WorkspacePermission::ReadWorkflows))
+        .map(|workspace| workspace.id)
+        .collect();
+    let owners: Vec<_> = items.iter()
+        .filter(|workspace| workspace.can(user, WorkspacePermission::ReadMembers))
+        .map(|workspace| workspace.owner_id)
+        .collect::<std::collections::HashSet<_>>().into_iter().collect();
+    let (counts, users) = tokio::join!(
+        s.workflow_repository.count_by_workspace(&readable_workspaces),
+        async {
+            if owners.is_empty() { Ok(vec![]) } else { s.user_repository.find_by_ids(&owners).await }
+        },
+    );
+    let names: std::collections::HashMap<_, _> = users.unwrap_or_default().into_iter()
+        .map(|owner| (owner.id, owner.name)).collect();
     Ok(success(
         items
             .into_iter()
-            .map(|workspace| WorkspaceResponse::new(workspace, user))
+            .map(|workspace| {
+                let read_members = workspace.can(user, WorkspacePermission::ReadMembers);
+                let summary = WorkspaceCardSummary {
+                    owner_name: read_members.then(|| names.get(&workspace.owner_id).cloned()).flatten(),
+                    member_count: read_members.then_some(workspace.members.len()),
+                    workflow_count: if workspace.can(user, WorkspacePermission::ReadWorkflows) {
+                        counts.as_ref().ok().map(|counts| counts.get(&workspace.id).copied().unwrap_or(0))
+                    } else {
+                        None
+                    },
+                    can_delete_workspace: workspace.owner_id == user,
+                };
+                let mut response = WorkspaceResponse::new(workspace, user);
+                response.summary = Some(summary);
+                response
+            })
             .collect::<Vec<_>>(),
     )
     .into_response())

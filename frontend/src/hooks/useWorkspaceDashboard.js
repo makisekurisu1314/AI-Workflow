@@ -3,12 +3,13 @@ import { api } from '../api'
 
 const emptyActivity = []
 
-function useDashboardRequest(path, revision) {
+export function useDashboardRequest(path, revision) {
   const [result, setResult] = useState(null)
   const refresh = useRef(null)
   const previousRevision = useRef(revision)
 
   useEffect(() => {
+    previousRevision.current = revision
     if (!path) return undefined
     const controller = new AbortController()
     const { signal } = controller
@@ -62,8 +63,10 @@ export function useWorkspaceDashboard(workspaceId, canReadWorkflows, liveUpdates
   const query = new URLSearchParams({ workspace_id: workspaceId, period: 'month', interval: 'day' })
   const activity = useDashboardRequest(activityPath, liveUpdates.activity)
   const trendResult = useDashboardRequest(canReadWorkflows ? `/api/analytics/executions/trend?${query}` : null, liveUpdates.dashboard)
+  const workflowOverview = useDashboardRequest(canReadWorkflows ? `/api/workspaces/${encodeURIComponent(workspaceId)}/workflow-overview` : null, liveUpdates.workflows)
   return {
     trendResult,
+    workflowOverview,
     recentActivity: { items: activity?.value?.items || emptyActivity, loading: !activity, error: activity?.error },
   }
 }

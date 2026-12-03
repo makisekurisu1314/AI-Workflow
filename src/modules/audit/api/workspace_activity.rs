@@ -152,9 +152,9 @@ pub async fn list(
         let (events, total) = state
             .audit
             .workspace_activity_page(
-                &workspace.id.to_string(),
+                &[workspace.id.to_string()],
                 query.kind.action_prefix(),
-                page,
+                Some(page),
                 limit,
             )
             .await
@@ -172,6 +172,61 @@ pub async fn list(
     )
     .await?;
     Ok(success(serde_json::json!(items)))
+}
+
+#[derive(Deserialize)]
+pub struct HomeActivityQuery {
+    workspace_id: Option<WorkspaceId>,
+    page: Option<u32>,
+    limit: Option<u32>,
+}
+
+pub async fn list_home(
+    State(state): State<AppState>,
+    Query(query): Query<HomeActivityQuery>,
+    headers: HeaderMap,
+) -> Result<impl axum::response::IntoResponse, ApiError> {
+    let user = authenticated_user(&state, &headers).await?;
+    let limit = query.limit.unwrap_or(if query.page.is_some() { 20 } else { 4 });
+    if query.page == Some(0) || !(1..=100).contains(&limit) {
+        return Err(ApiError::new(axum::http::StatusCode::BAD_REQUEST, "INVALID_INPUT", "Invalid activity page or limit"));
+    }
+    let mut scopes = HashMap::new();
+    if let Some(id) = query.workspace_id {
+        if let Some(workspace) = state.workspace_repository.get(id, user.id).await? {
+            scopes.insert(id.to_string(), (workspace.can(user.id, WorkspacePermission::ReadWorkflows), workspace.name));
+        }
+    } else {
+        let mut after = None;
+        loop {
+            let batch = state.workspace_repository.list(user.id, after, 100).await?;
+            let done = batch.len() < 100;
+            after = batch.last().map(|workspace| workspace.id);
+            scopes.extend(batch.into_iter().map(|workspace| {
+                (workspace.id.to_string(), (workspace.can(user.id, WorkspacePermission::ReadWorkflows), workspace.name))
+            }));
+            if done { break; }
+        }
+    }
+    let ids: Vec<_> = scopes.keys().cloned().collect();
+    let (events, total) = if ids.is_empty() { (vec![], 0) } else {
+        state.audit.workspace_activity_page(&ids, None, query.page, limit).await
+            .map_err(|_| audit_unavailable())?
+    };
+    let names = activity_actor_names(&state, &events).await?;
+    #[derive(Serialize)]
+    struct HomeItem<'a> {
+        workspace_id: String,
+        workspace_name: &'a str,
+        #[serde(flatten)]
+        activity: WorkspaceActivityItem,
+    }
+    let items: Vec<_> = events.into_iter().filter_map(|event| {
+        let workspace_id = event.workspace_id.clone()?;
+        let (can_read, workspace_name) = scopes.get(&workspace_id)?;
+        Some(HomeItem { workspace_id, workspace_name, activity: map_event(event, &names, *can_read) })
+    }).collect();
+    Ok(success(serde_json::json!({"items": items, "total": total})))
 }
 
 pub async fn list_workflow(
@@ -204,6 +259,7 @@ pub async fn list_workflow(
 #[derive(Deserialize)]
 pub struct UpdateStreamQuery {
     workspace_id: Option<WorkspaceId>,
+    workflow_id: Option<crate::shared::types::id::WorkflowId>,
 }
 
 pub async fn stream(
@@ -221,7 +277,7 @@ pub async fn stream(
     };
     use futures_util::StreamExt;
     use std::time::Duration;
-    use tokio::time::{Instant, timeout, timeout_at};
+    use tokio::time::{Instant, timeout};
 
     let user = authenticated_user(&state, &headers).await?;
     let actor = user.id;
@@ -242,27 +298,45 @@ pub async fn stream(
         })?;
     let cursor = timeout(
         Duration::from_secs(5),
-        state.audit.watch_updates(actor, workspace),
+        state.audit.watch_updates(actor, workspace, query.workflow_id),
     )
     .await
     .map_err(|_| audit_unavailable())?
     .map_err(|_| audit_unavailable())?;
     let deadline = Instant::now() + Duration::from_secs(300);
+    let workflow = query.workflow_id.filter(|_| workspace.is_some());
+    let previews = workflow.map(|_| state.parameter_previews.subscribe());
     let events = futures_util::stream::unfold(
-        (cursor, state, headers, permit, true),
-        move |(mut cursor, state, headers, permit, ready)| async move {
+        (cursor, previews, state, headers, permit, true),
+        move |(mut cursor, mut previews, state, headers, permit, ready)| async move {
             if ready {
                 return Some((
                     Ok::<_, std::convert::Infallible>(Event::default().event("ready").data("{}")),
-                    (cursor, state, headers, permit, false),
+                    (cursor, previews, state, headers, permit, false),
                 ));
             }
-            while let Ok(Some(Ok(topic))) = timeout_at(deadline, cursor.next()).await {
-                if authenticated_user(&state, &headers).await.is_err() {
-                    return None;
-                }
-                let Some(topic) = topic else { continue };
-                if topic != UpdateTopic::Inbox {
+            loop {
+                let topic = tokio::select! {
+                    _ = tokio::time::sleep_until(deadline) => return None,
+                    next = cursor.next() => match next {
+                        Some(Ok(Some(topic))) => topic,
+                        Some(Ok(None)) => continue,
+                        _ => return None,
+                    },
+                    next = async {
+                        match &mut previews {
+                            Some(receiver) => receiver.recv().await,
+                            None => std::future::pending().await,
+                        }
+                    } => match next {
+                        Ok(preview) if Some(preview.workspace_id) == workspace
+                            && Some(preview.workflow_id) == workflow && preview.actor_id != actor =>
+                            UpdateTopic::ParameterPreview(preview),
+                        _ => continue,
+                    },
+                };
+                if authenticated_user(&state, &headers).await.is_err() { return None; }
+                if !matches!(&topic, UpdateTopic::Inbox) {
                     let Some(workspace) = workspace else { continue };
                     let Some(scope) = state
                         .workspace_repository
@@ -273,15 +347,21 @@ pub async fn stream(
                     else {
                         continue;
                     };
-                    let permission = match topic {
+                    let permission = match &topic {
                         UpdateTopic::Webhooks => Some(WorkspacePermission::PublishWorkflows),
-                        UpdateTopic::Executions => Some(WorkspacePermission::ReadWorkflows),
+                        UpdateTopic::Executions | UpdateTopic::CanvasUpdated(_) => Some(WorkspacePermission::ReadWorkflows),
+                        UpdateTopic::ParameterPreview(_) => Some(WorkspacePermission::UpdateWorkflows),
                         _ => None,
                     };
                     if permission.is_some_and(|permission| !scope.can(actor, permission)) {
                         continue;
                     }
-                    if topic == UpdateTopic::Tasks
+                    if matches!(&topic, UpdateTopic::ParameterPreview(_))
+                        && !scope.can(actor, WorkspacePermission::ReadWorkflows)
+                    {
+                        continue;
+                    }
+                    if matches!(&topic, UpdateTopic::Tasks)
                         && ![
                             WorkspacePermission::WorkTasks,
                             WorkspacePermission::ReviewTasks,
@@ -293,13 +373,18 @@ pub async fn stream(
                         continue;
                     }
                 }
-                let data = serde_json::json!({"topic": topic}).to_string();
+                let event = match topic {
+                    UpdateTopic::CanvasUpdated(update) => Event::default()
+                        .event("canvas_update").data(serde_json::json!(update).to_string()),
+                    UpdateTopic::ParameterPreview(preview) => Event::default()
+                        .event("parameter_preview").data(serde_json::json!(preview).to_string()),
+                    topic => Event::default().event("update").data(serde_json::json!({"topic": topic}).to_string()),
+                };
                 return Some((
-                    Ok(Event::default().event("update").data(data)),
-                    (cursor, state, headers, permit, false),
+                    Ok(event),
+                    (cursor, previews, state, headers, permit, false),
                 ));
             }
-            None
         },
     );
     let mut response = Sse::new(events)
@@ -346,22 +431,28 @@ async fn describe_events(
     events: Vec<AuditEvent>,
     can_read_workflows: bool,
 ) -> Result<Vec<WorkspaceActivityItem>, ApiError> {
+    let names = activity_actor_names(state, &events).await?;
+    Ok(events
+        .into_iter()
+        .map(|event| map_event(event, &names, can_read_workflows))
+        .collect())
+}
+
+async fn activity_actor_names(
+    state: &AppState,
+    events: &[AuditEvent],
+) -> Result<HashMap<String, String>, ApiError> {
     let user_ids: Vec<UserId> = events
         .iter()
         .filter_map(|event| event.actor.id.as_deref()?.parse().ok())
         .collect();
-    let names: HashMap<String, String> = state
+    Ok(state
         .user_repository
         .find_by_ids(&user_ids)
         .await
         .map_err(|_| audit_unavailable())?
         .into_iter()
         .map(|user| (user.id.to_string(), user.name))
-        .collect();
-
-    Ok(events
-        .into_iter()
-        .map(|event| map_event(event, &names, can_read_workflows))
         .collect())
 }
 

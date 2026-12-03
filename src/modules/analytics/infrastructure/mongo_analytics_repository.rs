@@ -1,4 +1,3 @@
-use crate::modules::workflow::infrastructure::bson_models::WorkflowDocument;
 use crate::modules::workspace::infrastructure::bson_models::WorkspaceDocument;
 use crate::{
     modules::{
@@ -48,12 +47,16 @@ impl MongoAnalyticsRepository {
         include_nodes: bool,
     ) -> Result<(WorkspaceId, Vec<Document>), Error> {
         let workspace_id = if let Some(workflow) = workflow {
+            #[derive(serde::Deserialize)]
+            struct WorkflowScope {
+                workspace_id: WorkspaceId,
+            }
             let parent = self
                 .database
-                .collection::<WorkflowDocument>("workflows")
+                .collection::<WorkflowScope>("workflows")
                 .find_one(doc! {"id":workflow.to_string(),"deleted":false})
+                .projection(doc! {"workspace_id": 1, "_id": 0})
                 .await
-                .map(|record| record.map(WorkflowDocument::into_domain))
                 .map_err(storage)?
                 .ok_or(Error::NotFound)?;
             if workspace.is_some_and(|id| id != parent.workspace_id) {
@@ -113,6 +116,7 @@ impl MongoAnalyticsRepository {
                 "nodes.status",
                 "nodes.started_at",
                 "nodes.finished_at",
+                "nodes.reused_from",
             ] {
                 projection.insert(field, 1);
             }
@@ -179,7 +183,16 @@ impl AnalyticsRepository for MongoAnalyticsRepository {
             doc! {"$group":group},
             doc! {"$sort":{"_id.version":1,"_id.source_revision":1,"_id.node_id":1}},
             doc! {"$limit":1001_i64},
-            doc! {"$lookup":{"from":definitions,"let":{"version":value,"node":"$_id.node_id"},"pipeline":[{"$match":{"workspace_id":workspace_id.to_string(),"workflow_id":workflow.to_string(),"$expr":{"$and":[{"$eq":[field,"$$version"]},{"$in":["$$node","$nodes.id"]}]}}},{"$limit":1},{"$unwind":"$nodes"},{"$match":{"$expr":{"$eq":["$nodes.id","$$node"]}}},{"$project":{"_id":0,"name":"$nodes.name","node_type":"$nodes.node_type","node_type_version":"$nodes.node_type_version"}}],"as":"_definition"}},
+            doc! {"$lookup":{
+                "from":definitions,"let":{"version":value,"node":"$_id.node_id"},
+                "pipeline":[
+                    {"$match":{"workspace_id":workspace_id.to_string(),"workflow_id":workflow.to_string(),
+                        "$expr":{"$and":[{"$eq":[field,"$$version"]},{"$in":["$$node","$nodes.id"]}]}}},
+                    {"$limit":1},
+                    {"$project":{"_id":0,"node":{"$arrayElemAt":["$nodes",{"$indexOfArray":["$nodes.id","$$node"]}]}}},
+                    {"$project":{"name":"$node.name","node_type":"$node.node_type","node_type_version":"$node.node_type_version"}}
+                ],"as":"_definition"
+            }},
             doc! {"$set":{"version":"$_id.version","source_revision":"$_id.source_revision","node_id":"$_id.node_id","node_name":{"$ifNull":[{"$arrayElemAt":["$_definition.name",0]},null]},"node_type":{"$ifNull":[{"$arrayElemAt":["$_definition.node_type",0]},null]},"node_type_version":{"$ifNull":[{"$arrayElemAt":["$_definition.node_type_version",0]},null]},"failure_rate":{"$cond":[{"$gt":[{"$add":["$completed_runs","$failed_runs"]},0]},{"$divide":["$failed_runs",{"$add":["$completed_runs","$failed_runs"]}]},null]}}},
             doc! {"$unset":["_id","_definition"]},
         ]);

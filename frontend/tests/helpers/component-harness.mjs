@@ -15,7 +15,7 @@ const pureComponents = new Set(['FormFeedback', 'ExecutionDetails', 'FilterCheck
 
 // Evaluate actual imported utilities/services against each test's API stub.
 // Stateful child dialogs stay opaque; pure shared components are rendered below.
-export async function mount(file, name, props, api = async () => { throw new Error('Unexpected API request') }, { apiStream } = {}) {
+export async function mount(file, name, props, api = async () => { throw new Error('Unexpected API request') }, { apiStream, args = (value) => [value] } = {}) {
   let index = 0
   const slots = []
   const effects = []
@@ -42,6 +42,9 @@ export async function mount(file, name, props, api = async () => { throw new Err
       const id = index++
       if (!slots[id] || deps.some((value, i) => !Object.is(value, slots[id].deps[i]))) slots[id] = { deps, value: fn() }
       return slots[id].value
+    },
+    useLayoutEffect(fn, deps) {
+      hooks.useEffect(fn, deps)
     },
     useCallback(fn, deps) {
       return hooks.useMemo(() => fn, deps)
@@ -90,7 +93,7 @@ export async function mount(file, name, props, api = async () => { throw new Err
     return values
   }
   const component = (await load(path.resolve(sourceRoot, file), true))[name]
-  const render = () => { index = 0; return component(props) }
+  const render = () => { index = 0; return component(...args(props)) }
   async function flush() {
     render()
     while (effects.length) effects.shift()()

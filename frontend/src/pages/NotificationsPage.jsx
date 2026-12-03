@@ -81,7 +81,7 @@ export function NotificationsPage({
   if (readFilter !== 'all') query.set('read', String(readFilter === 'read'))
   if (timeFilter !== 'all') query.set('period', timeFilter)
   const path = query.size ? `/api/notifications?${query}` : '/api/notifications'
-  const cacheRevision = `${revision}:${page === 1 ? liveRevision : 0}`
+  const cacheRevision = `${revision}:${liveRevision}`
   const { items: visibleItems, total, loading, error: listError } = useServerPage(path, page, pageSize, cacheRevision)
   const pageCount = Math.max(1, Math.ceil(total / pageSize))
   useEffect(() => {

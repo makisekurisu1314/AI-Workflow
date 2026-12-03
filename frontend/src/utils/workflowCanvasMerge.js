@@ -75,3 +75,15 @@ export function mergeDraftCanvas(base, local, remote) {
   return { canvas: { ...remote, nodes, edges }, conflicts }
 }
 
+export function applyRemoteCanvasPositions(base, update) {
+  if (!base?.workflow || base.workflow.id !== update?.workflow_id ||
+    update.revision !== base.workflow.revision + 1 || !Array.isArray(update.positions)) return null
+  const positions = new Map(update.positions.map(({ id, position }) => [id, position]))
+  if (positions.size !== base.nodes.length ||
+    base.nodes.some(({ id }) => !Number.isFinite(positions.get(id)?.x) || !Number.isFinite(positions.get(id)?.y))) return null
+  return {
+    ...base,
+    workflow: { ...base.workflow, revision: update.revision },
+    nodes: base.nodes.map((node) => ({ ...node, position: positions.get(node.id) })),
+  }
+}

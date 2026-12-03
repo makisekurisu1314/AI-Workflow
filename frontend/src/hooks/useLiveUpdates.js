@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { apiStream } from '../api'
 
 const topics = ['inbox', 'activity', 'executions', 'dashboard', 'tasks', 'workflows', 'members', 'credentials', 'webhooks']
@@ -10,14 +10,34 @@ const related = {
 }
 const workspaceTopics = topics.filter((topic) => topic !== 'inbox')
 
-export function useLiveUpdates({ userId, workspaceId }) {
+const workspaceViewTopics = {
+  dashboard: ['dashboard', 'activity', 'workflows', 'members'],
+  workflows: ['workflows', 'executions', 'activity', 'webhooks'],
+  tasks: ['tasks', 'executions', 'members'],
+  activity: ['activity'],
+  members: ['members'],
+  credentials: ['credentials'],
+  settings: [],
+  notifications: [],
+  editor: ['workflows', 'executions', 'activity', 'webhooks'],
+}
+
+export function useLiveUpdates({ userId, workspaceId, workflowId, view, onParameterPreview }) {
   const [result, setResult] = useState({})
+  const [canvasEvent, setCanvasEvent] = useState(null)
+  const viewRef = useRef(view)
+  viewRef.current = view
+  const previewCallback = useRef(onParameterPreview)
+  previewCallback.current = onParameterPreview
 
   useEffect(() => {
     if (!userId) return undefined
     const controller = new AbortController()
     const { signal } = controller
-    const query = workspaceId ? `?${new URLSearchParams({ workspace_id: workspaceId })}` : ''
+    const params = new URLSearchParams()
+    if (workspaceId) params.set('workspace_id', workspaceId)
+    if (workspaceId && workflowId) params.set('workflow_id', workflowId)
+    const query = params.size ? `?${params}` : ''
     const pending = new Set()
     let flushTimer
     let reconnectTimer
@@ -26,7 +46,7 @@ export function useLiveUpdates({ userId, workspaceId }) {
     function enqueue(changed) {
       if (signal.aborted) return
       changed.forEach((topic) => pending.add(topic))
-      if (document.visibilityState === 'hidden' || flushTimer) return
+      if (!pending.size || document.visibilityState === 'hidden' || flushTimer) return
       flushTimer = setTimeout(() => {
         flushTimer = undefined
         if (signal.aborted || document.visibilityState === 'hidden') return
@@ -41,7 +61,7 @@ export function useLiveUpdates({ userId, workspaceId }) {
     }
 
     function catchUp() {
-      enqueue(workspaceId ? topics : ['inbox'])
+      enqueue(workspaceId ? ['inbox', ...(workspaceViewTopics[viewRef.current] || workspaceTopics)] : ['inbox'])
     }
 
     async function connect() {
@@ -62,11 +82,26 @@ export function useLiveUpdates({ userId, workspaceId }) {
             if (name === 'ready') {
               connected = true
               catchUp()
-            } else if (name === 'update') {
+            } else if (name === 'update' || name === 'canvas_update' || name === 'parameter_preview') {
               const data = event.match(/^data: *([^\r\n]+)/m)?.[1]
               if (!data) continue
               try {
-                const { topic } = JSON.parse(data)
+                const eventData = JSON.parse(data)
+                if (name === 'parameter_preview') {
+                  if (!signal.aborted && workflowId && eventData.workflow_id === workflowId && eventData.actor_id !== userId) {
+                    previewCallback.current?.(eventData)
+                  }
+                  continue
+                }
+                if (name === 'canvas_update') {
+                  if (workspaceId && workflowId && eventData.workflow_id === workflowId) {
+                    setCanvasEvent((current) => current?.workspaceId === workspaceId
+                      && current.event.workflow_id === workflowId && current.event.revision >= eventData.revision
+                      ? current : { workspaceId, event: eventData })
+                  }
+                  continue
+                }
+                const { topic } = eventData
                 if (topic === 'inbox') enqueue(['inbox'])
                 else if (workspaceId && Object.hasOwn(related, topic)) enqueue(related[topic])
                 else if (workspaceId && workspaceTopics.includes(topic)) enqueue([topic])
@@ -90,7 +125,9 @@ export function useLiveUpdates({ userId, workspaceId }) {
       if (!connected && document.visibilityState !== 'hidden') catchUp()
     }, 15000)
     function onVisible() {
-      if (document.visibilityState !== 'hidden') catchUp()
+      if (document.visibilityState === 'hidden') return
+      if (connected) enqueue([])
+      else catchUp()
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => {
@@ -100,7 +137,10 @@ export function useLiveUpdates({ userId, workspaceId }) {
       clearInterval(fallback)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [userId, workspaceId])
+  }, [userId, workspaceId, workflowId])
 
-  return result.workspaceId === workspaceId ? result.revisions || {} : {}
+  const revisions = result.workspaceId === workspaceId ? result.revisions : undefined
+  const canvasUpdate = canvasEvent && canvasEvent.workspaceId === workspaceId && canvasEvent.event.workflow_id === workflowId
+    ? canvasEvent.event : undefined
+  return canvasUpdate ? { ...revisions, canvasUpdate } : revisions || {}
 }

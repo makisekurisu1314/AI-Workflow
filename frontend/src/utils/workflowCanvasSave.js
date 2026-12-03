@@ -1,3 +1,5 @@
+import { sameCanvasValue } from './workflowCanvasGeometry.js'
+
 const ulidAlphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 
 export function newCanvasId() {
@@ -68,4 +70,40 @@ export function prepareCanvasSave(canvas, revision) {
     target_node_id: nodeId(edge.target_node_id),
   }))
   return { body: { revision, nodes, edges }, nodeId, edgeId }
+}
+export async function savePendingCanvas(persist, pendingSave, hasConflicts) {
+  let retries = 0
+  do {
+    pendingSave.current = false
+    const result = await persist(retries)
+    if (result === 'rebased' && retries < 2) {
+      retries += 1
+      continue
+    }
+    if (result !== true) return false
+    if (!pendingSave.current) return true
+    retries = 0
+  } while (!hasConflicts())
+  return false
+}
+export function prepareParameterSave(base, desired) {
+  if (!base || base.nodes.length !== desired.nodes.length || !sameCanvasValue(base.edges, desired.edges)) return null
+  const fields = []
+  for (const [index, node] of desired.nodes.entries()) {
+    const old = base.nodes[index]
+    if (old.id !== node.id || old.name !== node.name || old.node_type !== node.node_type ||
+      old.node_type_version !== node.node_type_version || !sameCanvasValue(old.position, node.position)) return null
+    if (old === node) continue
+    const keys = new Set([old.setting, old.bindings, node.setting, node.bindings].flatMap((group) => Object.keys(group || {})))
+    for (const field of keys) {
+      const value = node.setting?.[field]
+      const binding = node.bindings?.[field]
+      if (sameCanvasValue(old.setting?.[field], value) && sameCanvasValue(old.bindings?.[field], binding)) continue
+      fields.push({
+        node_id: node.id, field,
+        change: binding !== undefined ? { bind: binding } : value !== undefined ? { set: value } : 'unset',
+      })
+    }
+  }
+  return fields.length && fields.length <= 64 ? { revision: base.workflow.revision, fields } : null
 }

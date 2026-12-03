@@ -66,6 +66,7 @@ export function WorkflowTextEditor({
   const restoringFocus = useRef(false)
   const cancelInlineEdit = useRef(null)
   const suggestionRange = useRef(null)
+  const emitted = useRef(null)
 
   function chipLabel(part) {
     if (part.source === 'input') return part.field + (part.pointer || '')
@@ -144,6 +145,9 @@ export function WorkflowTextEditor({
   useEffect(() => {
     const element = editor.current
     if (!element || composing.current) return
+    if (emitted.current && emitted.current.value === value && emitted.current.binding === binding &&
+      emitted.current.readOnly === readOnly) return
+    emitted.current = null
     const parts = textEditorParts(value, binding)
     if (JSON.stringify(readParts(element)) === JSON.stringify(parts)) return
     element.replaceChildren(...parts.map((part) =>
@@ -155,7 +159,9 @@ export function WorkflowTextEditor({
   }, [value, binding, readOnly])
 
   function emitChange() {
-    onChange(...textEditorValue(readParts(editor.current), binding))
+    const [nextValue, nextBinding] = textEditorValue(readParts(editor.current), binding)
+    emitted.current = { value: nextValue, binding: nextBinding, readOnly }
+    onChange(nextValue, nextBinding)
   }
 
   function rememberCaret() {

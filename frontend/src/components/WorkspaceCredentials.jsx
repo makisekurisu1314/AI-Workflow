@@ -1,5 +1,5 @@
 import { ConfirmationDialog } from './ConfirmationDialog'
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { listById } from '../services/listById'
 import { api } from '../api'
 import { LoadingState } from './LoadingState'
@@ -53,7 +53,10 @@ const credentialServices = {
 export default function WorkspaceCredentials({ workspaceId, canManage, liveRevision }) {
   const [credentials, setCredentials] = useState([])
   const [oauthProviders, setOauthProviders] = useState([])
-  const [aiConnections, setAiConnections] = useState([])
+  const [aiConnections, setAiConnections] = useState(null)
+  const [aiConnectionsLoading, setAiConnectionsLoading] = useState(true)
+  const [aiConnectionsError, setAiConnectionsError] = useState('')
+  const aiConnectionsRequest = useRef(null)
   const [aiProviders, setAiProviders] = useState([])
   const [aiDefaults, setAiDefaults] = useState(null)
   const [platformDefault, setPlatformDefault] = useState(null)
@@ -76,15 +79,36 @@ export default function WorkspaceCredentials({ workspaceId, canManage, liveRevis
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
+  const loadAiConnections = useCallback(async () => {
+    aiConnectionsRequest.current?.abort()
+    const controller = new AbortController()
+    aiConnectionsRequest.current = controller
+    setAiConnectionsLoading(true)
+    try {
+      const rows = await api(`/api/workspaces/${encodeURIComponent(workspaceId)}/ai/connections`, {
+        signal: controller.signal,
+      })
+      if (!Array.isArray(rows)) throw new Error('The server returned an invalid connection list.')
+      if (controller.signal.aborted) return
+      setAiConnections(rows)
+      setAiConnectionsError('')
+    } catch (err) {
+      if (controller.signal.aborted) return
+      setAiConnectionsError(err.status === 403
+        ? 'Your workspace role does not have access to AI connections.'
+        : err.message || 'The server did not provide a connection list.')
+    } finally {
+      if (!controller.signal.aborted) setAiConnectionsLoading(false)
+    }
+  }, [workspaceId])
+
   const load = useCallback(async () => {
     setLoading(true)
+    const aiRequest = loadAiConnections()
     try {
-      const [rows, aiRows, providerData, defaults, oauthData] =
+      const [rows, providerData, defaults, oauthData] =
         await Promise.all([
           listById(`/api/workspaces/${encodeURIComponent(workspaceId)}/credentials`),
-          api(
-            `/api/workspaces/${encodeURIComponent(workspaceId)}/ai/connections`,
-          ).catch(() => []),
           api('/api/ai/providers').catch(() => ({ providers: [] })),
           api(
             `/api/workspaces/${encodeURIComponent(workspaceId)}/ai/defaults`,
@@ -92,7 +116,6 @@ export default function WorkspaceCredentials({ workspaceId, canManage, liveRevis
           api('/api/oauth/providers').catch(() => []),
         ])
       setCredentials(rows || [])
-      setAiConnections(aiRows || [])
       setAiProviders(providerData?.providers || [])
       setAiDefaults(defaults)
       setPlatformDefault(providerData?.platform_default || null)
@@ -103,11 +126,13 @@ export default function WorkspaceCredentials({ workspaceId, canManage, liveRevis
       setError(err.message)
     } finally {
       setLoading(false)
+      await aiRequest
     }
-  }, [workspaceId])
+  }, [workspaceId, loadAiConnections])
 
   useEffect(() => {
-    load()
+    void load()
+    return () => aiConnectionsRequest.current?.abort()
   }, [load])
 
   useEffect(() => {
@@ -307,7 +332,7 @@ export default function WorkspaceCredentials({ workspaceId, canManage, liveRevis
         },
       )
       setAiDefaults(updated)
-      const selected = aiConnections.find((item) => item.id === connectionId)
+      const selected = aiConnections?.find((item) => item.id === connectionId)
       setNotice(
         connectionId
           ? `"${selected?.name || 'AI connection'}" is now the workspace default.`
@@ -662,9 +687,22 @@ export default function WorkspaceCredentials({ workspaceId, canManage, liveRevis
         )}
         <div className="reference-card credentials-list-card">
           <h3>AI connections</h3>
-          {showLoading ? (
-            <LoadingState label="Loading connections…" />
-          ) : aiConnections.length || platformDefault?.enabled ? (
+          {aiConnectionsError && (
+            <div className="ai-connections-load-feedback">
+              <p className="credentials-message is-error" role="alert">
+                Could not load AI connections. {aiConnectionsError}
+                {!!aiConnections?.length && ' Showing the last loaded list.'}
+              </p>
+              <button type="button" className="button button-outline button-compact"
+                disabled={aiConnectionsLoading} onClick={loadAiConnections}>
+                {aiConnectionsLoading ? 'Retrying…' : 'Retry'}
+              </button>
+            </div>
+          )}
+          {!aiConnectionsError && aiConnections === null && aiConnectionsLoading && (
+            <LoadingState label="Loading AI connections…" />
+          )}
+          {(!!aiConnections?.length || platformDefault?.enabled) ? (
             <div className="credential-list">
               {platformDefault?.enabled &&
                 (() => {
@@ -703,7 +741,7 @@ export default function WorkspaceCredentials({ workspaceId, canManage, liveRevis
                     </div>
                   )
                 })()}
-              {aiConnections.map((item) => (
+              {aiConnections?.map((item) => (
                 <div className="credential-row" key={item.id}>
                   <div>
                     <strong>{item.name}</strong>
@@ -752,7 +790,7 @@ export default function WorkspaceCredentials({ workspaceId, canManage, liveRevis
                 </div>
               ))}
             </div>
-          ) : (
+          ) : !loading && !aiConnectionsLoading && !aiConnectionsError && aiConnections?.length === 0 && (
             <p className="muted">No AI connections yet.</p>
           )}
         </div>

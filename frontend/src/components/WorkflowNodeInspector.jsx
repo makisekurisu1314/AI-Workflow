@@ -1,6 +1,6 @@
 import { FormFeedback } from './FormFeedback'
 import { roundCoordinateUp } from '../utils/workflowGraph'
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { listById } from '../services/listById'
 import { api } from '../api'
 import { Icon } from './Icon'
@@ -10,8 +10,9 @@ import { getSchedulePreview } from '../utils/schedulePreview'
 import { WorkflowTextEditor } from './WorkflowTextEditor'
 import { WorkflowDataPreview } from './WorkflowDataPreview'
 import { outputMayBeUnavailable } from '../utils/workflowRunInputs'
-import { matchesDataReference } from '../utils/workflowTextReferences'
+import { matchesDataReference, textReferenceExpression } from '../utils/workflowTextReferences'
 import { useDismissableLayer } from '../hooks/useDismissableLayer'
+import { useParameterPreview } from '../hooks/useParameterPreview'
 
 function isMessageField(nodeType, field) {
   return ['body', 'message', 'subject', 'title', 'description', 'prompt', 'instruction'].includes(field) ||
@@ -145,6 +146,8 @@ export function WorkflowNodeInspector({
   canUseCredentials = false,
   canListAiConnections = false,
   flushPendingRef,
+  previewEvents,
+  onCommit,
   onToggle,
   onClose,
   onSave,
@@ -175,6 +178,10 @@ export function WorkflowNodeInspector({
   const autoSaveTimer = useRef(null)
   const latestSave = useRef(null)
   const pendingConfiguration = useRef(false)
+  const editRevision = useRef(0)
+  const changedFields = useRef(new Set())
+  const changedMetadata = useRef(false)
+  const formBaseline = useRef(null)
   const formRef = useRef(null)
 
   useDismissableLayer({
@@ -332,32 +339,38 @@ export function WorkflowNodeInspector({
   )
   const requiredIssueKeys = new Set(requiredIssues.map((field) => field.key))
 
-  const upstreamIds = new Set()
-  const pendingIds = [node?.id]
-  while (pendingIds.length) {
-    const targetId = pendingIds.pop()
+  const nodeId = node?.id
+  const { previews, publish: publishPreview } = useParameterPreview(previewEvents, workflowId, nodeId, !readOnly)
+  const upstreamOutputs = useMemo(() => {
+    if (!nodeId) return []
+    const sourcesByTarget = new Map()
     for (const edge of edges) {
-      if (
-        edge.target_node_id === targetId &&
-        !upstreamIds.has(edge.source_node_id)
-      ) {
-        upstreamIds.add(edge.source_node_id)
-        pendingIds.push(edge.source_node_id)
+      const sources = sourcesByTarget.get(edge.target_node_id) || new Set()
+      sources.add(edge.source_node_id)
+      sourcesByTarget.set(edge.target_node_id, sources)
+    }
+    const upstreamIds = new Set()
+    const pendingIds = [nodeId]
+    while (pendingIds.length) {
+      for (const sourceId of sourcesByTarget.get(pendingIds.pop()) || []) {
+        if (upstreamIds.has(sourceId)) continue
+        upstreamIds.add(sourceId)
+        pendingIds.push(sourceId)
       }
     }
-  }
-  const upstreamOutputs = nodes
+    return nodes
     .filter(
       (sourceNode) =>
-        sourceNode.id !== node?.id && upstreamIds.has(sourceNode.id),
+        sourceNode.id !== nodeId && upstreamIds.has(sourceNode.id),
     )
     .flatMap((sourceNode) => {
-      const mayBeUnavailable = outputMayBeUnavailable(nodes, edges, sourceNode.id, node.id)
       const sourceDefinition = nodeDefinitions.find(
         (item) =>
           item.node_type === sourceNode.node_type &&
           item.version === sourceNode.node_type_version,
       )
+      if (!sourceDefinition?.data_outputs?.length) return []
+      const mayBeUnavailable = outputMayBeUnavailable(nodes, edges, sourceNode.id, nodeId)
       return (sourceDefinition?.data_outputs || [])
         .map((output) => ({
           value: JSON.stringify([sourceNode.id, output.key]),
@@ -369,16 +382,28 @@ export function WorkflowNodeInspector({
             ? sourceNode.setting?.schema
             : sourceDefinition?.output_schema?.properties?.[output.key],
           nodeName: sourceNode.name || sourceDefinition?.name || sourceNode.node_type,
-          direct: edges.some((edge) =>
-            edge.target_node_id === node?.id && edge.source_node_id === sourceNode.id,
-          ),
+          direct: sourcesByTarget.get(nodeId)?.has(sourceNode.id) ?? false,
         }))
     })
+  }, [nodeId, nodes, edges, nodeDefinitions])
   useEffect(() => {
     if (!node) return
-    setName(node.name || '')
-    setPosition(node.position || { x: 20, y: 20 })
-    setValues(initialValues(node, definition))
+    if (formBaseline.current?.id === node.id && pendingConfiguration.current) return
+    if (formBaseline.current?.id !== node.id) {
+      clearTimeout(autoSaveTimer.current)
+      autoSaveTimer.current = null
+      pendingConfiguration.current = false
+      changedFields.current.clear()
+      changedMetadata.current = false
+      editRevision.current += 1
+    }
+    const nextName = node.name || ''
+    const nextPosition = node.position || { x: 20, y: 20 }
+    const nextValues = initialValues(node, definition)
+    formBaseline.current = { id: node.id, name: nextName, position: nextPosition, values: nextValues }
+    setName(nextName)
+    setPosition(nextPosition)
+    setValues(nextValues)
     setBindingChanges({})
     setError('')
   }, [
@@ -412,8 +437,21 @@ export function WorkflowNodeInspector({
     return field.kind === 'string' && (canBindField(field) || Boolean(bindingFor(field.key)))
   }
 
-  function changeValue(key, value) {
+  function previewText(key, text) {
+    if (key !== credentialField &&
+      !/credential|connection|secret|password|token|api_key|private_key|authorization/i.test(key)) {
+      publishPreview.current?.(key, text)
+    }
+  }
+
+  function changeValue(key, value, schedule = true) {
     setValues((current) => ({ ...current, [key]: value }))
+    if (schedule) {
+      scheduleAutoSave(key)
+      if (typeof value === 'string' && definition?.fields?.some((field) => field.key === key && field.kind === 'string' && !field.choices?.length)) {
+        previewText(key, value)
+      }
+    }
   }
 
   function bindingFor(fieldKey) {
@@ -430,31 +468,41 @@ export function WorkflowNodeInspector({
 
   function changeBinding(fieldKey, binding) {
     setBindingChanges((current) => ({ ...current, [fieldKey]: binding }))
-    scheduleAutoSave()
+    scheduleAutoSave(fieldKey)
   }
 
-  async function save(event, selectedAiConnection) {
+  async function save(event, selectedAiConnection, { fields, commit = false } = {}) {
     event?.preventDefault()
     clearTimeout(autoSaveTimer.current)
     autoSaveTimer.current = null
-    if (readOnly || saving || !node) return false
+    if (readOnly || !node) return false
+    const revision = editRevision.current
+    const baseline = formBaseline.current
+    const keys = new Set(fields ?? changedFields.current)
+    const saveMetadata = !fields && (changedMetadata.current || keys.size === 0)
+    const allFields = !fields && keys.size === 0 && !changedMetadata.current
     pendingConfiguration.current = true
     setError('')
     try {
       const setting = { ...(node.setting || {}) }
       const bindings = { ...(node.bindings || {}) }
       for (const [fieldKey, binding] of Object.entries(bindingChanges)) {
+        if (!allFields && !keys.has(fieldKey)) continue
         if (binding) bindings[fieldKey] = binding
         else delete bindings[fieldKey]
       }
       if (selectedAiConnection !== undefined && canListAiConnections) delete bindings.connection
+      const currentValues = initialValues(node, definition)
       for (const field of definition?.fields || []) {
+        if (!allFields && !keys.has(field.key)) continue
         if (field.key === credentialField && !canUseCredentials) continue
         if (field.key === 'connection' && aiConnectionField && !canListAiConnections) continue
         if (Object.hasOwn(bindings, field.key)) continue
         const value = field.key === 'connection' && selectedAiConnection !== undefined
           ? selectedAiConnection
-          : values[field.key]
+          : baseline?.values[field.key] === values[field.key] && !Object.hasOwn(bindingChanges, field.key)
+            ? currentValues[field.key]
+            : values[field.key]
         // Missing parameters are valid in a draft; publication checks completeness.
         if (
           value === undefined ||
@@ -468,6 +516,7 @@ export function WorkflowNodeInspector({
         }
       }
       for (const [fieldKey, binding] of Object.entries(bindings)) {
+        if (!allFields && !keys.has(fieldKey)) continue
         if (binding.source === 'template') {
           if (binding.parts.length > 64) {
             setError('A text template can contain up to 64 parts. Remove a variable to continue.')
@@ -492,15 +541,31 @@ export function WorkflowNodeInspector({
         delete setting[fieldKey]
       }
       await onSave(node, {
-        name: name.trim(),
-        position: {
-          x: Number(position.x),
-          y: Number(position.y),
+        name: !saveMetadata || baseline?.name === name ? node.name : name.trim(),
+        position: !saveMetadata ? node.position : {
+          x: baseline?.position.x === position.x ? node.position?.x ?? Number(position.x) : Number(position.x),
+          y: baseline?.position.y === position.y ? node.position?.y ?? Number(position.y) : Number(position.y),
         },
         setting,
         bindings,
       })
-      pendingConfiguration.current = false
+      if (editRevision.current === revision) {
+        for (const field of keys) {
+          changedFields.current.delete(field)
+        }
+        if (saveMetadata) changedMetadata.current = false
+        pendingConfiguration.current = changedFields.current.size > 0 || changedMetadata.current
+        if (pendingConfiguration.current) {
+          autoSaveTimer.current = setTimeout(() => latestSave.current?.(null, undefined, { commit: true }), 600)
+        }
+      }
+      if (commit && await onCommit?.() && editRevision.current === revision) {
+        for (const field of keys) {
+          if (definition?.fields?.some((item) => item.key === field && item.kind === 'string' && !item.choices?.length)) {
+            previewText(field, null)
+          }
+        }
+      }
       return true
     } catch (err) {
       setError(err.message || 'Check the JSON values and try again.')
@@ -510,15 +575,19 @@ export function WorkflowNodeInspector({
 
   latestSave.current = save
 
-  function scheduleAutoSave() {
+  function scheduleAutoSave(field) {
+    if (field) changedFields.current.add(field)
+    else changedMetadata.current = true
+    editRevision.current += 1
     pendingConfiguration.current = true
     clearTimeout(autoSaveTimer.current)
-    autoSaveTimer.current = setTimeout(() => latestSave.current?.(), 600)
+    autoSaveTimer.current = setTimeout(() => latestSave.current?.(null, undefined, { commit: true }), 600)
   }
 
   useEffect(() => {
     if (!flushPendingRef) return
     const flush = () => pendingConfiguration.current ? latestSave.current?.() : true
+    flush.hasPending = () => pendingConfiguration.current
     flushPendingRef.current = flush
     return () => {
       if (flushPendingRef.current === flush) flushPendingRef.current = null
@@ -630,10 +699,9 @@ export function WorkflowNodeInspector({
           ref={formRef}
           className="workflow-inspector-form"
           noValidate
-          inert={saving || undefined}
           onSubmit={save}
-          onChange={(event) => {
-            if (event.target.name !== 'ai-connection') scheduleAutoSave()
+          onChange={() => {
+            if (activeTab === 'settings') scheduleAutoSave()
           }}
           onBlur={(event) => {
             if (
@@ -641,7 +709,7 @@ export function WorkflowNodeInspector({
               !dataTree.current?.contains(event.relatedTarget) &&
               autoSaveTimer.current
             ) {
-              latestSave.current?.()
+              latestSave.current?.(null, undefined, { commit: true })
             }
           }}
         >
@@ -662,8 +730,16 @@ export function WorkflowNodeInspector({
                   const boundOutput = outputBindingFor(binding)
                   const currentOutput = upstreamOutputs.find((output) => output.value === boundOutput)
                   const selectedSource = boundOutput || (binding ? 'existing' : '')
+                  const remote = Object.values(previews[field.key] || {}).at(-1)
+                  const hasLocalEdit = changedFields.current.has(field.key)
                   return (
-                    <div className="workflow-parameter" key={field.key}>
+                    <div className="workflow-parameter" key={field.key} onBlur={(event) => {
+                      if (changedFields.current.has(field.key) &&
+                        !event.currentTarget.contains(event.relatedTarget) &&
+                        !dataTree.current?.contains(event.relatedTarget)) {
+                        void latestSave.current?.(null, undefined, { fields: [field.key], commit: true })
+                      }
+                    }}>
                       <label
                         className={
                           'form-field ' +
@@ -727,8 +803,8 @@ export function WorkflowNodeInspector({
                             value={values[field.key] ?? ''}
                             onChange={(event) => {
                               const connection = event.target.value
-                              changeValue(field.key, connection)
-                              void save(null, connection)
+                              changeValue(field.key, connection, false)
+                              void save(null, connection, { fields: ['connection'], commit: true })
                             }}
                           >
                             <option value="">
@@ -875,7 +951,7 @@ export function WorkflowNodeInspector({
                               matchesDataReference(query, JSON.parse(output.value)[1], output.label, 'node_output'),
                             ) && !Object.keys(workflowInputs).some((name) => matchesDataReference(query, name, '', 'input')))
                               return false
-                            if (query) setDataPicker({ query, position: pickerPosition() })
+                            if (query) setDataPicker({ query, position: dataPicker?.position ?? pickerPosition() })
                             else setDataPicker((current) => current?.query ? null : current)
                             return true
                           }}
@@ -885,11 +961,21 @@ export function WorkflowNodeInspector({
                             return Boolean(item)
                           }}
                           onChange={(value, nextBinding) => {
-                            changeValue(field.key, value)
+                            changeValue(field.key, value, false)
                             changeBinding(field.key, nextBinding)
+                            const parts = nextBinding?.source === 'template' ? nextBinding.parts : nextBinding ? [nextBinding] : []
+                            previewText(field.key, parts.length
+                              ? parts.map((part) => part.source === 'literal' ? part.value : textReferenceExpression(part)).join('')
+                              : value)
                           }}
                         />
                       )}
+                      {remote && <div className="workflow-parameter-preview">
+                        <small role={hasLocalEdit ? 'status' : undefined}>
+                          {hasLocalEdit ? 'Another editor is changing this field. Your input is kept.' : 'Live preview from another editor'}
+                        </small>
+                        <output aria-live="off">{remote.text || 'Empty value'}</output>
+                      </div>}
                       {canBindTyped && (binding || (!readOnly && matchingOutputs.length > 0)) && (
                         <select
                           className="form-control form-control-compact"
@@ -1017,7 +1103,7 @@ export function WorkflowNodeInspector({
                 <span role="status">
                   {saving
                     ? 'Saving...'
-                    : 'Fields update the draft automatically. Click Save in the workflow toolbar to save your changes.'}
+                    : 'Parameters save when you pause or leave the field.'}
                 </span>
               </>
             )}

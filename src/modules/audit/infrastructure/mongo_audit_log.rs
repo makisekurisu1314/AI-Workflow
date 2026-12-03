@@ -69,7 +69,7 @@ impl MongoAuditLog {
             doc! { "context.request_id": 1, "occurred_at": -1 },
             doc! { "actor.id": 1, "occurred_at": -1 },
             doc! { "target.resource_type": 1, "target.id": 1, "occurred_at": -1 },
-            doc! { "workspace_id": 1, "occurred_at": -1 },
+            doc! { "workspace_id": 1, "occurred_at": -1, "id": -1 },
             doc! { "workspace_id": 1, "metadata.workflow_id": 1, "occurred_at": -1, "id": -1 },
             doc! { "action": 1, "occurred_at": -1 },
         ] {
@@ -540,9 +540,11 @@ impl AuditLog for MongoAuditLog {
         &self,
         actor: crate::shared::types::id::UserId,
         workspace: Option<crate::shared::types::id::WorkspaceId>,
+        workflow: Option<crate::shared::types::id::WorkflowId>,
     ) -> Result<UpdateStream, String> {
         use crate::modules::audit::domain::action;
         use mongodb::options::FullDocumentType;
+        let canvas_workflow = workflow.map(|workflow| workflow.to_string());
 
         let mut collections = vec!["notifications"];
         let mut sources = vec![doc! {
@@ -557,6 +559,16 @@ impl AuditLog for MongoAuditLog {
         }];
         if let Some(workspace) = workspace {
             let id = workspace.to_string();
+            if let Some(workflow) = workflow {
+                collections.push("workflows");
+                sources.push(doc! {
+                    "ns.coll": "workflows",
+                    "fullDocument.workspace_id": &id,
+                    "fullDocument.id": workflow.to_string(),
+                    "fullDocument.deleted": false,
+                    "updateDescription.updatedFields.canvas_update_revision": {"$exists": true},
+                });
+            }
             collections.extend(["audit_events", "executions", "tasks", "webhook_deliveries"]);
             sources.extend([
                 doc! {
@@ -584,15 +596,16 @@ impl AuditLog for MongoAuditLog {
         let cursor = self.database.watch().pipeline([
             doc! {"$match": {"ns.coll": {"$in": collections}, "operationType": {"$in": ["insert", "update", "replace"]}}},
             doc! {"$match": {"$or": sources}},
-            doc! {"$project": {"operationType": 1, "ns": 1, "fullDocument.action": 1}},
+            doc! {"$project": {"operationType": 1, "ns": 1, "fullDocument.action": 1,
+                "fullDocument.metadata.workflow_id": 1, "fullDocument.canvas_update": 1}},
         ])
         .full_document(FullDocumentType::UpdateLookup)
         .max_await_time(Duration::from_secs(10))
         .await.map_err(|_| "UPDATE_STREAM_UNAVAILABLE".to_owned())?;
 
         Ok(Box::pin(futures_util::stream::unfold(
-            cursor,
-            |mut cursor| async move {
+            (cursor, canvas_workflow),
+            |(mut cursor, canvas_workflow)| async move {
                 if !cursor.is_alive() {
                     return None;
                 }
@@ -607,6 +620,17 @@ impl AuditLog for MongoAuditLog {
                                 "executions" => UpdateTopic::Executions,
                                 "tasks" => UpdateTopic::Tasks,
                                 "webhook_deliveries" => UpdateTopic::Webhooks,
+                                "workflows" => UpdateTopic::CanvasUpdated(bson::deserialize_from_document(
+                                    event.full_document?
+                                        .get_document("canvas_update").ok()?.clone(),
+                                ).ok()?),
+                                "audit_events" if event.full_document.as_ref().is_some_and(|document| {
+                                    let Some(metadata) = document.get_document("metadata").ok() else { return false };
+                                    canvas_workflow.as_deref().is_some_and(|id| {
+                                        metadata.get_str("workflow_id").ok() == Some(id)
+                                            && document.get_str("action").ok() == Some(action::WORKFLOW_CANVAS_UPDATED)
+                                    })
+                                }) => UpdateTopic::Activity,
                                 "audit_events" => match event
                                     .full_document
                                     .as_ref()
@@ -640,7 +664,7 @@ impl AuditLog for MongoAuditLog {
                         })
                     })
                     .map_err(|_| "UPDATE_STREAM_UNAVAILABLE".to_owned());
-                Some((update, cursor))
+                Some((update, (cursor, canvas_workflow)))
             },
         )))
     }
@@ -687,47 +711,39 @@ impl AuditLog for MongoAuditLog {
 
     async fn workspace_activity_page(
         &self,
-        workspace_id: &str,
+        workspace_ids: &[String],
         action_prefix: Option<&str>,
-        page: u32,
+        page: Option<u32>,
         limit: u32,
     ) -> Result<(Vec<AuditEvent>, u64), String> {
-        let limit = i64::from(limit);
-        let pipeline = [
-            doc! {"$match": workspace_filter(workspace_id, action_prefix)},
-            doc! {"$facet": {
-                "items": [{"$sort": {"occurred_at": -1, "id": -1}}, {"$skip": i64::from(page - 1) * limit}, {"$limit": limit}],
-                "counts": [{"$count": "total"}]
-            }},
-        ];
-        #[derive(serde::Deserialize)]
-        struct Count {
-            total: u64,
+        let mut filter = workspace_filter("", action_prefix);
+        if let [workspace_id] = workspace_ids {
+            filter.insert("workspace_id", workspace_id);
+        } else {
+            filter.insert("workspace_id", doc! {"$in": workspace_ids});
         }
-        #[derive(serde::Deserialize)]
-        struct ActivityPage {
-            items: Vec<AuditEventDocument>,
-            counts: Vec<Count>,
-        }
-        let unavailable = |_| "AUDIT_STORAGE_UNAVAILABLE".to_owned();
-        let Some(result) = self
-            .collection
-            .aggregate(pipeline)
-            .max_time(std::time::Duration::from_secs(5))
-            .await
-            .map_err(unavailable)?
-            .try_next()
-            .await
-            .map_err(unavailable)?
-        else {
-            return Ok((vec![], 0));
+        let timeout = Duration::from_secs(5);
+        let offset = page.map_or(0, |page| u64::from(page - 1) * u64::from(limit));
+        let records = async {
+            self.collection.clone_with_type::<AuditEventDocument>()
+                .find(filter.clone())
+                .sort(doc! {"occurred_at": -1, "id": -1})
+                .skip(offset)
+                .limit(i64::from(limit))
+                .max_time(timeout)
+                .await?
+                .try_collect::<Vec<_>>()
+                .await
         };
-        let page: ActivityPage = bson::deserialize_from_document(result)
+        let count = async {
+            match page {
+                Some(_) => self.collection.count_documents(filter.clone()).max_time(timeout).await,
+                None => Ok(0),
+            }
+        };
+        let (records, total) = tokio::try_join!(records, count)
             .map_err(|_| "AUDIT_STORAGE_UNAVAILABLE".to_owned())?;
-        Ok((
-            page.items.into_iter().map(Into::into).collect(),
-            page.counts.first().map_or(0, |count| count.total),
-        ))
+        Ok((records.into_iter().map(Into::into).collect(), total))
     }
 
     async fn record(&self, event: &AuditEvent) -> Result<(), String> {

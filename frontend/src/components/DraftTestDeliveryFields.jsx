@@ -31,9 +31,13 @@ export function DraftTestDeliveryFields({ plan, value, onChange, approvedTargets
   return (
     <>
       {unsupported.length > 0 && (
-        <p role="alert">
-          {unsupported.map((node) => node.name || node.node_type).join(', ')}: the delivery destination cannot be verified in a draft test.
-        </p>
+        <div className="workflow-test-mode-warning" role="alert">
+          <strong>Live test blocked</strong>
+          <span>Live test cannot verify the destination for these HTTP steps. Use Basic test to check the workflow without calling them.</span>
+          <ul className="workflow-test-warning-nodes" aria-label="Affected nodes">
+            {unsupported.map((node) => <li key={node.id}>{node.name || node.node_type}</li>)}
+          </ul>
+        </div>
       )}
       {deliveries.length > 0 && (
         <fieldset className="workflow-test-delivery-fields" disabled={disabled}>

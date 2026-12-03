@@ -15,6 +15,42 @@ pub struct CanvasPresence {
     pub node_id: Option<NodeId>,
 }
 
+#[derive(serde::Deserialize)]
+pub struct CanvasPresenceScope {
+    pub workspace_id: WorkspaceId,
+    pub status: crate::modules::workflow::domain::WorkflowStatus,
+    pub revision: i64,
+    pub node: Option<CanvasNodeType>,
+}
+
+#[derive(serde::Deserialize)]
+pub struct CanvasNodeType {
+    pub node_type: String,
+    pub node_type_version: u32,
+}
+
+#[derive(Default)]
+pub struct WorkflowListFilter {
+    pub page: Option<u32>,
+    pub search: Option<String>,
+    pub folder_id: Option<WorkflowFolderId>,
+}
+
+#[derive(serde::Serialize)]
+pub struct WorkflowOverview {
+    pub total: u64,
+    pub published: u64,
+    pub folder_counts: std::collections::HashMap<String, u64>,
+    pub recent: Vec<RecentWorkflow>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct RecentWorkflow {
+    pub id: WorkflowId,
+    pub name: String,
+    pub published_version: Option<u32>,
+}
+
 #[async_trait]
 pub trait WorkflowRepository: Send + Sync {
     async fn list_folders(
@@ -88,13 +124,28 @@ pub trait WorkflowRepository: Send + Sync {
         workspace: WorkspaceId,
         after: Option<WorkflowId>,
         limit: u32,
-    ) -> Result<Vec<(Workflow, WorkflowTriggerStatus)>, WorkflowRepositoryError>;
+        filter: WorkflowListFilter,
+    ) -> Result<(Vec<(Workflow, WorkflowTriggerStatus)>, Option<u64>), WorkflowRepositoryError>;
+    async fn overview(
+        &self,
+        workspace: WorkspaceId,
+        include_recent: bool,
+    ) -> Result<WorkflowOverview, WorkflowRepositoryError>;
+    async fn count_by_workspace(
+        &self,
+        workspaces: &[WorkspaceId],
+    ) -> Result<std::collections::HashMap<WorkspaceId, u64>, WorkflowRepositoryError>;
     async fn update_canvas_presence(
         &self,
         workflow: WorkflowId,
         actor: UserId,
         node_id: Option<NodeId>,
     ) -> Result<Vec<CanvasPresence>, WorkflowRepositoryError>;
+    async fn canvas_presence_scope(
+        &self,
+        workflow: WorkflowId,
+        node: Option<NodeId>,
+    ) -> Result<Option<CanvasPresenceScope>, WorkflowRepositoryError>;
     async fn save(
         &self,
         workflow: &Workflow,
@@ -115,13 +166,15 @@ pub enum WorkflowTriggerStatus {
     Unavailable,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum WorkflowWrite {
     Create,
     Metadata,
     Delete,
     Inputs,
     Canvas,
+    CanvasPositions,
+    CanvasParameters(Vec<(usize, String)>),
     Restore,
 }
 

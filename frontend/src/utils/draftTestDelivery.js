@@ -1,5 +1,24 @@
 import { reachable } from './workflowRunInputs.js'
 
+function isPublicTestRead(execution, node) {
+  const isRead = execution.method === 'GET' && execution.method_field == null &&
+    execution.credential_field == null && execution.credential_injection == null &&
+    execution.body == null && Object.keys(execution.headers || {}).length === 0
+  if (!isRead) return false
+  const field = execution.url_field
+  if (field != null && Object.hasOwn(node.bindings || {}, field)) return false
+  const address = field == null ? execution.url : node.setting?.[field]
+  if (typeof address !== 'string') return false
+  try {
+    const url = new URL(address)
+    return url.protocol === 'https:' && Boolean(url.hostname) && !url.port &&
+      !url.hostname.startsWith('[') && !/^\d+(?:\.\d+){3}$/.test(url.hostname) &&
+      !url.username && !url.password && !url.href.includes('#')
+  } catch {
+    return false
+  }
+}
+
 export function initialDraftTestDelivery(workspaceTargets, rememberedTargets, accountEmail) {
   return {
     mode: 'test',
@@ -31,7 +50,7 @@ export function draftDeliveryPlan(canvas, entryId) {
     } else if (execution === 'http' && definition.builtin && definition.version === 1 && node.node_type === 'discord_send_message') {
       field = 'channel_id'
       kind = 'discord'
-    } else if (execution === 'http') {
+    } else if (execution === 'http' && !isPublicTestRead(definition.execution, node)) {
       unsupported.push(node)
     }
     if (field) {

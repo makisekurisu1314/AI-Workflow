@@ -122,6 +122,27 @@ export function connectionPreviewPath(source, target, side = 'right') {
   return `M ${source.x} ${source.y} C ${source.x + controlX} ${source.y + controlY} ${target.x - controlX} ${target.y - controlY} ${target.x} ${target.y}`
 }
 
+const edgeDirections = {
+  top: { x: 0, y: -1 },
+  right: { x: 1, y: 0 },
+  bottom: { x: 0, y: 1 },
+  left: { x: -1, y: 0 },
+}
+
+export function edgeDragPath(source, target, sourceSide, targetSide, width, height) {
+  const dx = (target.x - source.x) * width / 100
+  const dy = (target.y - source.y) * height / 100
+  const handle = clamp(Math.hypot(dx, dy) * 0.35, 4, 24)
+  const from = edgeDirections[sourceSide]
+  const to = edgeDirections[targetSide]
+  const startControl = { x: source.x + from.x * handle * 100 / width, y: source.y + from.y * handle * 100 / height }
+  const endControl = { x: target.x + to.x * handle * 100 / width, y: target.y + to.y * handle * 100 / height }
+  return {
+    d: `M ${source.x} ${source.y} C ${startControl.x} ${startControl.y}, ${endControl.x} ${endControl.y}, ${target.x} ${target.y}`,
+    direction: { x: -to.x, y: -to.y },
+  }
+}
+
 export function createsCycle(sourceNodeId, targetNodeId, edges) {
   const pending = [targetNodeId]
   const visited = new Set()
@@ -168,14 +189,8 @@ export function edgePathBetween(
   }))
   const distance = Math.hypot(end.x - start.x, end.y - start.y)
   const handle = Math.max(4, Math.min(24, distance * 0.35))
-  const directions = {
-    top: { x: 0, y: -1 },
-    right: { x: 1, y: 0 },
-    bottom: { x: 0, y: 1 },
-    left: { x: -1, y: 0 },
-  }
-  const sourceDirection = directions[sourceSide]
-  const targetDirection = directions[targetSide]
+  const sourceDirection = edgeDirections[sourceSide]
+  const targetDirection = edgeDirections[targetSide]
   const sourcePerpendicular = { x: -sourceDirection.y, y: sourceDirection.x }
   const pointsFor = (control1, control2) =>
     Array.from({ length: 25 }, (_, step) => {
@@ -428,4 +443,8 @@ export function sameCanvasContent(left, right) {
     return false
   const rightEdges = new Set(rightEdgesList.map(edgeIdentity))
   return leftEdges.every((edge) => rightEdges.has(edgeIdentity(edge)))
+}
+export function canvasRoutingKey(nodes) {
+  return JSON.stringify(nodes.map(({ id, node_type, node_type_version, position }) =>
+    ({ id, node_type, node_type_version, position })))
 }

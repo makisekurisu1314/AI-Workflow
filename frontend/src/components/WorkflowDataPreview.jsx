@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { fetchRecentNodeOutputs, isStructuredOutput, matchesDataReference, nestedOutputOptions, nodeOutputValue } from '../utils/workflowTextReferences'
 
@@ -41,32 +41,35 @@ function PreviewField({ item, sample, onPick, compact, source }) {
 
 export function WorkflowDataPreview({ workflowId, outputs, inputs = {}, testRun, activeField, onPick, query, treeRef, open = true, position, compact = false }) {
   const [history, setHistory] = useState(null)
-  const groups = new Map()
-  for (const output of [...outputs].sort((first, second) => Number(second.direct) - Number(first.direct))) {
-    const [sourceId, field] = JSON.parse(output.value)
-    const group = groups.get(sourceId) ?? {
-      name: output.nodeName, fields: [], direct: output.direct, mayBeUnavailable: output.mayBeUnavailable,
+  const groups = useMemo(() => {
+    const grouped = new Map()
+    for (const output of [...outputs].sort((first, second) => Number(second.direct) - Number(first.direct))) {
+      const [sourceId, field] = JSON.parse(output.value)
+      const group = grouped.get(sourceId) ?? {
+        name: output.nodeName, fields: [], direct: output.direct, mayBeUnavailable: output.mayBeUnavailable,
+      }
+      group.fields.push({ ...output, part: { source: 'node_output', node_id: sourceId, field } })
+      grouped.set(sourceId, group)
     }
-    group.fields.push({ ...output, part: { source: 'node_output', node_id: sourceId, field } })
-    groups.set(sourceId, group)
-  }
+    return grouped
+  }, [outputs])
   const scope = JSON.stringify([...groups.keys()])
   const runId = testRun?.id
   const recent = history?.scope === scope && history.workflowId === workflowId && history.runId === runId
     ? history.samples
     : null
-  const currentSamples = new Map((testRun?.nodes || [])
+  const currentSamples = useMemo(() => new Map((testRun?.nodes || [])
     .filter((item) => item.status === 'completed')
-    .map((item) => [item.node_id, item.output ?? {}]))
-  const visibleInputs = Object.entries(inputs).filter(([field, contract]) =>
+    .map((item) => [item.node_id, item.output ?? {}])), [testRun])
+  const visibleInputs = open ? Object.entries(inputs).filter(([field, contract]) =>
     matchesDataReference(query, field, contract.label, 'input'),
-  )
-  const visibleGroups = [...groups].flatMap(([sourceId, group]) => {
+  ) : []
+  const visibleGroups = open ? [...groups].flatMap(([sourceId, group]) => {
     const fields = group.fields.filter((item) =>
       matchesDataReference(query, item.part.field, item.label || group.name, 'node_output'),
     )
     return fields.length ? [[sourceId, { ...group, fields }]] : []
-  })
+  }) : []
 
   useEffect(() => {
     if (!open || !workflowId || scope === '[]' || recent) return

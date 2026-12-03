@@ -6,11 +6,12 @@ import { Icon } from '../components/Icon'
 import { Pagination } from '../components/Pagination'
 import { WorkflowActions } from '../components/WorkflowActions'
 import { DialogShell } from '../components/DialogShell'
-import WorkflowAnalyticsPanel from '../components/WorkflowAnalyticsPanel'
+import { LoadingState } from '../components/LoadingState'
 import { WorkflowGraphPreview } from '../components/WorkflowGraphPreview'
 import { api } from '../api'
 
 const importBodyLimit = 8 * 1024 * 1024
+const WorkflowAnalyticsPanel = React.lazy(() => import('../components/WorkflowAnalyticsPanel'))
 const triggerBadges = {
   enabled: { label: 'Enabled', className: 'status-live' },
   disabled: { label: 'Disabled', className: 'status-draft' },
@@ -20,7 +21,7 @@ const triggerBadges = {
 
 export default function WorkspaceWorkflowsPage({
   liveUpdates,
-  workflows,
+  overview,
   folders,
   folderFilter,
   onFolderFilterChange,
@@ -29,7 +30,9 @@ export default function WorkspaceWorkflowsPage({
   canCreateWorkflow,
   onCreateWorkflow,
   onOpenAiBuilder,
-  matchedWorkflows,
+  workflowTotal,
+  loading,
+  loadError,
   visibleWorkflows,
   onTriggerStatusChange,
   onOpenWorkflow,
@@ -160,7 +163,7 @@ export default function WorkspaceWorkflowsPage({
           <Icon name="grid" size={20} />
           <span>
             <strong>All workflows</strong>
-            <small>{workflows.length} workflows</small>
+            <small>{overview?.total ?? '—'} workflows</small>
           </span>
         </button>
         {folders.map((folder) => (
@@ -174,11 +177,7 @@ export default function WorkspaceWorkflowsPage({
             <span>
               <strong>{folder.name}</strong>
               <small>
-                {
-                  workflows.filter((item) => item.folder_id === folder.id)
-                    .length
-                }{' '}
-                workflows
+                {overview ? overview.folder_counts?.[folder.id] ?? 0 : '—'} workflows
               </small>
             </span>
           </button>
@@ -229,6 +228,7 @@ export default function WorkspaceWorkflowsPage({
           <input
             className="search-control"
             value={search}
+            maxLength={100}
             onChange={(event) => onSearchChange(event.target.value)}
             placeholder="Search workflow…"
           />
@@ -265,7 +265,11 @@ export default function WorkspaceWorkflowsPage({
           </div>
         )}
       </div>
-      {matchedWorkflows.length ? (
+      {loading ? (
+        <div className="reference-empty" role="status">Loading workflows…</div>
+      ) : loadError ? (
+        <FormFeedback error={loadError} />
+      ) : workflowTotal ? (
         <>
           <div className="workflow-card-grid">
             {visibleWorkflows.map((item, index) => {
@@ -336,15 +340,15 @@ export default function WorkspaceWorkflowsPage({
               pageCount={pageCount}
               onPageChange={onPageChange}
               ariaLabel="Workflow pages"
-              caption={`Showing ${(page - 1) * pageSize + 1} to ${Math.min(page * pageSize, matchedWorkflows.length)} of ${matchedWorkflows.length} workflows`}
+              caption={`Showing ${(page - 1) * pageSize + 1} to ${Math.min(page * pageSize, workflowTotal)} of ${workflowTotal} workflows`}
             />
           </div>
         </>
       ) : (
         <div className="reference-empty">
-          <h3>No workflows yet</h3>
-          <p>Create your first workflow to get started.</p>
-          {canCreateWorkflow && (
+          <h3>{search || folderFilter !== 'all' ? 'No matching workflows' : 'No workflows yet'}</h3>
+          {!search && folderFilter === 'all' && <p>Create your first workflow to get started.</p>}
+          {canCreateWorkflow && !search && folderFilter === 'all' && (
             <div className="my-workspaces-empty-actions">
               <button
                 className="button button-outline"
@@ -368,7 +372,9 @@ export default function WorkspaceWorkflowsPage({
           onClose={() => setAnalyticsWorkflow(null)}
           dialogClassName="workspace-action-dialog workflow-analytics-dialog"
         >
-          <WorkflowAnalyticsPanel workflow={analyticsWorkflow} />
+          <React.Suspense fallback={<LoadingState label="Loading analytics…" />}>
+            <WorkflowAnalyticsPanel workflow={analyticsWorkflow} />
+          </React.Suspense>
         </DialogShell>
       )}
       {importPreview && (

@@ -6,7 +6,6 @@ import { formatDate } from '../utils/format'
 
 export function WorkspaceCard({
   workspace,
-  stats,
   index = 0,
   onOpen,
   onEdit,
@@ -17,9 +16,8 @@ export function WorkspaceCard({
   const menuRef = useRef(null)
   const preferences = readLogoStyle('workspace', workspace.id)
   const borderColor = preferences.borderColor || preferences.color
-  const canDeleteWorkspace = Boolean(
-    stats?.membership?.can_delete_workspace ?? stats?.membership?.is_owner,
-  )
+  const summary = workspace.summary
+  const canDeleteWorkspace = summary?.can_delete_workspace
 
   useDismissableLayer({
     open: menuOpen,
@@ -84,7 +82,7 @@ export function WorkspaceCard({
             >
               <Icon name="edit" size={15} /> Edit
             </button>
-            {stats?.membership && (
+            {summary && (
               <button
                 className="workspace-overview-delete menu-item menu-item-danger"
                 type="button"
@@ -104,9 +102,9 @@ export function WorkspaceCard({
       </div>
       <span className="workspace-overview-content">
         <strong>{workspace.name}</strong>
-        <small>Owner: {stats ? stats.owner?.name || 'Unavailable' : '…'}</small>
-        <small>Members: {stats ? stats.members?.length ?? 'Unavailable' : '…'}</small>
-        <small>Workflows: {stats ? stats.workflows?.length ?? 'Unavailable' : '…'}</small>
+        <small>Owner: {summary ? summary.owner_name || 'Unavailable' : '…'}</small>
+        <small>Members: {summary ? summary.member_count ?? 'Unavailable' : '…'}</small>
+        <small>Workflows: {summary ? summary.workflow_count ?? 'Unavailable' : '…'}</small>
         <small>Updated: {formatDate(workspace.updated_at)}</small>
       </span>
       <span className="workspace-overview-status">

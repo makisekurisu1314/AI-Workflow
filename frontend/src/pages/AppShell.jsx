@@ -12,8 +12,9 @@ import { createRequestKey } from '../utils/requestKey'
 import { ConfirmationDialog } from '../components/ConfirmationDialog'
 import { readLogoStyle, writeLogoStyle } from '../utils/logoStyle'
 import React, {
+  lazy,
+  Suspense,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -28,9 +29,6 @@ import { WorkflowInputContractDialog } from '../components/WorkflowInputContract
 import { buildWorkflowInput, declaredWorkflowInputs, suggestMissingWorkflowInputs } from '../utils/workflowRunInputs'
 import { applyPublishedVersion, getTriggerNodes } from '../utils/workflowGraph'
 import { WorkspaceActivityDialog } from '../components/WorkspaceActivityDialog'
-import WorkflowAiBuilderDialog from '../components/WorkflowAiBuilderDialog'
-import WorkflowAiEditDialog from '../components/WorkflowAiEditDialog'
-import WorkflowAnalyticsPanel from '../components/WorkflowAnalyticsPanel'
 import {
   LogoColorPicker,
   logoColorPresets,
@@ -56,15 +54,20 @@ import { NotificationsPage } from './NotificationsPage'
 import { WorkspaceActivityPage } from './WorkspaceActivityPage'
 import { WorkspaceDashboardPage } from './WorkspaceDashboardPage'
 import { listById } from '../services/listById'
-import WorkflowBuilder from './WorkflowBuilder'
 import { TaskWorkflowExecution } from '../components/TaskWorkflowExecution'
 import MyWorkspacesPage from './MyWorkspacesPage'
 import HelpCenterPage from './HelpCenterPage'
 import SettingsPage from './SettingsPage'
-import { useWorkspaceStats } from '../hooks/useWorkspaceStats'
 import { useLiveUpdates } from '../hooks/useLiveUpdates'
+import { useDashboardRequest } from '../hooks/useWorkspaceDashboard'
+import { useWorkspaceWorkflowList } from '../hooks/useWorkspaceWorkflowList'
 import { useDelayedLoading } from '../hooks/useDelayedLoading'
 import { formatDate, humanizeKind } from '../utils/format'
+
+const WorkflowBuilder = lazy(() => import('./WorkflowBuilder'))
+const WorkflowAiBuilderDialog = lazy(() => import('../components/WorkflowAiBuilderDialog'))
+const WorkflowAiEditDialog = lazy(() => import('../components/WorkflowAiEditDialog'))
+const WorkflowAnalyticsPanel = lazy(() => import('../components/WorkflowAnalyticsPanel'))
 
 const workspaceTabs = [
   'dashboard',
@@ -177,6 +180,7 @@ export default function AppShell({ session }) {
     workspaceId,
   })
   const [workflowPage, setWorkflowPage] = useState(1)
+  const [workflowSearch, setWorkflowSearch] = useState('')
   const [membersPage, setMembersPage] = useState(1)
   const [folderNameDialog, setFolderNameDialog] = useState(null)
   const [folderToDelete, setFolderToDelete] = useState(null)
@@ -185,9 +189,6 @@ export default function AppShell({ session }) {
   const [folderError, setFolderError] = useState('')
   const [notificationRevision, setNotificationRevision] = useState(0)
   const [unreadNotificationCount, setUnreadNotificationCount] = useState(0)
-  const [homeActivity, setHomeActivity] = useState([])
-  const [homeActivityLoading, setHomeActivityLoading] = useState(false)
-  const [homeActivityError, setHomeActivityError] = useState(false)
   const [homeActivityOpen, setHomeActivityOpen] = useState(false)
   const [memberData, setMemberData] = useState(null)
   const members = memberData?.workspaceId === workspaceId ? memberData.items : emptyWorkspaceItems
@@ -206,7 +207,7 @@ export default function AppShell({ session }) {
     page === 'workspace' && (workspacesLoading || workspacePageLoading),
   )
   const [rolesLoading, setRolesLoading] = useState(false)
-  const [workflowListWorkspace, setWorkflowListWorkspace] = useState(null)
+  const [workflowListRevision, setWorkflowListRevision] = useState(0)
   const [selectedWorkflow, setSelectedWorkflow] = useState(null)
   const [canvas, setCanvas] = useState(null)
   const [canvasLoading, setCanvasLoading] = useState(false)
@@ -325,27 +326,18 @@ export default function AppShell({ session }) {
     'workflow',
     activeWorkflowForHeader?.id,
   )
-  const workspacesForStats = useMemo(
-    () =>
-      page === 'workspaces'
-        ? workspaces
-        : workspaces
-            .filter((item) =>
-              `${item.name} ${item.description || ''}`
-                .toLowerCase()
-                .includes(search.toLowerCase()),
-            )
-            .slice(0, 3),
-    [page, workspaces, search],
-  )
   function saveWorkflowLogo(workflow, style) {
     writeLogoStyle('workflow', workflow.id, style)
     setWorkflowLogoRevision((revision) => revision + 1)
   }
-  const workspaceStats = useWorkspaceStats(workspacesForStats)
+  const parameterPreviewEvents = useRef(null)
+  parameterPreviewEvents.current ??= new EventTarget()
   const liveUpdates = useLiveUpdates({
     userId: user.id || user.user_id,
     workspaceId: page === 'workspace' || page === 'editor' ? workspaceId : '',
+    workflowId: page === 'editor' && !routeWorkflowVersion ? routeWorkflowId : undefined,
+    view: page === 'editor' ? 'editor' : tab,
+    onParameterPreview: (detail) => parameterPreviewEvents.current.dispatchEvent(new CustomEvent('preview', { detail })),
   })
   const firstName = user.name?.split(' ')[0] || 'there'
   const unreadCount = unreadNotificationCount
@@ -548,17 +540,8 @@ export default function AppShell({ session }) {
     )
   }
 
-  async function loadWorkflows(id, signal) {
-    if (!id) {
-      setWorkflows([])
-      return []
-    }
-    const items = await listById(`/api/workspaces/${encodeURIComponent(id)}/workflows`, signal)
-    if (!signal?.aborted && routeStateRef.current.workspaceId === id) {
-      setWorkflows(items)
-      setWorkflowListWorkspace(id)
-    }
-    return items
+  function refreshWorkflowList() {
+    setWorkflowListRevision((current) => current + 1)
   }
 
   async function loadNotifications() {
@@ -648,6 +631,23 @@ export default function AppShell({ session }) {
     loadWorkspaces().catch((err) => setError(err.message))
   }, [])
 
+  const isWorkspaceCardView = page === 'home' || page === 'workspaces'
+  const wasWorkspaceCardView = useRef(isWorkspaceCardView)
+  useEffect(() => {
+    const entered = isWorkspaceCardView && !wasWorkspaceCardView.current
+    wasWorkspaceCardView.current = isWorkspaceCardView
+    if (!entered) return undefined
+    const controller = new AbortController()
+    listById('/api/workspaces', controller.signal).then((loaded) => {
+      if (controller.signal.aborted) return
+      const summaries = new Map(loaded.map((item) => [item.id, item.summary]))
+      setWorkspaces((items) => items.map((item) => summaries.has(item.id)
+        ? { ...item, summary: summaries.get(item.id) }
+        : item))
+    }).catch(() => {})
+    return () => controller.abort()
+  }, [isWorkspaceCardView])
+
   useEffect(() => {
     if (page === 'workspaces') {
       setInvitationsLoading(true)
@@ -703,7 +703,6 @@ export default function AppShell({ session }) {
     return joined
   }
   useEffect(() => {
-    setWorkflowListWorkspace(null)
     if (!workspaceId) {
       setWorkflows([])
       setWorkspaceMembership(null)
@@ -719,29 +718,16 @@ export default function AppShell({ session }) {
       return
     }
 
-    let active = true
+    const controller = new AbortController()
     setWorkspacePageLoading(page === 'workspace')
     setWorkflows([])
     setWorkspaceMembership(null)
-    api(`/api/workspaces/${encodeURIComponent(workspaceId)}/members/me`)
-      .then(async (membership) => {
-        if (!active) return
-        setWorkspaceMembership(membership || null)
-        const canReadWorkflows =
-          membership?.is_owner ||
-          membership?.permissions?.includes('workflows.read')
-        if (!canReadWorkflows) {
-          setWorkflows([])
-          return
-        }
-        const items = await listById(`/api/workspaces/${encodeURIComponent(workspaceId)}/workflows`)
-        if (active) {
-          setWorkflows(items)
-          setWorkflowListWorkspace(workspaceId)
-        }
+    api(`/api/workspaces/${encodeURIComponent(workspaceId)}/members/me`, { signal: controller.signal })
+      .then((membership) => {
+        if (!controller.signal.aborted) setWorkspaceMembership(membership || null)
       })
       .catch((err) => {
-        if (!active) return
+        if (controller.signal.aborted) return
         setWorkflows([])
         if (err.status === 403 || err.status === 404) {
           setWorkspaceMembership(null)
@@ -753,12 +739,10 @@ export default function AppShell({ session }) {
         setError(err.message)
       })
       .finally(() => {
-        if (active) setWorkspacePageLoading(false)
+        if (!controller.signal.aborted) setWorkspacePageLoading(false)
       })
 
-    return () => {
-      active = false
-    }
+    return () => controller.abort()
   }, [workspaceId, page])
 
   useEffect(() => {
@@ -768,6 +752,12 @@ export default function AppShell({ session }) {
 
   const canReadWorkflowFolders = workspaceMembership?.workspace_id === workspaceId &&
     (workspaceMembership?.is_owner || workspaceMembership?.permissions?.includes('workflows.read'))
+  const workspaceApi = `/api/workspaces/${encodeURIComponent(workspaceId)}`
+  const { result: workflowPageResult, overview: workflowOverview } = useWorkspaceWorkflowList({
+    workspaceId, active: page === 'workspace' && tab === 'workflows' && canReadWorkflowFolders,
+    page: workflowPage, limit: workflowPageSize, search: workflowSearch, folder: workflowFolderFilter,
+    revision: `${workflowListRevision}:${liveUpdates.workflows ?? 0}`,
+  })
   useEffect(() => {
     if (!canReadWorkflowFolders) return undefined
     const controller = new AbortController()
@@ -794,56 +784,25 @@ export default function AppShell({ session }) {
   }, [liveUpdates.inbox])
 
   useEffect(() => {
-    if (page !== 'workspace' || tab !== 'workflows' || !canReadWorkflowFolders || !liveUpdates.workflows) return
+    if (page !== 'workspace' || tab !== 'tasks' || !canReadWorkflowFolders) return
     const controller = new AbortController()
-    loadWorkflows(workspaceId, controller.signal).catch(() => {})
+    listById(`${workspaceApi}/workflows`, controller.signal)
+      .then((items) => {
+        if (!controller.signal.aborted) setWorkflows(items)
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) setError(err.message)
+      })
     return () => controller.abort()
-  }, [workspaceId, page, tab, canReadWorkflowFolders, liveUpdates.workflows])
+  }, [workspaceApi, page, tab, canReadWorkflowFolders, liveUpdates.workflows])
 
-  useEffect(() => {
-    if (page !== 'home') return undefined
-    if (!workspaces.length) {
-      setHomeActivity([])
-      setHomeActivityLoading(false)
-      setHomeActivityError(false)
-      return undefined
-    }
-
-    let active = true
-    setHomeActivityLoading(true)
-    setHomeActivityError(false)
-    Promise.allSettled(
-      workspaces.map(async (item) => {
-        const events = await api(
-          `/api/workspaces/${encodeURIComponent(item.id)}/activity?limit=100`,
-        )
-        return (events || []).map((event) => ({
-          ...event,
-          workspace_id: item.id,
-          workspace_name: item.name,
-        }))
-      }),
-    ).then((results) => {
-      if (!active) return
-      setHomeActivity(
-        results
-          .filter((result) => result.status === 'fulfilled')
-          .flatMap((result) => result.value)
-          .sort(
-            (left, right) =>
-              new Date(right.created_at) - new Date(left.created_at),
-          ),
-      )
-      setHomeActivityError(
-        results.some((result) => result.status === 'rejected'),
-      )
-      setHomeActivityLoading(false)
-    })
-
-    return () => {
-      active = false
-    }
-  }, [page, workspaces])
+  const homeActivityResult = useDashboardRequest(
+    page === 'home' ? '/api/workspaces/activity?limit=4' : null,
+    liveUpdates.activity,
+  )
+  const homeActivity = homeActivityResult?.value?.items ?? []
+  const homeActivityLoading = !homeActivityResult
+  const homeActivityError = homeActivityResult?.error
   useEffect(() => {
     if (!error && !notice) return undefined
     if (React.isValidElement(error)) return undefined
@@ -1025,7 +984,7 @@ export default function AppShell({ session }) {
         }),
       },
     )
-    setWorkflows((items) => [created, ...items])
+    refreshWorkflowList()
     writeLogoStyle('workflow', created.id, logoColors)
   }
 
@@ -1145,9 +1104,7 @@ export default function AppShell({ session }) {
           body: JSON.stringify({ revision: workflow.revision }),
         },
       )
-      const updated = await loadWorkflows(workspaceId)
-      const draft = updated.find((item) => item.id === routeWorkflowId)
-      if (draft) setSelectedWorkflow(draft)
+      if (restored.workflow) setSelectedWorkflow(restored.workflow)
       setCanvas(restored)
       setNotice(
         `Version ${routeWorkflowVersion} restored to the workflow draft.`,
@@ -1416,6 +1373,7 @@ export default function AppShell({ session }) {
   async function deleteWorkflowFolder(folder) {
     const path = `/api/workspaces/${encodeURIComponent(workspaceId)}/workflow-folders/${encodeURIComponent(folder.id)}`
     await api(path, { method: 'DELETE' })
+    refreshWorkflowList()
     setWorkflowFolderData((current) => current?.workspaceId === workspaceId
       ? { ...current, items: current.items.filter((item) => item.id !== folder.id) }
       : current)
@@ -1424,7 +1382,10 @@ export default function AppShell({ session }) {
     setCanvas((current) => current?.workflow?.folder_id === folder.id
       ? { ...current, workflow: { ...current.workflow, folder_id: null } }
       : current)
-    if (workflowFolderFilter === folder.id) setWorkflowFolderFilter('all')
+    if (workflowFolderFilter === folder.id) {
+      setWorkflowFolderFilter('all')
+      setWorkflowPage(1)
+    }
     setFolderToDelete(null)
     setNotice('Folder deleted. Its workflows are in All workflows.')
   }
@@ -1437,6 +1398,7 @@ export default function AppShell({ session }) {
     const applyFolder = (workflow) => workflow?.id === updated.id
       ? { ...workflow, folder_id: updated.folder_id }
       : workflow
+    refreshWorkflowList()
     setWorkflows((items) => items.map(applyFolder))
     setSelectedWorkflow(applyFolder)
     setCanvas((current) => current?.workflow?.id === updated.id
@@ -1473,6 +1435,7 @@ export default function AppShell({ session }) {
   }
 
   function updateWorkflowTriggerStatus(item, enabled) {
+    refreshWorkflowList()
     setWorkflows((items) => items.map((row) =>
       row.id === item.id && row.published_version === item.published_version && row.trigger_status !== 'manual_only'
         ? { ...row, trigger_status: enabled ? 'enabled' : 'disabled' }
@@ -1511,6 +1474,7 @@ export default function AppShell({ session }) {
       method: 'PUT',
       body: JSON.stringify({ name, description, revision: item.revision }),
     })
+    refreshWorkflowList()
     setWorkflows((items) =>
       items.map((entry) => (entry.id === updated.id ? { ...entry, ...updated } : entry)),
     )
@@ -1525,6 +1489,7 @@ export default function AppShell({ session }) {
         body: JSON.stringify({}),
       },
     )
+    refreshWorkflowList()
     setWorkflows((items) => [copied.workflow, ...items.filter((workflow) => workflow.id !== copied.workflow.id)])
     setNotice(`Created a copy of "${item.name}".`)
     return copied
@@ -1554,6 +1519,7 @@ export default function AppShell({ session }) {
       method: 'DELETE',
       body: JSON.stringify({ confirmation: 'DELETE', revision: item.revision }),
     })
+    refreshWorkflowList()
     setWorkflows((items) => items.filter((entry) => entry.id !== item.id))
   }
 
@@ -1609,7 +1575,7 @@ export default function AppShell({ session }) {
         },
       )
       setWorkspaces((items) =>
-        items.map((item) => (item.id === updated.id ? updated : item)),
+        items.map((item) => (item.id === updated.id ? { ...updated, summary: item.summary } : item)),
       )
       writeLogoStyle('workspace', updated.id, {
         ...readLogoStyle('workspace', updated.id),
@@ -1639,7 +1605,7 @@ export default function AppShell({ session }) {
       )
       setWorkspaces((items) =>
         items.map((workspaceItem) =>
-          workspaceItem.id === updated.id ? updated : workspaceItem,
+          workspaceItem.id === updated.id ? { ...updated, summary: workspaceItem.summary } : workspaceItem,
         ),
       )
       const preferences = readLogoStyle('workspace', updated.id)
@@ -1732,24 +1698,9 @@ export default function AppShell({ session }) {
       .toLowerCase()
       .includes(search.toLowerCase()),
   )
-  const matchedWorkflows = workflows.filter((item) => {
-    const matchesSearch = `${item.name} ${item.description || ''}`
-      .toLowerCase()
-      .includes(search.toLowerCase())
-    const matchesFolder =
-      workflowFolderFilter === 'all'
-        ? true
-        : item.folder_id === workflowFolderFilter
-    return matchesSearch && matchesFolder
-  })
-  const workflowPageCount = Math.max(
-    1,
-    Math.ceil(matchedWorkflows.length / workflowPageSize),
-  )
-  const visibleWorkflows = matchedWorkflows.slice(
-    (workflowPage - 1) * workflowPageSize,
-    workflowPage * workflowPageSize,
-  )
+  const workflowTotal = workflowPageResult?.value?.total ?? 0
+  const workflowPageCount = Math.max(1, Math.ceil(workflowTotal / workflowPageSize))
+  const visibleWorkflows = workflowPageResult?.value?.items ?? []
   const memberRows = members
   const membersPageSize = 10
   const membersPageCount = Math.max(
@@ -1762,8 +1713,8 @@ export default function AppShell({ session }) {
   )
 
   useEffect(() => {
-    setWorkflowPage((current) => Math.min(current, workflowPageCount))
-  }, [workflowPageCount])
+    if (workflowPageResult?.value) setWorkflowPage((current) => Math.min(current, workflowPageCount))
+  }, [workflowPageResult, workflowPageCount])
   useEffect(() => {
     setMembersPage((current) => Math.min(current, membersPageCount))
   }, [membersPageCount])
@@ -2127,7 +2078,6 @@ export default function AppShell({ session }) {
                       <WorkspaceCard
                         key={item.id}
                         workspace={item}
-                        stats={workspaceStats[item.id]}
                         index={index}
                         onOpen={selectWorkspace}
                         onEdit={setEditingWorkspace}
@@ -2175,7 +2125,7 @@ export default function AppShell({ session }) {
                         {homeActivityLoading
                           ? 'Loading activity…'
                           : homeActivityError
-                            ? 'Some workspace activity could not be loaded.'
+                            ? 'Workspace activity could not be loaded.'
                             : 'Activity will appear here as your teams work.'}
                       </p>
                     )}
@@ -2198,10 +2148,7 @@ export default function AppShell({ session }) {
               )}
               {page === 'home' && homeActivityOpen && (
                 <WorkspaceActivityDialog
-                  items={homeActivity}
                   workspaces={workspaces}
-                  loading={homeActivityLoading}
-                  partialError={homeActivityError}
                   onClose={() => setHomeActivityOpen(false)}
                 />
               )}
@@ -2216,7 +2163,6 @@ export default function AppShell({ session }) {
                 workspaces={workspaces}
                 invitations={receivedInvitations}
                 respondingInvitationId={respondingInvitationId}
-                workspaceStats={workspaceStats}
                 onCreate={() => setPage('create')}
                 onOpen={selectWorkspace}
                 onEdit={setEditingWorkspace}
@@ -2426,8 +2372,6 @@ export default function AppShell({ session }) {
                   <WorkspaceDashboardPage
                     key={workspace.id}
                     workspace={workspace}
-                    workflows={workflows}
-                    workflowsAvailable={workflowListWorkspace === workspace.id}
                     folders={workflowFolders}
                     canReadWorkflows={hasConfirmedWorkspacePermission('workflows.read')}
                     liveUpdates={liveUpdates}
@@ -2444,23 +2388,25 @@ export default function AppShell({ session }) {
                   <WorkspaceWorkflowsPage
                     liveUpdates={liveUpdates}
                     workspaceId={workspaceId}
-                    onImported={() => loadWorkflows(workspaceId)}
-                    workflows={workflows}
+                    onImported={refreshWorkflowList}
+                    overview={workflowOverview}
                     folders={workflowFolders}
                     folderFilter={workflowFolderFilter}
                     onFolderFilterChange={(value) => {
                       setWorkflowFolderFilter(value)
                       setWorkflowPage(1)
                     }}
-                    search={search}
+                    search={workflowSearch}
                     onSearchChange={(value) => {
-                      setSearch(value)
+                      setWorkflowSearch(value)
                       setWorkflowPage(1)
                     }}
                     canCreateWorkflow={canCreateWorkflow}
                     onCreateWorkflow={() => setWorkflowModal(true)}
                     onOpenAiBuilder={() => openAiBuilder(workspace)}
-                    matchedWorkflows={matchedWorkflows}
+                    workflowTotal={workflowTotal}
+                    loading={!workflowPageResult || workflowPage > workflowPageCount && Boolean(workflowPageResult.value)}
+                    loadError={workflowPageResult?.error}
                     visibleWorkflows={visibleWorkflows}
                     onTriggerStatusChange={updateWorkflowTriggerStatus}
                     onOpenWorkflow={openWorkflow}
@@ -2830,12 +2776,17 @@ export default function AppShell({ session }) {
                   }}
                 />
               )}
+              <Suspense fallback={<LoadingState label="Loading workflow editor…" />}>
               <WorkflowBuilder
                 key={`${routeWorkflowId}:${routeWorkflowVersion || 'draft'}`}
                 ref={workflowBuilderRef}
                 workflowRevision={liveUpdates.workflows}
+                canvasUpdate={liveUpdates.canvasUpdate}
+                parameterPreviewEvents={parameterPreviewEvents.current}
                 workflowId={routeWorkflowId || selectedWorkflow?.id}
                 workspaceId={workspaceId}
+                viewportUserId={user.id || user.user_id}
+                viewportVersion={routeWorkflowVersion}
                 canvas={canvas}
                 testRun={draftTest}
                 canvasLoading={canvasLoading}
@@ -2863,6 +2814,7 @@ export default function AppShell({ session }) {
                   setWorkflowDirty(dirty)
                 }}
               />
+              </Suspense>
             </section>
           )}
 
@@ -2959,20 +2911,28 @@ export default function AppShell({ session }) {
         </DialogShell>
       )}
       {aiBuilderWorkspace && (
+        <Suspense fallback={<DialogShell title="AI Builder" onClose={() => setAiBuilderWorkspace(null)}>
+          <LoadingState label="Loading AI Builder…" />
+        </DialogShell>}>
         <WorkflowAiBuilderDialog
           workspaceId={aiBuilderWorkspace.id}
           workspaceName={aiBuilderWorkspace.name}
           onClose={() => setAiBuilderWorkspace(null)}
           onCreated={handleAiWorkflowCreated}
         />
+        </Suspense>
       )}
       {workflowAiEditOpen && (canvas?.workflow || selectedWorkflow) && (
+        <Suspense fallback={<DialogShell title="AI Edit" onClose={() => setWorkflowAiEditOpen(false)}>
+          <LoadingState label="Loading AI Edit…" />
+        </DialogShell>}>
         <WorkflowAiEditDialog
           workflow={canvas?.workflow || selectedWorkflow}
           canvas={canvas}
           onClose={() => setWorkflowAiEditOpen(false)}
           onApplied={(updated) => setCanvas(updated)}
         />
+        </Suspense>
       )}
       {inputContractDraft && (
         <WorkflowInputContractDialog inputs={inputContractDraft.inputs}
@@ -3211,9 +3171,11 @@ export default function AppShell({ session }) {
           onClose={() => setWorkflowAnalyticsOpen(false)}
           dialogClassName="workspace-action-dialog workflow-analytics-dialog"
         >
+          <Suspense fallback={<LoadingState label="Loading analytics…" />}>
           <WorkflowAnalyticsPanel
             workflow={canvas?.workflow || selectedWorkflow}
           />
+          </Suspense>
         </DialogShell>
       )}
       {confirmRestoreVersion && (

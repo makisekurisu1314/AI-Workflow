@@ -644,6 +644,12 @@
   color: var(--muted);
 }
 
+.workflow-test-warning-nodes {
+  margin: 2px 0 0;
+  padding-inline-start: 16px;
+  overflow-wrap: anywhere;
+}
+
 .workflow-test-delivery-fields {
   display: grid;
   gap: 10px;
@@ -3088,6 +3094,21 @@
   display: grid;
   gap: 8px;
   min-width: 0;
+}
+
+.workflow-parameter-preview {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 8px;
+  border-inline-start: 2px solid var(--purple);
+}
+
+.workflow-parameter-preview output {
+  max-height: 88px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .workflow-text-surface {

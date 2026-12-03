@@ -11,7 +11,6 @@ export default function MyWorkspacesPage({
   workspaces,
   invitations = [],
   respondingInvitationId = '',
-  workspaceStats,
   onCreate,
   onOpen,
   onEdit,
@@ -146,7 +145,6 @@ export default function MyWorkspacesPage({
               <WorkspaceCard
                 key={workspace.id}
                 workspace={workspace}
-                stats={workspaceStats[workspace.id]}
                 index={index}
                 onOpen={onOpen}
                 onEdit={onEdit}

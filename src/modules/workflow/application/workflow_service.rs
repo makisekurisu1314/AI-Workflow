@@ -188,12 +188,23 @@ impl WorkflowService {
         actor: UserId,
         after: Option<WorkflowId>,
         limit: u32,
+        filter: super::workflow_repository::WorkflowListFilter,
     ) -> Result<
-        Vec<(Workflow, super::workflow_repository::WorkflowTriggerStatus)>,
+        (Vec<(Workflow, super::workflow_repository::WorkflowTriggerStatus)>, Option<u64>),
         WorkflowRepositoryError,
     > {
         Self::authorize(s, workspace, actor, WorkspacePermission::ReadWorkflows).await?;
-        s.workflow_repository.list(workspace, after, limit).await
+        s.workflow_repository.list(workspace, after, limit, filter).await
+    }
+
+    pub async fn overview(
+        s: &WorkflowServiceDependencies,
+        workspace: WorkspaceId,
+        actor: UserId,
+        include_recent: bool,
+    ) -> Result<super::workflow_repository::WorkflowOverview, WorkflowRepositoryError> {
+        Self::authorize(s, workspace, actor, WorkspacePermission::ReadWorkflows).await?;
+        s.workflow_repository.overview(workspace, include_recent).await
     }
 
     pub async fn update(

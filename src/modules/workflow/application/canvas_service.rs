@@ -1,5 +1,6 @@
 use crate::modules::node_catalog::application::node_type_service::NodeTypeServiceDependencies;
 use crate::modules::workflow::application::workflow_service::WorkflowServiceDependencies;
+use crate::modules::workflow::application::workflow_repository::WorkflowWrite;
 use crate::modules::workflow::domain::data_binding::remove_node_output_bindings;
 use std::collections::HashSet;
 
@@ -23,12 +24,29 @@ use crate::{
 
 pub enum CanvasChange {
     Replace { nodes: Vec<Node>, edges: Vec<Edge> },
+    Parameters(Vec<ParameterChange>),
     AddNode(Node),
     UpdateNode(Node),
     DeleteNode(NodeId),
     AddEdge(Edge),
     UpdateEdge(Edge),
     DeleteEdge(EdgeId),
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ParameterChange {
+    node_id: NodeId,
+    field: String,
+    change: ParameterValue,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ParameterValue {
+    Set(serde_json::Value),
+    Bind(crate::modules::workflow::domain::data_binding::DataBinding),
+    Unset,
 }
 
 pub struct CanvasService;
@@ -64,6 +82,7 @@ impl CanvasService {
         if workflow.status != WorkflowStatus::Draft {
             return Err(Error::NotDraft);
         }
+        let mut write = WorkflowWrite::Canvas;
         let (operation, target, fields) = match change {
             CanvasChange::Replace { mut nodes, edges } => {
                 let incoming_ids: HashSet<_> = nodes.iter().map(|node| node.id).collect();
@@ -77,13 +96,43 @@ impl CanvasService {
                 for node in &mut nodes {
                     node.name = node.name.trim().to_owned();
                 }
+                if edges == workflow.edges && positions_only(&workflow.nodes, &nodes) {
+                    write = WorkflowWrite::CanvasPositions;
+                }
                 workflow.nodes = nodes;
                 workflow.edges = edges;
                 (
-                    "canvas.replace",
+                    if write == WorkflowWrite::CanvasPositions { "canvas.move" } else { "canvas.replace" },
                     workflow.id.to_string(),
-                    vec!["nodes", "edges"],
+                    if write == WorkflowWrite::CanvasPositions { vec!["positions"] } else { vec!["nodes", "edges"] },
                 )
+            }
+            CanvasChange::Parameters(fields) => {
+                let mut keys = HashSet::new();
+                let mut paths = Vec::with_capacity(fields.len());
+                if fields.is_empty() || fields.len() > 64 {
+                    return Err(Error::InvalidInput);
+                }
+                for field in fields {
+                    if !crate::modules::node_catalog::domain::node_type::identifier(&field.field)
+                        || !keys.insert((field.node_id, field.field.clone()))
+                    {
+                        return Err(Error::InvalidInput);
+                    }
+                    let (index, node) = workflow.nodes.iter_mut().enumerate()
+                        .find(|(_, node)| node.id == field.node_id)
+                        .ok_or(Error::NodeNotFound)?;
+                    paths.push((index, field.field.clone()));
+                    node.setting.remove(&field.field);
+                    node.bindings.remove(&field.field);
+                    match field.change {
+                        ParameterValue::Set(value) => { node.setting.insert(field.field, value); }
+                        ParameterValue::Bind(binding) => { node.bindings.insert(field.field, binding); }
+                        ParameterValue::Unset => {}
+                    }
+                }
+                write = WorkflowWrite::CanvasParameters(paths);
+                ("canvas.parameters", workflow.id.to_string(), vec!["parameters"])
             }
             CanvasChange::AddNode(node) => {
                 let target = node.id.to_string();
@@ -134,14 +183,10 @@ impl CanvasService {
                 ("edge.delete", id.to_string(), vec!["edges"])
             }
         };
-        let definitions = s
-            .node_type_repository
-            .list(workflow.workspace_id, false)
-            .await?;
-        crate::modules::node_catalog::domain::node_type::apply_defaults(
-            &mut workflow,
-            &definitions,
-        );
+        if write == WorkflowWrite::Canvas {
+            let definitions = s.node_type_repository.list(workflow.workspace_id, false).await?;
+            crate::modules::node_catalog::domain::node_type::apply_defaults(&mut workflow, &definitions);
+        }
         // The repository validates settings and credential changes against the saved revision in its write transaction.
         WorkflowValidator::validate_draft(&workflow).map_err(Error::InvalidGraph)?;
         let mut event = AuditEvent::new(action::WORKFLOW_CANVAS_UPDATED, AuditOutcome::Success)
@@ -164,11 +209,21 @@ impl CanvasService {
                 &workflow,
                 actor,
                 WorkspacePermission::UpdateWorkflows,
-                super::workflow_repository::WorkflowWrite::Canvas,
+                write,
                 audit::prepare(event),
             )
             .await
     }
+}
+
+fn positions_only(previous: &[Node], next: &[Node]) -> bool {
+    previous.len() == next.len()
+        && previous.iter().zip(next).all(|(old, new)| {
+            old.id == new.id && old.node_type == new.node_type
+                && old.node_type_version == new.node_type_version
+                && old.name == new.name && old.setting == new.setting && old.bindings == new.bindings
+        })
+        && previous.iter().zip(next).any(|(old, new)| old.position != new.position)
 }
 
 #[derive(Clone)]

@@ -4,7 +4,6 @@ import { copyCanvas, sameCanvasContent } from '../utils/workflowCanvasGeometry'
 export function useWorkflowCanvasHistory({
   canvas,
   readOnly,
-  saving,
   setHasUnsavedChanges,
   setSelectedNodeId,
   setSelectedNodeIds,
@@ -57,10 +56,10 @@ export function useWorkflowCanvasHistory({
 
   const restoreCanvasHistory = useCallback(
     (direction) => {
-      if (readOnly || saving) return
+      if (readOnly) return false
       const source = direction === 'undo' ? undoStackRef : redoStackRef
       const destination = direction === 'undo' ? redoStackRef : undoStackRef
-      if (!source.current.length) return
+      if (!source.current.length) return false
       destination.current.push(copyCanvas(currentCanvasRef.current))
       const snapshot = source.current.pop()
       const nextCanvas = { ...baselineCanvasRef.current, nodes: snapshot.nodes, edges: snapshot.edges }
@@ -82,10 +81,10 @@ export function useWorkflowCanvasHistory({
       setNodeToDelete(null)
       setEdgeToDelete(null)
       setError('')
+      return true
     },
     [
       readOnly,
-      saving,
       updateCanvasDirtyState,
       setSelectedNodeId,
       setSelectedNodeIds,

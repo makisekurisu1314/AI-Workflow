@@ -61,6 +61,7 @@ impl MongoTaskRepository {
         for (keys, unique) in [
             (doc! {"id": 1}, true),
             (doc! {"workspace_id": 1, "id": -1}, false),
+            (doc! {"workspace_id": 1, "created_at": -1, "id": -1}, false),
             (doc! {"workspace_id": 1, "priority": 1, "id": -1}, false),
             (doc! {"workspace_id": 1, "due_at": 1}, false),
             (doc! {"assigned_to": 1, "id": -1}, false),

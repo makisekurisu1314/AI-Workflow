@@ -19,13 +19,9 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
   const [analyticsEntryNodeId, setAnalyticsEntryNodeId] = useState('')
   const [versionResult, setVersionResult] = useState(null)
   const [analyticsEntryNodes, setAnalyticsEntryNodes] = useState([])
-  const [analyticsStats, setAnalyticsStats] = useState(null)
-  const [analyticsNodes, setAnalyticsNodes] = useState(null)
-  const [analyticsTrend, setAnalyticsTrend] = useState(null)
-  const [ruleRecommendations, setRuleRecommendations] = useState([])
+  const [reportResult, setReportResult] = useState(null)
   const [analyticsError, setAnalyticsError] = useState('')
   const [analyticsLoading, setAnalyticsLoading] = useState(false)
-  const [analyticsReportBusy, setAnalyticsReportBusy] = useState(false)
   const [reportPreview, setReportPreview] = useState('')
   const [reportPreviewReady, setReportPreviewReady] = useState(false)
   const [printError, setPrintError] = useState('')
@@ -38,6 +34,11 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
   const publishedVersion = analyticsWorkflow?.published_version
   const currentVersions = versionResult?.workflowId === workflowId ? versionResult : null
   const scope = JSON.stringify([workflowId, analyticsPeriod, analyticsMode, analyticsVersion, analyticsEntryNodeId])
+  const report = reportResult?.scope === scope ? reportResult.value : null
+  const analyticsStats = report?.statistics || null
+  const analyticsNodes = report?.nodes?.nodes ?? (report ? [] : null)
+  const analyticsTrend = report?.trend || null
+  const ruleRecommendations = report?.recommendations || []
   const currentScope = useRef(scope)
   currentScope.current = scope
 
@@ -91,40 +92,33 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
   }, [analyticsWorkflow, analyticsMode, analyticsVersion])
 
   useEffect(() => {
-    if (!analyticsWorkflow) return undefined
-    let active = true
+    if (!workflowId) return undefined
+    const controller = new AbortController()
+    const { signal } = controller
     setAnalyticsLoading(true)
     setAnalyticsError('')
-    setAnalyticsStats(null)
-    setAnalyticsNodes(null)
-    setAnalyticsTrend(null)
-    setRuleRecommendations([])
+    setReportResult(null)
     const query = buildAnalyticsQuery()
     setRecommendations(null)
     setRecommendationError('')
     api(
-      `/api/analytics/workflows/${encodeURIComponent(analyticsWorkflow.id)}/report?${query}`,
-      { responseType: 'blob' },
+      `/api/analytics/workflows/${encodeURIComponent(workflowId)}/report?${query}`,
+      { responseType: 'blob', signal },
     )
       .then(async (blob) => JSON.parse(await blob.text()))
-      .then((report) => {
-        if (!active) return
-        setAnalyticsStats(report.statistics || null)
-        setAnalyticsNodes(report.nodes?.nodes || [])
-        setAnalyticsTrend(report.trend || null)
-        setRuleRecommendations(report.recommendations || [])
+      .then((value) => {
+        if (!signal.aborted) setReportResult({ scope, value })
       })
       .catch((error) => {
-        if (active) setAnalyticsError(error.message)
+        if (!signal.aborted) setAnalyticsError(error.message)
       })
       .finally(() => {
-        if (active) setAnalyticsLoading(false)
+        if (!signal.aborted) setAnalyticsLoading(false)
       })
-    return () => {
-      active = false
-    }
+    return () => controller.abort()
   }, [
-    analyticsWorkflow,
+    workflowId,
+    scope,
     analyticsPeriod,
     analyticsMode,
     analyticsVersion,
@@ -147,25 +141,16 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
     return query
   }
 
-  async function downloadAnalyticsReport() {
-    if (!analyticsWorkflow || analyticsReportBusy) return
-    setAnalyticsReportBusy(true)
+  function downloadAnalyticsReport() {
+    if (!report) return
     setAnalyticsError('')
     try {
-      const blob = await api(
-        `/api/analytics/workflows/${encodeURIComponent(analyticsWorkflow.id)}/report?${buildAnalyticsQuery()}`,
-        { responseType: 'blob' },
-      )
-      const report = JSON.parse(await blob.text())
-      if (currentScope.current !== scope) return
       setReportPreviewReady(false)
       setPrintError('')
       const entryNodeName = analyticsEntryNodes.find((node) => node.id === analyticsEntryNodeId)?.name
       setReportPreview(workflowReportHtml(report, analyticsWorkflow.name, entryNodeName || analyticsEntryNodeId))
     } catch (error) {
-      if (currentScope.current === scope) setAnalyticsError(error.message || 'Could not prepare the PDF report.')
-    } finally {
-      setAnalyticsReportBusy(false)
+      setAnalyticsError(error.message || 'Could not prepare the PDF report.')
     }
   }
 
@@ -260,10 +245,10 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
           className="button button-outline"
           type="button"
           onClick={downloadAnalyticsReport}
-          disabled={analyticsReportBusy}
+          disabled={!report}
         >
           <Icon name="download" size={15} />{' '}
-          {analyticsReportBusy ? 'Preparing PDF…' : 'Export PDF'}
+          Export PDF
         </button>
         <label className="form-field">
           Recommendation type

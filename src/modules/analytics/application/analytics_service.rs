@@ -19,12 +19,15 @@ impl AnalyticsService {
         range: AnalyticsRange,
         interval: AnalyticsInterval,
     ) -> Result<crate::modules::analytics::domain::WorkflowAnalyticsReport, Error> {
-        let statistics = Self::statistics(s, actor, workflow, range.clone()).await?;
-        let workspace = statistics.workspace_id;
-        let (trend, nodes) = tokio::try_join!(
-            Self::trend(s, actor, workspace, Some(workflow), range.clone(), interval),
-            Self::nodes(s, actor, workflow, range),
+        let points = Self::trend_buckets(&range, interval)?;
+        let (aggregate, nodes) = tokio::try_join!(
+            s.analytics_repository
+                .aggregate(actor, None, Some(workflow), &range, Some(interval)),
+            s.analytics_repository.nodes(actor, workflow, &range),
         )?;
+        let workspace = aggregate.workspace_id;
+        let statistics = Self::summarize(workflow, &range, &aggregate);
+        let trend = Self::build_trend(Some(workflow), range, interval, points, aggregate)?;
         let recommendations = Self::recommendations(&nodes);
         let mut event = AuditEvent::new(action::ANALYTICS_ACCESS, AuditOutcome::Success)
             .target("workflow", workflow);
@@ -154,10 +157,24 @@ impl AnalyticsService {
             .analytics_repository
             .aggregate(actor, None, Some(workflow), &range, None)
             .await?;
+        let statistics = Self::summarize(workflow, &range, &result);
+        let mut event = AuditEvent::new(action::ANALYTICS_ACCESS, AuditOutcome::Success)
+            .target("workflow", workflow);
+        event.workspace_id = Some(result.workspace_id.to_string());
+        event.metadata.operation = Some("statistics".into());
+        audit::record(&s.audit, event).await;
+        Ok(statistics)
+    }
+
+    fn summarize(
+        workflow: WorkflowId,
+        range: &AnalyticsRange,
+        result: &AnalyticsAggregate,
+    ) -> WorkflowStatistics {
         let mut counts = ExecutionCounts::default();
         let mut duration_sum = 0.0;
         let mut duration_samples = 0;
-        for row in result.rows {
+        for row in &result.rows {
             counts.add(&row.status, row.count);
             duration_sum += row.duration_sum_ms;
             duration_samples += row.duration_samples;
@@ -165,12 +182,7 @@ impl AnalyticsService {
         let denominator = counts.completed_executions + counts.failed_executions;
         let success_rate =
             (denominator > 0).then(|| counts.completed_executions as f64 / denominator as f64);
-        let mut event = AuditEvent::new(action::ANALYTICS_ACCESS, AuditOutcome::Success)
-            .target("workflow", workflow);
-        event.workspace_id = Some(result.workspace_id.to_string());
-        event.metadata.operation = Some("statistics".into());
-        audit::record(&s.audit, event).await;
-        Ok(WorkflowStatistics {
+        WorkflowStatistics {
             mode: range.mode,
             workspace_id: result.workspace_id,
             workflow_id: workflow,
@@ -183,7 +195,7 @@ impl AnalyticsService {
             average_turnaround_ms: (duration_samples > 0)
                 .then(|| duration_sum / duration_samples as f64),
             duration_samples,
-        })
+        }
     }
     pub async fn trend(
         s: &AnalyticsServiceDependencies,
@@ -196,6 +208,24 @@ impl AnalyticsService {
         if (range.version.is_some() || range.entry_node_id.is_some()) && workflow.is_none() {
             return Err(Error::InvalidInput);
         }
+        let points = Self::trend_buckets(&range, interval)?;
+        let result = s
+            .analytics_repository
+            .aggregate(actor, Some(workspace), workflow, &range, Some(interval))
+            .await?;
+        let trend = Self::build_trend(workflow, range, interval, points, result)?;
+        let mut event = AuditEvent::new(action::ANALYTICS_ACCESS, AuditOutcome::Success)
+            .target("workspace", workspace);
+        event.workspace_id = Some(workspace.to_string());
+        event.metadata.operation = Some("execution_trend".into());
+        audit::record(&s.audit, event).await;
+        Ok(trend)
+    }
+
+    fn trend_buckets(
+        range: &AnalyticsRange,
+        interval: AnalyticsInterval,
+    ) -> Result<Vec<TrendPoint>, Error> {
         let mut points = Vec::new();
         let mut bucket = interval.floor(range.from);
         while bucket < range.to {
@@ -208,10 +238,16 @@ impl AnalyticsService {
             });
             bucket = interval.next(bucket);
         }
-        let result = s
-            .analytics_repository
-            .aggregate(actor, Some(workspace), workflow, &range, Some(interval))
-            .await?;
+        Ok(points)
+    }
+
+    fn build_trend(
+        workflow: Option<WorkflowId>,
+        range: AnalyticsRange,
+        interval: AnalyticsInterval,
+        mut points: Vec<TrendPoint>,
+        result: AnalyticsAggregate,
+    ) -> Result<ExecutionTrend, Error> {
         for row in result.rows {
             let bucket = row.bucket.ok_or(Error::Storage)?;
             if let Ok(index) = points.binary_search_by_key(&bucket, |point| point.bucket_start) {
@@ -220,14 +256,9 @@ impl AnalyticsService {
                 return Err(Error::Storage);
             }
         }
-        let mut event = AuditEvent::new(action::ANALYTICS_ACCESS, AuditOutcome::Success)
-            .target("workspace", workspace);
-        event.workspace_id = Some(workspace.to_string());
-        event.metadata.operation = Some("execution_trend".into());
-        audit::record(&s.audit, event).await;
         Ok(ExecutionTrend {
             mode: range.mode,
-            workspace_id: workspace,
+            workspace_id: result.workspace_id,
             workflow_id: workflow,
             entry_node_id: range.entry_node_id,
             version: range.version,

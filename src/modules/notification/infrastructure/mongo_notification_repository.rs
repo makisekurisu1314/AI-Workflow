@@ -49,6 +49,7 @@ impl MongoNotificationRepository {
             (doc! {"id":1}, true),
             (doc! {"source_event_id":1,"recipient_id":1,"kind":1}, true),
             (doc! {"recipient_id":1,"deleted":1,"id":-1}, false),
+            (doc! {"recipient_id":1,"deleted":1,"workspace_id":1,"id":-1}, false),
             (
                 doc! {"recipient_id":1,"deleted":1,"read_at":1,"id":-1},
                 false,
