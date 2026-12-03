@@ -1,3 +1,4 @@
+import { TaskResponseActions, taskResponseStatus } from '../components/TaskResponseActions'
 import { ProfileAvatar } from '../components/ProfileAvatar'
 import { allows } from '../utils/allowedActions'
 import { FilterCheckbox } from '../components/FilterCheckbox'
@@ -141,8 +142,6 @@ export default function WorkspaceTasksPage({
   const [taskWorkflow, setTaskWorkflow] = useState(null)
   const standaloneTask = Boolean(selectedTask?.source_execution_id)
   const inputTask = selectedTask?.input_request
-  const [taskFormInput, setTaskFormInput] = useState({ mode: 'fields', values: {} })
-  const taskFormFields = declaredWorkflowInputs({ inputs: inputTask?.fields })
   const taskWorkflowId = standaloneTask ? undefined : selectedTask?.workflow_id
   const canEditTaskWorkflow = taskWorkflow?.id === taskWorkflowId && allows(taskWorkflow, 'edit')
 
@@ -246,7 +245,6 @@ export default function WorkspaceTasksPage({
   const [runFields, setRunFields] = useState([])
   const [runFieldsLoading, setRunFieldsLoading] = useState(false)
   const [result, setResult] = useState('')
-  const [feedback, setFeedback] = useState('')
   const [completeConfirmationOpen, setCompleteConfirmationOpen] = useState(false)
   const [createForm, setCreateForm] = useState({
     title: '',
@@ -722,13 +720,11 @@ export default function WorkspaceTasksPage({
     const request = ++detailRequest.current
     setDetailTab('overview')
     setSelectedId(task.id)
-    setTaskFormInput({ mode: 'fields', values: {} })
     setSelectedAttachments([])
     setRunTask(null)
     setRunFields([])
     setRunFieldsLoading(false)
     setResult('')
-    setFeedback('')
     setSelectedTask(null)
     setExecutionStatus('')
     setError('')
@@ -924,102 +920,6 @@ export default function WorkspaceTasksPage({
       setSelectedTask(updated)
       setResult('')
       setNotice('Review submitted.')
-      await loadTasks()
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function reviewTask(approved) {
-    if (!selectedTask) return
-    setBusy(true)
-    setError('')
-    try {
-      const updated = await api(
-        `/api/tasks/${encodeURIComponent(selectedTask.id)}/review`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            revision: selectedTask.revision,
-            approved,
-            feedback,
-          }),
-        },
-      )
-      setSelectedTask(updated)
-      setFeedback('')
-      setNotice(approved ? 'Task approved.' : 'Changes requested.')
-      await loadTasks()
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function submitTaskInput(event) {
-    event.preventDefault()
-    if (busy || !allows(selectedTask, 'submit_input')) return
-    setBusy(true)
-    setError('')
-    setNotice('')
-    try {
-      const values = buildWorkflowInput(taskFormFields, taskFormInput)
-      const updated = await api(`/api/tasks/${encodeURIComponent(selectedTask.id)}/input`, {
-        method: 'POST',
-        body: JSON.stringify({ revision: selectedTask.revision, values }),
-      })
-      updateTask(updated)
-      setNotice('Input submitted.')
-    } catch (error) {
-      setError(error.details?.message || error.message)
-      if (error.code === 'TASK_CONFLICT') await refreshSelectedTask()
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function decideApproval(task, approved) {
-    if (busy || !allows(task, approved ? 'approve' : 'reject')) return
-    setBusy(true)
-    setError('')
-    setNotice('')
-    try {
-      const updated = await api(`/api/tasks/${encodeURIComponent(task.id)}/approval`, {
-        method: 'POST',
-        body: JSON.stringify({ revision: task.revision, approved }),
-      })
-      updateTask(updated)
-      setNotice(approved ? 'Approval recorded.' : 'Rejection recorded.')
-    } catch (error) {
-      setError(error.message)
-      await refreshSelectedTask()
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function decideTask(approved) {
-    if (!selectedTask) return
-    setBusy(true)
-    setError('')
-    try {
-      const updated = await api(
-        `/api/tasks/${encodeURIComponent(selectedTask.id)}/decision`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            revision: selectedTask.revision,
-            approved,
-            comment: feedback,
-          }),
-        },
-      )
-      setSelectedTask(updated)
-      setFeedback('')
-      setNotice(approved ? 'Approval recorded.' : 'Rejection recorded.')
       await loadTasks()
     } catch (err) {
       setError(err.message)
@@ -1918,25 +1818,10 @@ export default function WorkspaceTasksPage({
                   <span
                     className={`workspace-task-status status-${selectedTask.status}`}
                   >
-                    {inputTask?.values ? 'Submitted'
-                      : inputTask && selectedTask.status === 'pending' ? 'Waiting for input'
-                      : inputTask && selectedTask.status === 'completed' ? 'Timed out'
-                      : selectedTask.approval?.decision ? label(selectedTask.approval.decision)
-                      : selectedTask.approval && selectedTask.status === 'pending' ? 'Waiting for approval'
-                      : label(selectedTask.status)}
+                    {taskResponseStatus(selectedTask)}
                   </span>
                 </div>
                 <div className="task-window-primary-actions">
-                  {allows(selectedTask, 'reject') && (
-                    <button type="button" className="button button-outline button-compact" disabled={busy} onClick={() => decideApproval(selectedTask, false)}>
-                      Reject
-                    </button>
-                  )}
-                  {allows(selectedTask, 'approve') && (
-                    <button type="button" className="button button-primary button-compact" disabled={busy} onClick={() => decideApproval(selectedTask, true)}>
-                      Approve
-                    </button>
-                  )}
                   {standaloneTask && allows(selectedTask, 'complete') && (
                     <button type="button" className="button button-primary button-compact" disabled={busy} onClick={completeTask}>
                       Mark complete
@@ -2029,20 +1914,8 @@ export default function WorkspaceTasksPage({
                   <p className="task-window-description">
                     {selectedTask.description || 'No description provided.'}
                   </p>
-                  {allows(selectedTask, 'submit_input') && (
-                    <form className="workspace-task-action-form" onSubmit={submitTaskInput}>
-                      <WorkflowRunInputFields fields={taskFormFields} input={taskFormInput}
-                        onChange={setTaskFormInput} allowJson={false} disabled={busy} />
-                      <button className="button button-primary button-compact" disabled={busy}>Submit input</button>
-                    </form>
-                  )}
-                  {inputTask?.values && (
-                    <dl className="task-window-meta">
-                      {taskFormFields.filter(({ name }) => Object.hasOwn(inputTask.values, name)).map(({ name, label }) => (
-                        <div key={name}><dt>{label || name}</dt><dd>{String(inputTask.values[name])}</dd></div>
-                      ))}
-                    </dl>
-                  )}
+                  <TaskResponseActions key={selectedTask.id} task={selectedTask}
+                    disabled={busy} onBusyChange={setBusy} onTaskUpdated={updateTask} />
                   {!standaloneTask && selectedTask.task_type && (
                   <div className="workspace-task-type-guidance">
                     <strong>{taskTypeLabel(selectedTask.task_type)} task</strong>
@@ -2273,71 +2146,7 @@ export default function WorkspaceTasksPage({
                       </button>
                     </div>
                   )}
-                  {allows(selectedTask, 'decide') && selectedTask.task_type === 'approval' && (
-                    <div className="workspace-task-action-form">
-                      <label className="form-field">
-                        Rejection reason {selectedTask.task_type === 'approval' ? '(required to reject)' : ''}
-                        <textarea
-                          className="form-control"
-                          rows={3}
-                          value={feedback}
-                          onChange={(event) => setFeedback(event.target.value)}
-                        />
-                      </label>
-                      <div className="workspace-task-review-actions">
-                        <button
-                          className="button button-outline"
-                          type="button"
-                          disabled={busy || !feedback.trim()}
-                          onClick={() => decideTask(false)}
-                        >
-                          Reject
-                        </button>
-                        <button
-                          className="button button-primary"
-                          type="button"
-                          disabled={busy}
-                          onClick={() => decideTask(true)}
-                        >
-                          Approve
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                  {allows(selectedTask, 'review') && (
-                      <div className="workspace-task-action-form">
-                        <label className="form-field">
-                          Review result
-                          <textarea
-                            className="form-control"
-                            required={selectedTask.task_type === 'review'}
-                            rows={3}
-                            value={feedback}
-                            onChange={(event) =>
-                              setFeedback(event.target.value)
-                            }
-                          />
-                        </label>
-                        <div className="workspace-task-review-actions">
-                          <button
-                            className="button button-outline"
-                            type="button"
-                            disabled={busy}
-                            onClick={() => reviewTask(false)}
-                          >
-                            {selectedTask.task_type === 'approval' ? 'Reject' : 'Request changes'}
-                          </button>
-                          <button
-                            className="button button-primary"
-                            type="button"
-                            disabled={busy || (selectedTask.task_type === 'review' && !feedback.trim())}
-                            onClick={() => reviewTask(true)}
-                          >
-                            Approve
-                          </button>
-                        </div>
-                      </div>
-                    )}
+
                 </div>
               </div>
               <div className="task-window-footer">

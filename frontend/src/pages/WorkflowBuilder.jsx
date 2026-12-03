@@ -1,3 +1,5 @@
+import { TaskResponseActions, taskResponseStatus } from '../components/TaskResponseActions'
+import { formatDateTime, titleCase } from '../utils/format'
 import { createPortal } from 'react-dom'
 import { useWorkflowPointerDrag } from '../hooks/useWorkflowPointerDrag'
 import { applyRemoteCanvasPositions, mergeDraftCanvas } from '../utils/workflowCanvasMerge'
@@ -125,6 +127,8 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
   const [taskDetailLoading, setTaskDetailLoading] = useState(false)
   const [taskDetailError, setTaskDetailError] = useState('')
   const taskDetailRequest = useRef(0)
+  const previousTaskRevision = useRef(taskRevision)
+  const taskHasHistory = taskDetail?.task_type === 'input_required' && !taskDetail.source_execution_id
   const [saving, setSaving] = useState(false)
   const saveInFlight = useRef(false)
   const savePromiseRef = useRef(null)
@@ -650,7 +654,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
       const detail = await api(`/api/tasks/${encodeURIComponent(taskId)}`)
       if (request === taskDetailRequest.current) {
         setTaskDetail(detail)
-        if (detail.task_type === 'input_required') {
+        if (detail.task_type === 'input_required' && !detail.source_execution_id) {
           try {
             const rows = await api(
               `/api/tasks/${encodeURIComponent(taskId)}/executions?limit=20`,
@@ -668,6 +672,26 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
       if (request === taskDetailRequest.current) setTaskDetailLoading(false)
     }
   }
+
+  function updateTaskDetail(updated) {
+    setTaskDetail((current) => current?.id === updated.id && current.revision <= updated.revision ? updated : current)
+    setUserTasks((current) => updated.status === 'pending'
+      ? current.map((task) => task.id === updated.id ? { ...task, ...updated } : task)
+      : current.filter((task) => task.id !== updated.id))
+  }
+
+  useEffect(() => {
+    if (previousTaskRevision.current === taskRevision) return undefined
+    previousTaskRevision.current = taskRevision
+    if (!taskDetailId) return undefined
+    const controller = new AbortController()
+    api(`/api/tasks/${encodeURIComponent(taskDetailId)}`, { signal: controller.signal })
+      .then((updated) => {
+        if (!controller.signal.aborted) updateTaskDetail(updated)
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [taskDetailId, taskRevision])
 
   function closeTaskDetail() {
     taskDetailRequest.current += 1
@@ -2229,7 +2253,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
               {userTasksError && <p className="workflow-task-list-error" role="alert">{userTasksError}</p>}
               {userTasksLoading && !userTasks.length && <p className="workflow-node-layer-empty">Loading tasks…</p>}
               {!userTasksLoading && !userTasksError && !userTasks.length && (
-                <p className="workflow-node-layer-empty">No pending tasks assigned to you or awaiting your review.</p>
+                <p className="workflow-node-layer-empty">No pending tasks assigned to you.</p>
               )}
               {userTasks.map((task) => (
                 <button
@@ -2241,7 +2265,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
                   <div className="workflow-task-list-item-heading">
                     <strong title={task.title}>{task.title}</strong>
                     <span className={`workspace-task-status status-${task.status}`}>
-                      {task.status.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())}
+                      {taskResponseStatus(task)}
                     </span>
                   </div>
                   <small>
@@ -2394,7 +2418,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
         <DialogShell
           title="Task details"
           backdropClassName="workspace-action-backdrop task-detail-backdrop"
-          dialogClassName="workspace-action-dialog task-detail-window"
+          dialogClassName="workspace-action-dialog task-detail-window workflow-task-detail-window"
           onClose={closeTaskDetail}
         >
           {taskDetailLoading ? (
@@ -2411,19 +2435,17 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
               <div className="task-window-hero">
                 <div className="task-window-title">
                   <span className="task-window-eyebrow">
-                    Workflow · Version {taskDetail.workflow_version}
+                    {taskDetail.input_request ? 'Input request' : taskDetail.approval ? 'Approval request' : `Workflow · Version ${taskDetail.workflow_version}`}
                   </span>
                   <h3>{taskDetail.title}</h3>
                   <span className={`workspace-task-status status-${taskDetail.status}`}>
-                    {taskDetail.status.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())}
+                    {taskResponseStatus(taskDetail)}
                   </span>
                 </div>
               </div>
+              {taskHasHistory && (
               <div className="task-window-tabs" role="tablist" aria-label="Task details">
-                {(taskDetail.task_type === 'input_required'
-                  ? ['overview', 'executions', 'submissions']
-                  : ['overview']
-                ).map((tab) => (
+                {['overview', 'executions', 'submissions'].map((tab) => (
                   <button
                     key={tab}
                     id={`workflow-task-tab-${tab}`}
@@ -2438,27 +2460,28 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
                   </button>
                 ))}
               </div>
+              )}
               <div
                 className="task-window-body"
-                id="workflow-task-detail-panel"
-                role="tabpanel"
-                aria-labelledby={`workflow-task-tab-${taskDetailTab}`}
+                id={taskHasHistory ? 'workflow-task-detail-panel' : undefined}
+                role={taskHasHistory ? 'tabpanel' : undefined}
+                aria-labelledby={taskHasHistory ? `workflow-task-tab-${taskDetailTab}` : undefined}
                 tabIndex={0}
               >
                 {taskDetailTab === 'overview' && (
                   <section className="task-overview-panel">
-                    <h4>Description</h4>
                     <p className="task-window-description">
                       {taskDetail.description || 'No description provided.'}
                     </p>
                     <dl className="task-window-meta">
-                      <div><dt>Task type</dt><dd>{(taskDetail.task_type || 'general_task').replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())}</dd></div>
-                      <div><dt>Priority</dt><dd>{taskDetail.priority.replace(/\b\w/g, (letter) => letter.toUpperCase())}</dd></div>
-                      <div><dt>Due date</dt><dd>{taskDetail.due_at ? new Intl.DateTimeFormat('en-GB').format(new Date(taskDetail.due_at)) : 'No due date'}</dd></div>
+                      <div><dt>Task type</dt><dd>{titleCase(taskDetail.task_type || 'general_task')}</dd></div>
+                      <div><dt>Priority</dt><dd>{titleCase(taskDetail.priority)}</dd></div>
+                      <div><dt>Due date</dt><dd>{formatDateTime(taskDetail.due_at, 'No due date')}</dd></div>
                       <div><dt>Workflow version</dt><dd>v{taskDetail.workflow_version}</dd></div>
-                      <div><dt>Created</dt><dd>{new Intl.DateTimeFormat('en-GB').format(new Date(taskDetail.created_at))}</dd></div>
-                      <div><dt>Updated</dt><dd>{new Intl.DateTimeFormat('en-GB').format(new Date(taskDetail.updated_at))}</dd></div>
+                      <div><dt>Created</dt><dd>{formatDateTime(taskDetail.created_at)}</dd></div>
+                      <div><dt>Updated</dt><dd>{formatDateTime(taskDetail.updated_at)}</dd></div>
                     </dl>
+                    <TaskResponseActions key={taskDetail.id} task={taskDetail} onTaskUpdated={updateTaskDetail} />
                     {taskDetail.completion_comment && (
                       <div className="workspace-task-completion-comment">
                         <strong>{taskDetail.task_type === 'review' ? 'Review message' : 'Completion comments'}</strong>
@@ -2509,12 +2532,11 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
                     )) : <p>No submissions yet.</p>}
                   </section>
                 )}
-                {taskDetailTab === 'overview' && (
+                {taskDetailTab === 'overview' && !taskDetail.approval && !taskDetail.input_request && (
                   <WorkflowBuilderTaskActionForm
                     task={taskDetail}
-                    taskRevision={taskRevision}
                     executionRevision={executionRevision}
-                    onTaskUpdated={setTaskDetail}
+                    onTaskUpdated={updateTaskDetail}
                     onViewWorkflow={onViewTaskWorkflow}
                   />
                 )}

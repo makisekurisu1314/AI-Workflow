@@ -10,7 +10,6 @@ const allows = (task, action) => task?.allowed_actions?.includes(action)
 
 export function WorkflowBuilderTaskActionForm({
   task,
-  taskRevision,
   executionRevision,
   onTaskUpdated,
   onViewWorkflow,
@@ -27,20 +26,26 @@ export function WorkflowBuilderTaskActionForm({
   const [result, setResult] = useState('')
   const [message, setMessage] = useState('')
   const [confirmComplete, setConfirmComplete] = useState(false)
+  const [selectedAttachments, setSelectedAttachments] = useState([])
+  const canRun = task?.task_type === 'input_required' && allows(task, 'execute')
+
+  useEffect(() => {
+    setError('')
+    setNotice('')
+    setResult('')
+    setMessage('')
+    setSelectedAttachments([])
+    setExecutionStatus('')
+  }, [task?.id])
 
   useEffect(() => {
     let active = true
-    setError('')
-    setNotice('')
     setFields([])
+    setFieldsLoading(false)
     setInput({ mode: 'fields', values: {} })
     setEntries([])
     setEntry('')
-    setResult('')
-    setMessage('')
-    setExecutionStatus('')
-
-    if (task?.task_type === 'input_required' && allows(task, 'execute')) {
+    if (canRun) {
       setFieldsLoading(true)
       api(`/api/workflows/${encodeURIComponent(task.workflow_id)}/versions/${task.workflow_version}`)
         .then((version) => {
@@ -64,7 +69,7 @@ export function WorkflowBuilderTaskActionForm({
     return () => {
       active = false
     }
-  }, [task?.id, task?.revision, task?.task_type])
+  }, [task?.id, task?.workflow_id, task?.workflow_version, canRun])
 
   useEffect(() => {
     let active = true
@@ -79,19 +84,6 @@ export function WorkflowBuilderTaskActionForm({
       active = false
     }
   }, [task?.current_execution_id, executionRevision])
-
-  useEffect(() => {
-    if (!taskRevision || !task?.id) return
-    let active = true
-    api(`/api/tasks/${encodeURIComponent(task.id)}`)
-      .then((updated) => {
-        if (active) onTaskUpdated(updated)
-      })
-      .catch(() => {})
-    return () => {
-      active = false
-    }
-  }, [task?.id, taskRevision, onTaskUpdated])
 
   async function refreshTask() {
     const updated = await api(`/api/tasks/${encodeURIComponent(task.id)}`)
@@ -134,16 +126,17 @@ export function WorkflowBuilderTaskActionForm({
     setBusy(true)
     setError('')
     try {
-      await api(`/api/tasks/${encodeURIComponent(task.id)}/submit`, {
+      const updated = await api(`/api/tasks/${encodeURIComponent(task.id)}/submit`, {
         method: 'POST',
         body: JSON.stringify({
           revision: task.revision,
           execution_id: task.current_execution_id,
           result,
-          attachment_ids: [],
+          attachment_ids: selectedAttachments.filter((id) => task.attachments?.some((item) => item.id === id)),
         }),
       })
-      await refreshTask()
+      onTaskUpdated(updated)
+      setSelectedAttachments([])
       setResult('')
       setNotice('Task submitted for review.')
     } catch (err) {
@@ -154,14 +147,15 @@ export function WorkflowBuilderTaskActionForm({
   }
 
   async function completeTask() {
+    if (busy || !allows(task, 'complete')) return
     setBusy(true)
     setError('')
     try {
-      await api(`/api/tasks/${encodeURIComponent(task.id)}/complete`, {
+      const updated = await api(`/api/tasks/${encodeURIComponent(task.id)}/complete`, {
         method: 'POST',
-        body: JSON.stringify({ revision: task.revision, comment: '' }),
+        body: JSON.stringify({ revision: task.revision, comment: result.trim() }),
       })
-      await refreshTask()
+      onTaskUpdated(updated)
       setConfirmComplete(false)
       setNotice('Task marked as completed.')
     } catch (err) {
@@ -181,12 +175,17 @@ export function WorkflowBuilderTaskActionForm({
     try {
       if (!file.size) throw new Error('Choose a non-empty file.')
       const query = new URLSearchParams({ revision: String(task.revision), filename: file.name })
-      await api(`/api/tasks/${encodeURIComponent(task.id)}/attachments?${query}`, {
+      const updated = await api(`/api/tasks/${encodeURIComponent(task.id)}/attachments?${query}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/octet-stream' },
         body: file,
       })
-      await refreshTask()
+      onTaskUpdated(updated)
+      if (allows(task, 'submit')) {
+        const known = new Set(task.attachments?.map(({ id }) => id))
+        setSelectedAttachments((current) => [...current, ...(updated.attachments || [])
+          .map(({ id }) => id).filter((id) => !known.has(id) && !current.includes(id))])
+      }
       setNotice('File uploaded.')
     } catch (err) {
       setError(err.message)
@@ -200,11 +199,11 @@ export function WorkflowBuilderTaskActionForm({
     setBusy(true)
     setError('')
     try {
-      await api(`/api/tasks/${encodeURIComponent(task.id)}/review-result`, {
+      const updated = await api(`/api/tasks/${encodeURIComponent(task.id)}/review-result`, {
         method: 'POST',
         body: JSON.stringify({ revision: task.revision, message: message.trim() }),
       })
-      await refreshTask()
+      onTaskUpdated(updated)
       setMessage('')
       setNotice('Review submitted.')
     } catch (err) {
@@ -214,24 +213,13 @@ export function WorkflowBuilderTaskActionForm({
     }
   }
 
-  async function decide(approved) {
-    if (busy || (!approved && !message.trim())) return
-    setBusy(true)
-    setError('')
-    try {
-      await api(`/api/tasks/${encodeURIComponent(task.id)}/decision`, {
-        method: 'POST',
-        body: JSON.stringify({ revision: task.revision, approved, comment: message }),
-      })
-      await refreshTask()
-      setMessage('')
-      setNotice(approved ? 'Approval recorded.' : 'Rejection recorded.')
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setBusy(false)
-    }
-  }
+  const hasActions =
+    (task.task_type === 'input_required' && (allows(task, 'execute') || allows(task, 'submit'))) ||
+    (task.task_type === 'file_upload' && allows(task, 'attach')) || allows(task, 'complete') ||
+    (task.task_type === 'review' && allows(task, 'review_result')) ||
+    (task.task_type === 'approval' && allows(task, 'open_workflow') && onViewWorkflow)
+
+  if (!hasActions && !error && !notice) return null
 
   return (
     <div className="task-window-actions-panel">
@@ -261,6 +249,22 @@ export function WorkflowBuilderTaskActionForm({
               Result
               <textarea className="form-control" rows={3} required value={result} onChange={(event) => setResult(event.target.value)} />
             </label>
+            {allows(task, 'attach') && (
+              <label className="task-upload-label">
+                Upload attachment
+                <input type="file" disabled={busy || task.attachments?.length >= 20} onChange={uploadFile} />
+              </label>
+            )}
+            {(task.attachments || []).map((file) => (
+              <label key={file.id} className="task-attachment-row">
+                <input type="checkbox" checked={selectedAttachments.includes(file.id)} disabled={busy}
+                  onChange={(event) => {
+                    const checked = event.target.checked
+                    setSelectedAttachments((current) => checked ? [...current, file.id] : current.filter((id) => id !== file.id))
+                  }} />
+                <span>{file.filename}</span>
+              </label>
+            ))}
             {executionStatus && executionStatus !== 'completed' && <small>Workflow execution is {executionStatus.replaceAll('_', ' ')}.</small>}
             <button className="button button-primary" type="button" disabled={busy || executionStatus !== 'completed'} onClick={submitResult}>
               {busy ? 'Submitting…' : 'Submit for review'}
@@ -268,35 +272,26 @@ export function WorkflowBuilderTaskActionForm({
           </div>
         )}
         {task.task_type === 'file_upload' && allows(task, 'attach') && (
-          <>
-            <label className="task-upload-label">
-              Upload required file
-              <input type="file" disabled={busy || task.attachments?.length >= 20} onChange={uploadFile} />
-            </label>
-            {!task.attachments?.length && <small>Upload the required file before completing this task.</small>}
-            {allows(task, 'complete') && (
-              <button className="button button-primary" type="button" disabled={busy || !task.attachments?.length} onClick={() => setConfirmComplete(true)}>
-                Mark as Completed
-              </button>
-            )}
-          </>
+          <label className="task-upload-label">
+            Upload required file
+            <input type="file" disabled={busy || task.attachments?.length >= 20} onChange={uploadFile} />
+          </label>
         )}
-        {task.task_type === 'general_task' && allows(task, 'complete') && (
-          <button className="button button-primary" type="button" disabled={busy} onClick={() => setConfirmComplete(true)}>
-            Mark as Completed
-          </button>
-        )}
-        {task.task_type === 'approval' && allows(task, 'decide') && (
-          <>
+        {allows(task, 'complete') && (
+          <div className="workflow-task-action-subform">
             <label className="form-field">
-              Rejection reason (required to reject)
-              <textarea className="form-control" rows={3} value={message} onChange={(event) => setMessage(event.target.value)} />
+              Completion comment <small>Optional</small>
+              <textarea className="form-control" rows={2} value={result} onChange={(event) => setResult(event.target.value)} />
             </label>
-            <div className="workspace-task-review-actions">
-              <button className="button button-outline" type="button" disabled={busy || !message.trim()} onClick={() => decide(false)}>Reject</button>
-              <button className="button button-primary" type="button" disabled={busy} onClick={() => decide(true)}>Approve</button>
-            </div>
-          </>
+            {task.task_type === 'file_upload' && !task.attachments?.length && (
+              <small>Upload the required file before completing this task.</small>
+            )}
+            <button className="button button-primary" type="button"
+              disabled={busy || (task.task_type === 'file_upload' && !task.attachments?.length)}
+              onClick={() => setConfirmComplete(true)}>
+              Mark as Completed
+            </button>
+          </div>
         )}
         {task.task_type === 'review' && allows(task, 'review_result') && (
           <>

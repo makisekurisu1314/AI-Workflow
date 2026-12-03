@@ -335,25 +335,29 @@ test('an approval task submits the decision from the Tasks tab', async (t) => {
     approval: { decision: null }, allowed_actions: ['approve', 'reject'],
   }
   const requests = []
-  const view = await mount('pages/WorkspaceTasksPage.jsx', 'WorkspaceTasksPage', {
-    workspaceId: 'w', workflows: [], members: [], userId: 'u',
-  }, async (path, options) => {
+  const handleTaskRequest = async (path, options) => {
     if (path === '/api/tasks/t') return current
     if (path === '/api/tasks/t/approval') {
       requests.push(JSON.parse(options.body))
       return { ...current, status: 'completed', approval: { decision: 'rejected' }, allowed_actions: [] }
     }
     return { items: [current], total: 1 }
-  })
+  }
+  const view = await mount('pages/WorkspaceTasksPage.jsx', 'WorkspaceTasksPage', {
+    workspaceId: 'w', workflows: [], members: [], userId: 'u',
+  }, handleTaskRequest)
   try {
     await view.flush()
     await new Promise((resolve) => setTimeout(resolve, 280))
     await nodes(view.render(), (node) => node.props?.className === 'workspace-task-summary')[0].props.onClick()
     assert.match(text(view.render()), /Waiting for approval/)
-    assert.ok(button(view.render(), 'Approve'))
-    await button(view.render(), 'Reject').props.onClick()
+    const props = nodes(view.render(), (node) => node.type?.name === 'TaskResponseActions')[0].props
+    const actions = await mount('components/TaskResponseActions.jsx', 'TaskResponseActions', props, handleTaskRequest)
+    assert.ok(button(actions.render(), 'Approve'))
+    await button(actions.render(), 'Reject').props.onClick()
     assert.deepEqual(requests, [{ revision: current.revision, approved: false }])
-    assert.match(text(view.render()), /Rejection recorded/)
+    assert.match(text(actions.render()), /Rejection recorded/)
+    assert.match(text(view.render()), /Rejected/)
   } finally { view.dispose() }
 })
 
@@ -364,9 +368,7 @@ test('assignees submit a typed input request from Tasks', async (t) => {
     input_request: { fields: { amount: { label: 'Amount', kind: 'number', required: true } }, values: null },
   }
   const requests = []
-  const view = await mount('pages/WorkspaceTasksPage.jsx', 'WorkspaceTasksPage', {
-    workspaceId: 'w', workflows: [], members: [], userId: 'u',
-  }, async (path, options) => {
+  const handleTaskRequest = async (path, options) => {
     if (path === '/api/tasks/t') return current
     if (path === '/api/tasks/t/input') {
       const request = JSON.parse(options.body)
@@ -374,21 +376,27 @@ test('assignees submit a typed input request from Tasks', async (t) => {
       return { ...current, status: 'completed', input_request: { ...current.input_request, values: request.values }, allowed_actions: [] }
     }
     return { items: [current], total: 1 }
-  })
+  }
+  const view = await mount('pages/WorkspaceTasksPage.jsx', 'WorkspaceTasksPage', {
+    workspaceId: 'w', workflows: [], members: [], userId: 'u',
+  }, handleTaskRequest)
   try {
     await view.flush()
     await new Promise((resolve) => setTimeout(resolve, 280))
     await nodes(view.render(), (node) => node.props?.className === 'workspace-task-summary')[0].props.onClick()
     assert.match(text(view.render()), /Waiting for input/)
-    const form = nodes(view.render(), (node) => node.type === 'form' && text(node).includes('Submit input'))[0]
+    const props = nodes(view.render(), (node) => node.type?.name === 'TaskResponseActions')[0].props
+    const actions = await mount('components/TaskResponseActions.jsx', 'TaskResponseActions', props, handleTaskRequest)
+    const form = nodes(actions.render(), (node) => node.type === 'form' && text(node).includes('Submit input'))[0]
     await form.props.onSubmit({ preventDefault() {} })
     assert.equal(requests.length, 0)
-    const input = nodes(view.render(), (node) => typeof node.type === 'function' && node.props?.fields?.[0]?.name === 'amount')[0]
+    const input = nodes(actions.render(), (node) => typeof node.type === 'function' && node.props?.fields?.[0]?.name === 'amount')[0]
     input.props.onChange({ mode: 'fields', values: { amount: '19.25' } })
-    await nodes(view.render(), (node) => node.type === 'form' && text(node).includes('Submit input'))[0]
+    await nodes(actions.render(), (node) => node.type === 'form' && text(node).includes('Submit input'))[0]
       .props.onSubmit({ preventDefault() {} })
     assert.deepEqual(requests, [{ revision: current.revision, values: { amount: 19.25 } }])
-    assert.match(text(view.render()), /Input submitted/)
+    assert.match(text(actions.render()), /Input submitted/)
+    assert.match(text(view.render()), /Submitted/)
   } finally { view.dispose() }
 })
 
