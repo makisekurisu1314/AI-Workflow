@@ -25,10 +25,22 @@
   inset: 0;
 }
 
-.workflow-collaborator-avatar[data-tone='0'] { background: #dcecf9; color: #265575; }
-.workflow-collaborator-avatar[data-tone='1'] { background: #e2eee6; color: #365f49; }
-.workflow-collaborator-avatar[data-tone='2'] { background: #eee5f6; color: #64457b; }
-.workflow-collaborator-avatar[data-tone='3'] { background: #f6eadf; color: #765138; }
+.workflow-collaborator-avatar[data-tone='0'] {
+  background: #dcecf9;
+  color: #265575;
+}
+.workflow-collaborator-avatar[data-tone='1'] {
+  background: #e2eee6;
+  color: #365f49;
+}
+.workflow-collaborator-avatar[data-tone='2'] {
+  background: #eee5f6;
+  color: #64457b;
+}
+.workflow-collaborator-avatar[data-tone='3'] {
+  background: #f6eadf;
+  color: #765138;
+}
 
 .workflow-collaborators-list {
   display: grid;
@@ -1077,7 +1089,6 @@
   background: var(--line);
 }
 
-
 .workflow-canvas-stage {
   position: relative;
   flex: 1;
@@ -1187,7 +1198,6 @@
 
 .workflow-shortcut-help-button {
   position: absolute;
-  z-index: 10;
   right: 14px;
   bottom: 14px;
   display: inline-flex;
@@ -1843,7 +1853,9 @@
 }
 
 @keyframes workflow-canvas-spin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .workflow-canvas-empty-state .canvas-empty-icon {
@@ -1940,20 +1952,32 @@
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  transition: color 120ms ease, background-color 120ms ease;
+  transition:
+    color 120ms ease,
+    background-color 120ms ease;
 }
 
 .workflow-right-dock-bar > button:not(.workflow-panel-toggle):hover {
   color: var(--control-accent, #258bc7);
-  background: color-mix(in srgb, var(--control-accent, #258bc7) 7%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--control-accent, #258bc7) 7%,
+    transparent
+  );
 }
 
-.workflow-right-dock-bar > button:not(.workflow-panel-toggle)[aria-pressed='true'] {
+.workflow-right-dock-bar
+  > button:not(.workflow-panel-toggle)[aria-pressed='true'] {
   color: var(--control-accent, #258bc7);
-  background: color-mix(in srgb, var(--control-accent, #258bc7) 10%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--control-accent, #258bc7) 10%,
+    transparent
+  );
 }
 
-.workflow-right-dock-bar > button:not(.workflow-panel-toggle)[aria-pressed='true']::after {
+.workflow-right-dock-bar
+  > button:not(.workflow-panel-toggle)[aria-pressed='true']::after {
   position: absolute;
   right: 8px;
   bottom: 0;
@@ -2441,10 +2465,9 @@
 
 .workflow-custom-node-parameter {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(
-      110px,
-      0.8fr
-    ) auto 28px;
+  grid-template-columns:
+    minmax(0, 1.2fr) minmax(0, 1fr) minmax(110px, 0.8fr)
+    auto 28px;
   align-items: end;
   gap: 10px;
   padding: 10px;
@@ -2902,7 +2925,10 @@
   padding: 5px 10px;
 }
 
-.workflow-right-dock .workflow-node-inspector .workflow-inspector-heading strong {
+.workflow-right-dock
+  .workflow-node-inspector
+  .workflow-inspector-heading
+  strong {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3208,7 +3234,6 @@
   font-size: 12px;
 }
 
-
 .workflow-parameter {
   display: grid;
   gap: 8px;
@@ -3272,7 +3297,6 @@
   background: #fff;
   font: inherit;
 }
-
 
 .workflow-setting-field {
   min-width: 0;
