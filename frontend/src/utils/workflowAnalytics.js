@@ -14,9 +14,62 @@ function escapeHtml(value) {
   )
 }
 
+// Analytics keeps a separate record for each published version or draft
+// revision. Combine those records by canvas node ID so one node is shown once.
+export function aggregateNodePerformance(nodes = []) {
+  const grouped = new Map()
+  for (const node of nodes) {
+    const key = node.node_id || `${node.node_type || 'node'}:${node.node_name || ''}`
+    const current = grouped.get(key)
+    if (!current) {
+      grouped.set(key, {
+        ...node,
+        _durationTotal: (node.average_duration_ms ?? 0) * (node.duration_samples ?? 0),
+        _versions: new Set(node.version == null ? [] : [node.version]),
+        _revisions: new Set(node.source_revision == null ? [] : [node.source_revision]),
+      })
+      continue
+    }
+    current.node_name = node.node_name || current.node_name
+    current.node_type = node.node_type || current.node_type
+    for (const field of [
+      'total_runs', 'started_runs', 'pending_runs', 'running_runs',
+      'completed_runs', 'failed_runs', 'skipped_runs', 'cancelled_runs',
+      'duration_samples',
+    ]) {
+      current[field] = (current[field] ?? 0) + (node[field] ?? 0)
+    }
+    current._durationTotal += (node.average_duration_ms ?? 0) * (node.duration_samples ?? 0)
+    if (node.min_duration_ms != null) {
+      current.min_duration_ms = current.min_duration_ms == null
+        ? node.min_duration_ms
+        : Math.min(current.min_duration_ms, node.min_duration_ms)
+    }
+    if (node.max_duration_ms != null) {
+      current.max_duration_ms = current.max_duration_ms == null
+        ? node.max_duration_ms
+        : Math.max(current.max_duration_ms, node.max_duration_ms)
+    }
+    if (node.version != null) current._versions.add(node.version)
+    if (node.source_revision != null) current._revisions.add(node.source_revision)
+  }
+  return [...grouped.values()].map((node) => {
+    const { _durationTotal, _versions, _revisions, ...result } = node
+    result.average_duration_ms = result.duration_samples
+      ? _durationTotal / result.duration_samples
+      : null
+    result.success_rate = result.completed_runs + result.failed_runs
+      ? result.completed_runs / (result.completed_runs + result.failed_runs)
+      : null
+    result.versions_count = _versions.size
+    result.revisions_count = _revisions.size
+    return result
+  }).sort((left, right) => (right.total_runs ?? 0) - (left.total_runs ?? 0))
+}
+
 export function workflowReportHtml(report, workflowName, entryNodeName) {
   const stats = report.statistics || {}
-  const nodes = report.nodes?.nodes || []
+  const nodes = aggregateNodePerformance(report.nodes?.nodes || [])
   const points = report.trend?.points || []
   const recommendations = report.recommendations || []
   const rows = (items, renderCells, columnCount) =>
@@ -93,7 +146,7 @@ export function workflowReportHtml(report, workflowName, entryNodeName) {
       )
       .join('')}</div>
     <h2>Execution trend${report.trend?.interval ? ` (${escapeHtml(report.trend.interval)})` : ''}</h2><div class="table-scroll"><table><thead><tr><th>Bucket</th><th>Total</th><th>Completed</th><th>Failed</th><th>Running</th></tr></thead><tbody>${rows(points, (item) => [item.bucket_start, item.total_executions, item.completed_executions, item.failed_executions, item.running_executions], 5)}</tbody></table></div>
-    <h2>Node performance</h2><div class="table-scroll"><table><thead><tr><th>Node</th><th>Runs</th><th>Completed</th><th>Failed</th><th>Failure rate</th><th>Avg. duration</th></tr></thead><tbody>${rows(nodes, (item) => [item.node_name || item.node_type || item.node_id, item.total_runs, item.completed_runs, item.failed_runs, item.failure_rate == null ? 'N/A' : `${Math.round(item.failure_rate * 100)}%`, formatDuration(item.average_duration_ms)], 6)}</tbody></table></div>
+    <h2>Node performance</h2><div class="table-scroll"><table><thead><tr><th>Node</th><th>Runs</th><th>Completed</th><th>Failed</th><th>Success rate</th><th>Avg. duration</th></tr></thead><tbody>${rows(nodes, (item) => [item.node_name || item.node_type || item.node_id, item.total_runs, item.completed_runs, item.failed_runs, item.success_rate == null ? 'N/A' : `${Math.round(item.success_rate * 100)}%`, formatDuration(item.average_duration_ms)], 6)}</tbody></table></div>
     <h2>Recommendations</h2>${recommendations.length ? recommendations.map((item) => `<div class="recommendation"><strong>${escapeHtml(item.type)}</strong>${item.node_id ? `<span> · ${escapeHtml(nodes.find((node) => node.node_id === item.node_id)?.node_name || item.node_id)}</span>` : ''}<p>${escapeHtml(item.message)}</p><p>${escapeHtml(item.suggestion)}</p></div>`).join('') : '<p class="empty">No recommendations available.</p>'}
     <div class="footer">Report generated from visible workflow execution data.</div></main></body></html>`
 }

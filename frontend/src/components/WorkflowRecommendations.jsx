@@ -24,7 +24,7 @@ export function WorkflowRecommendations({
           </article>
         ))
       ) : (
-        <p className="muted">{emptyMessage}</p>
+        <p className="muted workflow-analytics-empty-hint">{emptyMessage}</p>
       )}
     </section>
   )

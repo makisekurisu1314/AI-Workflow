@@ -8,7 +8,7 @@ import { api } from '../api'
 import { Icon } from './Icon'
 import { ExecutionTrendChart } from './ExecutionTrendChart'
 import { formatDuration } from '../utils/format'
-import { workflowReportHtml } from '../utils/workflowAnalytics'
+import { aggregateNodePerformance, workflowReportHtml } from '../utils/workflowAnalytics'
 import { listWorkflowVersions } from '../services/workflowVersions'
 
 export default function WorkflowAnalyticsPanel({ workflow }) {
@@ -37,6 +37,7 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
   const report = reportResult?.scope === scope ? reportResult.value : null
   const analyticsStats = report?.statistics || null
   const analyticsNodes = report?.nodes?.nodes ?? (report ? [] : null)
+  const displayAnalyticsNodes = analyticsNodes ? aggregateNodePerformance(analyticsNodes) : null
   const analyticsTrend = report?.trend || null
   const ruleRecommendations = report?.recommendations || []
   const currentScope = useRef(scope)
@@ -335,8 +336,8 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
       )}
       <section className="workflow-analytics-node-list">
         <h3>Node performance</h3>
-        {analyticsNodes?.length
-          ? analyticsNodes.map((node) => (
+        {displayAnalyticsNodes?.length
+          ? displayAnalyticsNodes.map((node) => (
               <div
                 className="workflow-analytics-node"
                 key={`${node.version ?? 'draft'}:${node.node_id}`}
@@ -344,8 +345,15 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
                 <div>
                   <strong>{node.node_name || node.node_type || 'Node'}</strong>
                   <small>
-                    {node.total_runs} runs · {node.failed_runs} failed
+                    {node.total_runs} runs · {node.completed_runs} completed
                   </small>
+                  {(node.versions_count > 1 || node.revisions_count > 1) && (
+                    <small>
+                      Combined across {analyticsMode === 'draft'
+                        ? `${node.revisions_count} draft revisions`
+                        : `${node.versions_count} published versions`}
+                    </small>
+                  )}
                   <small>
                     Avg {formatDuration(node.average_duration_ms)} · Min{' '}
                     {formatDuration(node.min_duration_ms)} · Max{' '}
@@ -354,14 +362,16 @@ export default function WorkflowAnalyticsPanel({ workflow }) {
                   </small>
                 </div>
                 <span>
-                  {node.failure_rate == null
+                  {node.success_rate == null
                     ? '—'
-                    : `${Math.round(node.failure_rate * 100)}%`}
+                    : `${Math.round(node.success_rate * 100)}%`}
                 </span>
               </div>
             ))
           : !analyticsLoading && (
-              <p className="muted">No node execution data for this period.</p>
+              <p className="muted workflow-analytics-empty-hint">
+                No node execution data for this period.
+              </p>
             )}
       </section>
       {reportPreview && (

@@ -595,7 +595,9 @@ export default function WorkspaceCredentials({ workspaceId, canManage, liveRevis
               ))}
             </div>
           ) : (
-            <p className="muted">No saved connections yet.</p>
+            <p className="muted workflow-analytics-empty-hint">
+              No saved connections yet.
+            </p>
           )}
         </div>
       </div>
