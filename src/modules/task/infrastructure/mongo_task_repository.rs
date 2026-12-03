@@ -189,6 +189,7 @@ impl MongoTaskRepository {
         }
         let now = bson::DateTime::now().to_chrono();
         let task = Task {
+            task_type: input.task_type,
             id: TaskId::new(),
             workspace_id: workspace,
             workflow_id: input.workflow_id,
@@ -197,6 +198,8 @@ impl MongoTaskRepository {
             priority: input.priority,
             due_at: input.due_at,
             description: input.description,
+            completion_comment: None,
+            decision_approved: None,
             assigned_to: input.assigned_to,
             reviewer_id: input.reviewer_id,
             created_by: actor,
@@ -639,6 +642,9 @@ impl TaskRepository for MongoTaskRepository {
             TaskChange::Details { .. } | TaskChange::Assign { .. } | TaskChange::Cancel => {
                 Permission::ManageTasks
             }
+            TaskChange::Complete { .. } => Permission::WorkTasks,
+            TaskChange::Decide { .. } => Permission::WorkTasks,
+            TaskChange::ReviewResult { .. } => Permission::WorkTasks,
             TaskChange::Attach { .. } | TaskChange::DeleteAttachment { .. } => {
                 Permission::ReadWorkflows
             }
@@ -748,6 +754,49 @@ impl TaskRepository for MongoTaskRepository {
                 task.description = description.trim().to_owned();
                 task.priority = priority;
                 task.due_at = due_at;
+            }
+            TaskChange::Complete { comment } => {
+                if task.assigned_to != actor
+                    || !matches!(
+                        task.task_type,
+                        crate::modules::task::domain::TaskType::GeneralTask
+                            | crate::modules::task::domain::TaskType::FileUpload
+                    )
+                    || !task.status.runnable()
+                    || comment.len() > 8192
+                    || (task.task_type == crate::modules::task::domain::TaskType::FileUpload
+                        && task.attachments.is_empty())
+                {
+                    return Err(Error::InvalidInput);
+                }
+                task.completion_comment =
+                    (!comment.trim().is_empty()).then(|| comment.trim().to_owned());
+                task.status = TaskStatus::Completed;
+            }
+            TaskChange::Decide { approved, comment } => {
+                if task.assigned_to != actor
+                    || task.task_type != crate::modules::task::domain::TaskType::Approval
+                    || !task.status.runnable()
+                    || comment.len() > 8192
+                    || (!approved && comment.trim().is_empty())
+                {
+                    return Err(Error::InvalidInput);
+                }
+                task.decision_approved = Some(approved);
+                task.completion_comment =
+                    (!comment.trim().is_empty()).then(|| comment.trim().to_owned());
+                task.status = TaskStatus::Completed;
+            }
+            TaskChange::ReviewResult { message } => {
+                if task.assigned_to != actor
+                    || task.task_type != crate::modules::task::domain::TaskType::Review
+                    || !task.status.runnable()
+                    || message.trim().is_empty()
+                {
+                    return Err(Error::InvalidInput);
+                }
+                task.completion_comment = Some(message.trim().to_owned());
+                task.status = TaskStatus::Completed;
             }
             TaskChange::Assign {
                 assigned_to,

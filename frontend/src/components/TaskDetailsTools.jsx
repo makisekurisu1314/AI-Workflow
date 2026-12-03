@@ -40,7 +40,8 @@ export function TaskDetailsTools({
   const [executionAnalysis, setExecutionAnalysis] = useState(null)
   const [executionBusy, setExecutionBusy] = useState(false)
   const assignmentReady = typeof assignmentRequirement === 'boolean' && assignees.some((member) => member.user_id === form.assigned_to)
-  const attachmentAccess = allows(task, 'attach')
+  const attachmentAccess =
+    task.task_type === 'file_upload' && allows(task, 'attach')
   const submittedIds = new Set(
     (task.submissions || []).flatMap((item) => item.attachment_ids || []),
   )
@@ -298,12 +299,12 @@ export function TaskDetailsTools({
       {notice && <div role="status">{notice}</div>}
       <section
         className="task-tools-section"
-        hidden={!['all', 'attachments'].includes(activeTab)}
+        hidden={task.task_type !== 'file_upload' || !['all', 'overview'].includes(activeTab)}
       >
-        <h4>Attachments</h4>
+        <h4>File upload</h4>
         {attachmentAccess && (
           <label className="task-upload-label">
-            Upload attachment
+            Upload required file
             <input
               type="file"
               disabled={busy || task.attachments?.length >= 20}
@@ -311,24 +312,9 @@ export function TaskDetailsTools({
             />
           </label>
         )}
-        {!task.attachments?.length && <p>No attachments.</p>}
+        {!task.attachments?.length && <p>No files uploaded yet.</p>}
         {(task.attachments || []).map((file) => (
           <div className="task-attachment-row" key={file.id}>
-            {allows(task, 'submit') && (
-                <input
-                  type="checkbox"
-                  aria-label={`Include ${file.filename} in submission`}
-                  disabled={busy}
-                  checked={selectedAttachments.includes(file.id)}
-                  onChange={(event) =>
-                    onSelectAttachments(
-                      event.target.checked
-                        ? [...selectedAttachments, file.id]
-                        : selectedAttachments.filter((id) => id !== file.id),
-                    )
-                  }
-                />
-              )}
             <button
               className="text-button"
               type="button"
@@ -356,16 +342,10 @@ export function TaskDetailsTools({
               )}
           </div>
         ))}
-        {allows(task, 'submit') &&
-          !!task.attachments?.length && (
-            <small>
-              Select attachments to include when submitting for review.
-            </small>
-          )}
       </section>
       <section
         className="task-tools-section"
-        hidden={!['all', 'executions'].includes(activeTab)}
+        hidden={task.task_type !== 'input_required' || !['all', 'executions'].includes(activeTab)}
       >
         <div className="workspace-task-review-actions">
           <h4>Execution history</h4>

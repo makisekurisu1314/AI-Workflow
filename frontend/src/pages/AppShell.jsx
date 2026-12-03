@@ -2832,6 +2832,7 @@ export default function AppShell({ session }) {
               onChangePassword={changePassword}
               onSignOut={signOut}
               onSignOutAll={signOutAll}
+              onNotice={setNotice}
             />
           )}
 

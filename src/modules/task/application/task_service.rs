@@ -231,6 +231,24 @@ impl TaskService {
                     action::TASK_CHANGES_REQUESTED
                 }
             }
+            TaskChange::Complete { comment } => {
+                if comment.len() > 8192 {
+                    return Err(Error::InvalidInput);
+                }
+                action::TASK_UPDATED
+            }
+            TaskChange::Decide { approved, comment } => {
+                if comment.len() > 8192 || (!approved && comment.trim().is_empty()) {
+                    return Err(Error::InvalidInput);
+                }
+                action::TASK_REVIEW
+            }
+            TaskChange::ReviewResult { message } => {
+                if message.trim().is_empty() || message.len() > 8192 {
+                    return Err(Error::InvalidInput);
+                }
+                action::TASK_REVIEW
+            }
             TaskChange::Cancel => action::TASK_CANCELLED,
         };
         s.task_repository

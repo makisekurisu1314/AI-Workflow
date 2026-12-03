@@ -89,6 +89,8 @@ impl From<TaskSubmissionDocument> for crate::modules::task::domain::TaskSubmissi
 #[serde_as]
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct TaskDocument {
+    #[serde(default)]
+    pub task_type: crate::modules::task::domain::TaskType,
     pub priority: crate::modules::task::domain::TaskPriority,
     #[serde_as(as = "Option<mongodb::bson::serde_helpers::datetime::FromChrono04DateTime>")]
     pub due_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -98,6 +100,10 @@ pub(crate) struct TaskDocument {
     pub workflow_version: u32,
     pub title: String,
     pub description: String,
+    #[serde(default)]
+    pub completion_comment: Option<String>,
+    #[serde(default)]
+    pub decision_approved: Option<bool>,
     pub assigned_to: crate::shared::types::id::UserId,
     pub reviewer_id: crate::shared::types::id::UserId,
     pub created_by: crate::shared::types::id::UserId,
@@ -118,6 +124,7 @@ pub(crate) struct TaskDocument {
 impl From<&crate::modules::task::domain::Task> for TaskDocument {
     fn from(value: &crate::modules::task::domain::Task) -> Self {
         Self {
+            task_type: value.task_type,
             priority: value.priority.clone(),
             due_at: value.due_at,
             id: value.id,
@@ -126,6 +133,8 @@ impl From<&crate::modules::task::domain::Task> for TaskDocument {
             workflow_version: value.workflow_version,
             title: value.title.clone(),
             description: value.description.clone(),
+            completion_comment: value.completion_comment.clone(),
+            decision_approved: value.decision_approved,
             assigned_to: value.assigned_to,
             reviewer_id: value.reviewer_id,
             created_by: value.created_by,
@@ -153,6 +162,7 @@ impl From<&crate::modules::task::domain::Task> for TaskDocument {
 impl From<TaskDocument> for crate::modules::task::domain::Task {
     fn from(value: TaskDocument) -> Self {
         Self {
+            task_type: value.task_type,
             priority: value.priority,
             due_at: value.due_at,
             id: value.id,
@@ -161,6 +171,8 @@ impl From<TaskDocument> for crate::modules::task::domain::Task {
             workflow_version: value.workflow_version,
             title: value.title,
             description: value.description,
+            completion_comment: value.completion_comment,
+            decision_approved: value.decision_approved,
             assigned_to: value.assigned_to,
             reviewer_id: value.reviewer_id,
             created_by: value.created_by,
@@ -180,6 +192,8 @@ impl From<TaskDocument> for crate::modules::task::domain::Task {
 #[serde_as]
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct TaskSummaryDocument {
+    #[serde(default)]
+    pub task_type: crate::modules::task::domain::TaskType,
     pub priority: crate::modules::task::domain::TaskPriority,
     #[serde_as(as = "Option<mongodb::bson::serde_helpers::datetime::FromChrono04DateTime>")]
     pub due_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -206,6 +220,7 @@ pub(crate) struct TaskSummaryDocument {
 impl From<&crate::modules::task::domain::TaskSummary> for TaskSummaryDocument {
     fn from(value: &crate::modules::task::domain::TaskSummary) -> Self {
         Self {
+            task_type: value.task_type,
             priority: value.priority.clone(),
             due_at: value.due_at,
             id: value.id,
@@ -230,6 +245,7 @@ impl From<&crate::modules::task::domain::TaskSummary> for TaskSummaryDocument {
 impl From<TaskSummaryDocument> for crate::modules::task::domain::TaskSummary {
     fn from(value: TaskSummaryDocument) -> Self {
         Self {
+            task_type: value.task_type,
             priority: value.priority,
             due_at: value.due_at,
             id: value.id,

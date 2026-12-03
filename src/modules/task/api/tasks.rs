@@ -51,6 +51,12 @@ pub fn router() -> Router<AppState> {
             get(download).delete(delete_attachment),
         )
         .route("/api/tasks/{task_id}/submit", post(submit))
+        .route("/api/tasks/{task_id}/complete", post(complete))
+        .route("/api/tasks/{task_id}/decision", post(decide))
+        .route(
+            "/api/tasks/{task_id}/review-result",
+            post(submit_review_result),
+        )
         .route("/api/tasks/{task_id}/review", post(review))
         .route("/api/tasks/{task_id}/cancel", post(cancel))
         .layer(DefaultBodyLimit::max(16 * 1024))
@@ -125,6 +131,27 @@ struct ReviewRequest {
 #[serde(deny_unknown_fields)]
 struct RevisionRequest {
     revision: i64,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CompleteRequest {
+    revision: i64,
+    #[serde(default)]
+    comment: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DecideRequest {
+    revision: i64,
+    approved: bool,
+    #[serde(default)]
+    comment: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReviewResultRequest {
+    revision: i64,
+    message: String,
 }
 
 fn id(value: &str) -> Result<TaskId, Error> {
@@ -348,6 +375,67 @@ async fn review(
         TaskChange::Review {
             approved: body.approved,
             feedback: body.feedback,
+        },
+    )
+    .await?;
+    Ok(success(TaskResponse::for_actor(task, &s, actor).await).into_response())
+}
+
+async fn complete(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(task): Path<String>,
+    ApiJson(body): ApiJson<CompleteRequest>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    let task = TaskService::change(
+        &s.task_service(),
+        id(&task)?,
+        actor,
+        body.revision,
+        TaskChange::Complete {
+            comment: body.comment,
+        },
+    )
+    .await?;
+    Ok(success(TaskResponse::for_actor(task, &s, actor).await).into_response())
+}
+
+async fn decide(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(task): Path<String>,
+    ApiJson(body): ApiJson<DecideRequest>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    let task = TaskService::change(
+        &s.task_service(),
+        id(&task)?,
+        actor,
+        body.revision,
+        TaskChange::Decide {
+            approved: body.approved,
+            comment: body.comment,
+        },
+    )
+    .await?;
+    Ok(success(TaskResponse::for_actor(task, &s, actor).await).into_response())
+}
+
+async fn submit_review_result(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(task): Path<String>,
+    ApiJson(body): ApiJson<ReviewResultRequest>,
+) -> Result<Response, ApiError> {
+    let actor = user(&s, &headers).await?;
+    let task = TaskService::change(
+        &s.task_service(),
+        id(&task)?,
+        actor,
+        body.revision,
+        TaskChange::ReviewResult {
+            message: body.message,
         },
     )
     .await?;
