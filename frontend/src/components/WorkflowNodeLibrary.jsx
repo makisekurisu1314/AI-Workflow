@@ -342,6 +342,7 @@ export function WorkflowNodeLibrary({
             onClick={onToggle}
           >
             <Icon name="layers" size={17} />
+            <span>Node library</span>
           </button>
         )}
       </div>

@@ -4,7 +4,7 @@ use crate::{
     app::state::AppState,
     modules::{
         execution::domain::execution::{ExecutionMode, ExecutionStatus},
-        task::domain::{Task, TaskStatus, can_manage_execution, can_work},
+        task::domain::{Task, TaskStatus, TaskType, can_manage_execution, can_work},
         workspace::domain::{Workspace, WorkspacePermission as Permission},
     },
     shared::types::id::{UserId, WorkspaceId},
@@ -79,6 +79,7 @@ pub(crate) fn task_actions(
     actor: UserId,
     assignee: UserId,
     reviewer: UserId,
+    task_type: TaskType,
     status: TaskStatus,
     active: i64,
     has_execution: bool,
@@ -102,6 +103,15 @@ pub(crate) fn task_actions(
         if work {
             if status.runnable() {
                 actions.push("execute");
+                if matches!(task_type, TaskType::GeneralTask | TaskType::FileUpload) {
+                    actions.push("complete");
+                }
+                if task_type == TaskType::Approval {
+                    actions.push("decide");
+                }
+                if task_type == TaskType::Review {
+                    actions.push("review_result");
+                }
             }
             if status == TaskStatus::InProgress && has_execution {
                 actions.push("submit");
@@ -196,6 +206,9 @@ mod tests {
         assert!(workspace.can_manage_test_delivery(admin));
         assert!(!workspace.can_manage_test_delivery(member));
         let task = Task {
+            task_type: TaskType::InputRequired,
+            completion_comment: None,
+            decision_approved: None,
             id: crate::shared::types::id::TaskId::new(),
             workspace_id: workspace.id,
             workflow_id: crate::shared::types::id::WorkflowId::new(),
@@ -252,7 +265,16 @@ mod tests {
         assert!(!actions.contains(&"run"));
         assert!(!actions.contains(&"manage_triggers"));
 
-        let actions = task_actions(scope, member, member, owner, TaskStatus::Pending, 0, false);
+        let actions = task_actions(
+            scope,
+            member,
+            member,
+            owner,
+            TaskType::GeneralTask,
+            TaskStatus::Pending,
+            0,
+            false,
+        );
         assert!(actions.contains(&"execute"));
         assert!(!actions.contains(&"assign"));
         assert!(
@@ -261,6 +283,7 @@ mod tests {
                 member,
                 owner,
                 member,
+                TaskType::GeneralTask,
                 TaskStatus::PendingReview,
                 0,
                 true

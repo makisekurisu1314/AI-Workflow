@@ -50,7 +50,7 @@ pub(super) async fn emit(
                 recipients.push((task.reviewer_id, Kind::TaskCancelled));
             }
         }
-        action::TASK_UPDATED => {
+        action::TASK_UPDATED | action::TASK_COMPLETED => {
             recipients.push((task.assigned_to, Kind::TaskUpdated));
             if task.source_execution_id.is_none() {
                 recipients.push((task.reviewer_id, Kind::TaskUpdated));

@@ -298,12 +298,14 @@ export function TaskDetailsTools({
       {notice && <div role="status">{notice}</div>}
       <section
         className="task-tools-section"
-        hidden={!['all', 'attachments'].includes(activeTab)}
+        hidden={task.task_type === 'file_upload'
+          ? !['all', 'overview', 'attachments'].includes(activeTab)
+          : !['all', 'attachments'].includes(activeTab)}
       >
-        <h4>Attachments</h4>
+        <h4>{task.task_type === 'file_upload' ? 'File upload' : 'Attachments'}</h4>
         {attachmentAccess && (
           <label className="task-upload-label">
-            Upload attachment
+            {task.task_type === 'file_upload' ? 'Upload required file' : 'Upload attachment'}
             <input
               type="file"
               disabled={busy || task.attachments?.length >= 20}
@@ -311,24 +313,9 @@ export function TaskDetailsTools({
             />
           </label>
         )}
-        {!task.attachments?.length && <p>No attachments.</p>}
+        {!task.attachments?.length && <p>No files uploaded yet.</p>}
         {(task.attachments || []).map((file) => (
           <div className="task-attachment-row" key={file.id}>
-            {allows(task, 'submit') && (
-                <input
-                  type="checkbox"
-                  aria-label={`Include ${file.filename} in submission`}
-                  disabled={busy}
-                  checked={selectedAttachments.includes(file.id)}
-                  onChange={(event) =>
-                    onSelectAttachments(
-                      event.target.checked
-                        ? [...selectedAttachments, file.id]
-                        : selectedAttachments.filter((id) => id !== file.id),
-                    )
-                  }
-                />
-              )}
             <button
               className="text-button"
               type="button"
@@ -340,6 +327,15 @@ export function TaskDetailsTools({
               {Math.ceil(file.size / 1024)} KB
               {submittedIds.has(file.id) ? ' · Submitted' : ''}
             </small>
+            {allows(task, 'submit') && !submittedIds.has(file.id) && (
+              <label>
+                <input type="checkbox" checked={selectedAttachments.includes(file.id)} disabled={busy}
+                  onChange={(event) => onSelectAttachments(event.target.checked
+                    ? [...selectedAttachments, file.id]
+                    : selectedAttachments.filter((id) => id !== file.id))} />
+                Include in submission
+              </label>
+            )}
             {allows(file, 'delete') && (
                 <button
                   className="text-button"
@@ -356,16 +352,10 @@ export function TaskDetailsTools({
               )}
           </div>
         ))}
-        {allows(task, 'submit') &&
-          !!task.attachments?.length && (
-            <small>
-              Select attachments to include when submitting for review.
-            </small>
-          )}
       </section>
       <section
         className="task-tools-section"
-        hidden={!['all', 'executions'].includes(activeTab)}
+        hidden={task.task_type !== 'input_required' || !['all', 'executions'].includes(activeTab)}
       >
         <div className="workspace-task-review-actions">
           <h4>Execution history</h4>

@@ -192,7 +192,7 @@ test('batch task creation has multiple assignees and a stable retry key', async 
 test('my task views use role filters and submissions include selected attachments', async (t) => {
   mockTaskWindow(t)
   const requests = []
-  const current = { ...task, status: 'in_progress', workflow_id: 'wf', current_execution_id: 'e', allowed_actions: ['submit'], attachments: [{ id: 'a', filename: 'proof.txt' }] }
+  const current = { ...task, task_type: 'input_required', status: 'in_progress', workflow_id: 'wf', current_execution_id: 'e', allowed_actions: ['submit'], attachments: [{ id: 'a', filename: 'proof.txt' }] }
   const props = { workspaceId: 'w', workflows: [], members: [], userId: 'u', canWork: true, canReview: true }
   const view = await mount('pages/WorkspaceTasksPage.jsx', 'WorkspaceTasksPage', props, async (path, options) => {
     requests.push({ path, options })
@@ -257,7 +257,7 @@ test('task execution actions come from the backend response', async () => {
 
 test('task details open in a separate tabbed window and leave list cards compact', async (t) => {
   mockTaskWindow(t)
-  const current = { ...task, workflow_id: 'wf', workflow_version: 1, allowed_actions: ['open_workflow'], submissions: [], attachments: [] }
+  const current = { ...task, task_type: 'input_required', workflow_id: 'wf', workflow_version: 1, allowed_actions: ['open_workflow'], submissions: [], attachments: [] }
   let workflow = { id: 'wf', name: 'Invoice', published_version: 2, allowed_actions: ['edit'] }
   const opened = []
   const props = {

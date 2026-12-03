@@ -3,7 +3,9 @@ use crate::{
     app::state::AppState,
 };
 use crate::{
-    modules::task::domain::{Task, TaskPriority, TaskStatus, TaskSubmission, TaskSummary},
+    modules::task::domain::{
+        Task, TaskPriority, TaskStatus, TaskSubmission, TaskSummary, TaskType,
+    },
     shared::types::id::{AttachmentId, ExecutionId, TaskId, UserId, WorkflowId, WorkspaceId},
 };
 use chrono::{DateTime, Utc};
@@ -11,6 +13,7 @@ use serde::Serialize;
 
 #[derive(Serialize)]
 pub struct TaskResponse {
+    task_type: TaskType,
     allowed_actions: AllowedActions,
     id: TaskId,
     workspace_id: WorkspaceId,
@@ -21,6 +24,8 @@ pub struct TaskResponse {
     due_at: Option<DateTime<Utc>>,
     overdue: bool,
     description: String,
+    completion_comment: Option<String>,
+    decision_approved: Option<bool>,
     assigned_to: UserId,
     reviewer_id: UserId,
     source_execution_id: Option<crate::shared::types::id::ExecutionId>,
@@ -42,6 +47,7 @@ pub struct TaskResponse {
 impl From<Task> for TaskResponse {
     fn from(value: Task) -> Self {
         Self {
+            task_type: value.task_type,
             allowed_actions: vec![],
             id: value.id,
             workspace_id: value.workspace_id,
@@ -52,6 +58,8 @@ impl From<Task> for TaskResponse {
             due_at: value.due_at,
             overdue: crate::modules::task::domain::overdue(value.status, value.due_at, Utc::now()),
             description: value.description,
+            completion_comment: value.completion_comment,
+            decision_approved: value.decision_approved,
             assigned_to: value.assigned_to,
             reviewer_id: value.reviewer_id,
             source_execution_id: value.source_execution_id,
@@ -102,6 +110,7 @@ impl From<TaskSubmission> for TaskSubmissionResponse {
 
 #[derive(Serialize)]
 pub struct TaskSummaryResponse {
+    task_type: TaskType,
     allowed_actions: AllowedActions,
     id: TaskId,
     workspace_id: WorkspaceId,
@@ -129,6 +138,7 @@ pub struct TaskSummaryResponse {
 impl From<TaskSummary> for TaskSummaryResponse {
     fn from(value: TaskSummary) -> Self {
         Self {
+            task_type: value.task_type,
             allowed_actions: vec![],
             id: value.id,
             workspace_id: value.workspace_id,
@@ -191,6 +201,7 @@ impl TaskResponse {
             actor,
             self.assigned_to,
             self.reviewer_id,
+            self.task_type,
             self.status,
             self.active_execution_count,
             self.current_execution_id.is_some(),
@@ -234,6 +245,7 @@ impl TaskSummaryResponse {
             actor,
             self.assigned_to,
             self.reviewer_id,
+            self.task_type,
             self.status,
             self.active_execution_count,
             self.current_execution_id.is_some(),
@@ -247,14 +259,14 @@ impl TaskSummaryResponse {
 
 fn standalone_actions(actions: &mut AllowedActions, is_assignee: bool, status: TaskStatus, approval: bool, input_requested: bool) {
     let can_complete = actions.contains(&"execute") && is_assignee && status.runnable();
-    actions.retain(|action| !matches!(*action, "open_workflow" | "execute" | "submit" | "review"));
+    actions.retain(|action| !matches!(*action, "open_workflow" | "execute" | "submit" | "review" | "decide" | "review_result"));
     if input_requested || approval {
         actions.clear();
         if can_complete && status == TaskStatus::Pending {
             if input_requested { actions.push("submit_input"); }
             else { actions.extend(["approve", "reject"]); }
         }
-    } else if can_complete {
+    } else if can_complete && !actions.contains(&"complete") {
         actions.push("complete");
     }
 }

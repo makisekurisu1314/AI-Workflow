@@ -50,6 +50,7 @@ export default function ProfilePage({
   onChangePassword,
   onSignOut,
   onSignOutAll,
+  onNotice,
 }) {
   const [confirmSignOut, setConfirmSignOut] = useState(false)
   const [name, setName] = useState(user?.name || '')
@@ -129,7 +130,7 @@ export default function ProfilePage({
         }
       }
       setAvatarDraft(undefined)
-      setMessage('Profile updated.')
+      onNotice?.('Profile updated.')
     } catch (err) {
       setError(err.message)
     } finally {

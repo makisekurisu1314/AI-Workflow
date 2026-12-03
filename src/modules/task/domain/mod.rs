@@ -18,6 +18,17 @@ pub enum TaskStatus {
     Cancelled,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskType {
+    #[default]
+    GeneralTask,
+    InputRequired,
+    FileUpload,
+    Approval,
+    Review,
+}
+
 impl TaskStatus {
     pub fn terminal(self) -> bool {
         matches!(self, Self::Completed | Self::Cancelled)
@@ -46,6 +57,8 @@ pub struct TaskSubmission {
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Task {
+    #[serde(default)]
+    pub task_type: TaskType,
     pub priority: TaskPriority,
     pub due_at: Option<DateTime<Utc>>,
     pub id: TaskId,
@@ -60,6 +73,10 @@ pub struct Task {
     pub input_request: Option<InputRequest>,
     pub title: String,
     pub description: String,
+    #[serde(default)]
+    pub completion_comment: Option<String>,
+    #[serde(default)]
+    pub decision_approved: Option<bool>,
     pub assigned_to: UserId,
     pub reviewer_id: UserId,
     pub created_by: UserId,
@@ -77,6 +94,8 @@ pub struct Task {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NewTask {
+    #[serde(default)]
+    pub task_type: TaskType,
     #[serde(default)]
     pub priority: TaskPriority,
     pub due_at: Option<DateTime<Utc>>,
@@ -146,6 +165,16 @@ pub enum TaskChange {
         priority: TaskPriority,
         due_at: Option<DateTime<Utc>>,
     },
+    Complete {
+        comment: String,
+    },
+    Decide {
+        approved: bool,
+        comment: String,
+    },
+    ReviewResult {
+        message: String,
+    },
     Assign {
         assigned_to: UserId,
         reviewer_id: UserId,
@@ -159,7 +188,6 @@ pub enum TaskChange {
         approved: bool,
         feedback: String,
     },
-    Complete,
     DecideApproval { approved: bool },
     SubmitInput { values: serde_json::Map<String, serde_json::Value> },
     Cancel,
@@ -204,6 +232,8 @@ pub struct TaskSummary {
     pub approval: Option<Approval>,
     #[serde(default)]
     pub input_request: Option<InputRequest>,
+    #[serde(default)]
+    pub task_type: TaskType,
     pub priority: TaskPriority,
     pub due_at: Option<DateTime<Utc>>,
     pub id: TaskId,
@@ -281,6 +311,8 @@ pub struct NewTaskBatch {
     pub title: String,
     pub description: String,
     #[serde(default)]
+    pub task_type: TaskType,
+    #[serde(default)]
     pub priority: TaskPriority,
     pub due_at: Option<DateTime<Utc>>,
     pub assignee_ids: Vec<UserId>,
@@ -290,6 +322,7 @@ pub struct NewTaskBatch {
 impl NewTaskBatch {
     pub fn for_assignee(&self, assigned_to: UserId) -> NewTask {
         NewTask {
+            task_type: self.task_type,
             workflow_id: self.workflow_id,
             workflow_version: self.workflow_version,
             title: self.title.clone(),

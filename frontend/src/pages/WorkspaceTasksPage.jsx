@@ -20,6 +20,22 @@ import { useDelayedLoading } from '../hooks/useDelayedLoading'
 import { ToggleSwitch } from '../components/ToggleSwitch'
 
 const listPageSize = 8
+const taskStatusOrder = [
+  'pending',
+  'in_progress',
+  'pending_review',
+  'changes_requested',
+  'completed',
+  'cancelled',
+]
+const taskTypes = [
+  { value: 'general_task', label: 'General Task', description: 'Complete general work without specific inputs.', example: 'Review a document' },
+  { value: 'input_required', label: 'Input Required', description: 'Enter the required information before running the workflow.', example: 'Enter customer information' },
+  { value: 'file_upload', label: 'File Upload', description: 'Upload the file required to complete this task.', example: 'Upload payment receipt' },
+  { value: 'approval', label: 'Approval', description: 'Approve or reject the submitted request.', example: 'Approve registration' },
+  { value: 'review', label: 'Review', description: 'Inspect the workflow and submit a review message.', example: 'Verify submitted information' },
+]
+const taskTypeLabel = (value) => taskTypes.find((item) => item.value === value)?.label || 'General Task'
 
 const displayDate = (value) => formatDate(value, 'No due date')
 const taskFilterDefaults = {
@@ -141,6 +157,46 @@ export default function WorkspaceTasksPage({
       .catch(() => {})
     return () => controller.abort()
   }, [taskWorkflowId, workspaceId, workflowRevision, Boolean(onEditWorkflowDraft)])
+
+  useEffect(() => {
+    if (
+      selectedTask?.task_type !== 'input_required' ||
+      !allows(selectedTask, 'execute')
+    ) {
+      setRunTask(null)
+      setRunFields([])
+      setRunFieldsLoading(false)
+      return undefined
+    }
+    const controller = new AbortController()
+    setRunTask(null)
+    setRunFieldsLoading(true)
+    api(
+      `/api/workflows/${encodeURIComponent(selectedTask.workflow_id)}/versions/${selectedTask.workflow_version}`,
+      { signal: controller.signal },
+    )
+      .then((version) => {
+        if (controller.signal.aborted) return
+        const triggers = getTriggerNodes(version)
+        setRunTask(selectedTask)
+        setRunFields(declaredWorkflowInputs(version))
+        setRunInput({ mode: 'fields', values: {} })
+        setEntryChoices(
+          triggers.map((node) => ({
+            id: node.id,
+            name: node.name || node.node_type,
+          })),
+        )
+        setEntryChoice(triggers.length === 1 ? triggers[0].id : '')
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) setError(err.message)
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setRunFieldsLoading(false)
+      })
+    return () => controller.abort()
+  }, [selectedTask?.id, selectedTask?.revision, selectedTask?.task_type])
   const [detailTab, setDetailTab] = useState('overview')
   const detailRequest = useRef(0)
   const [executionStatus, setExecutionStatus] = useState('')
@@ -188,11 +244,14 @@ export default function WorkspaceTasksPage({
   const [runTask, setRunTask] = useState(null)
   const [runInput, setRunInput] = useState({ mode: 'fields', values: {} })
   const [runFields, setRunFields] = useState([])
+  const [runFieldsLoading, setRunFieldsLoading] = useState(false)
   const [result, setResult] = useState('')
   const [feedback, setFeedback] = useState('')
+  const [completeConfirmationOpen, setCompleteConfirmationOpen] = useState(false)
   const [createForm, setCreateForm] = useState({
     title: '',
     description: '',
+    task_type: 'general_task',
     workflow_id: '',
     assigned_to: '',
     reviewer_id: '',
@@ -422,11 +481,19 @@ export default function WorkspaceTasksPage({
           ? memberName(task.assigned_to)
           : groupBy === 'priority'
             ? label(task.priority)
-            : label(task.status)
+            : task.status
       if (!groups.has(key)) groups.set(key, [])
       groups.get(key).push(task)
     }
-    return [...groups.entries()]
+    const entries = [...groups.entries()]
+    if (groupBy === 'status') {
+      entries.sort(
+        ([left], [right]) =>
+          taskStatusOrder.indexOf(left) - taskStatusOrder.indexOf(right),
+      )
+      return entries.map(([status, groupedTasks]) => [label(status), groupedTasks])
+    }
+    return entries
   }, [visibleTasks, groupBy, members])
   const activeFilterCount = [
     filter !== 'all',
@@ -583,6 +650,7 @@ export default function WorkspaceTasksPage({
       const payload = {
         title: createForm.title,
         description: createForm.description,
+        task_type: createForm.task_type,
         workflow_id: workflow.id,
         workflow_version: workflow.published_version,
         reviewer_id: createForm.reviewer_id,
@@ -623,6 +691,7 @@ export default function WorkspaceTasksPage({
       setCreateForm({
         title: '',
         description: '',
+        task_type: 'general_task',
         workflow_id: '',
         assigned_to: '',
         reviewer_id: '',
@@ -655,6 +724,9 @@ export default function WorkspaceTasksPage({
     setSelectedId(task.id)
     setTaskFormInput({ mode: 'fields', values: {} })
     setSelectedAttachments([])
+    setRunTask(null)
+    setRunFields([])
+    setRunFieldsLoading(false)
     setResult('')
     setFeedback('')
     setSelectedTask(null)
@@ -683,6 +755,8 @@ export default function WorkspaceTasksPage({
     setSelectedId('')
     setSelectedTask(null)
     setRunTask(null)
+    setRunFields([])
+    setRunFieldsLoading(false)
     setError('')
   }
 
@@ -805,6 +879,59 @@ export default function WorkspaceTasksPage({
     }
   }
 
+  async function completeTask() {
+    if (!selectedTask || busy || !allows(selectedTask, 'complete')) return
+    setBusy(true)
+    setError('')
+    try {
+      const updated = await api(
+        `/api/tasks/${encodeURIComponent(selectedTask.id)}/complete`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            revision: selectedTask.revision,
+            ...(!standaloneTask ? { comment: result } : {}),
+          }),
+        },
+      )
+      setSelectedTask(updated)
+      setResult('')
+      setCompleteConfirmationOpen(false)
+      setNotice(standaloneTask ? 'Task completed.' : 'Task marked as completed.')
+      await loadTasks()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function submitReviewResult() {
+    if (!selectedTask || !result.trim()) return
+    setBusy(true)
+    setError('')
+    try {
+      const updated = await api(
+        `/api/tasks/${encodeURIComponent(selectedTask.id)}/review-result`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            revision: selectedTask.revision,
+            message: result.trim(),
+          }),
+        },
+      )
+      setSelectedTask(updated)
+      setResult('')
+      setNotice('Review submitted.')
+      await loadTasks()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function reviewTask(approved) {
     if (!selectedTask) return
     setBusy(true)
@@ -874,19 +1001,28 @@ export default function WorkspaceTasksPage({
     }
   }
 
-  async function completeTask(task) {
-    if (busy || !allows(task, 'complete')) return
+  async function decideTask(approved) {
+    if (!selectedTask) return
     setBusy(true)
     setError('')
-    setNotice('')
     try {
-      updateTask(await api(`/api/tasks/${encodeURIComponent(task.id)}/complete`, {
-        method: 'POST',
-        body: JSON.stringify({ revision: task.revision }),
-      }))
-      setNotice('Task completed.')
-    } catch (error) {
-      setError(error.message)
+      const updated = await api(
+        `/api/tasks/${encodeURIComponent(selectedTask.id)}/decision`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            revision: selectedTask.revision,
+            approved,
+            comment: feedback,
+          }),
+        },
+      )
+      setSelectedTask(updated)
+      setFeedback('')
+      setNotice(approved ? 'Approval recorded.' : 'Rejection recorded.')
+      await loadTasks()
+    } catch (err) {
+      setError(err.message)
     } finally {
       setBusy(false)
     }
@@ -999,6 +1135,7 @@ export default function WorkspaceTasksPage({
             </span>
           </button>
           <div className="workspace-task-board-meta">
+            <span className="workspace-task-type">{taskTypeLabel(task.task_type)}</span>
             <span className="workspace-task-board-assignee">
               <ProfileAvatar className="task-assignee-avatar" name={memberName(task.assigned_to)} avatar={memberById(task.assigned_to)?.avatar} />
               {memberName(task.assigned_to)}
@@ -1046,7 +1183,7 @@ export default function WorkspaceTasksPage({
                   'Workflow'}
                 {' · '}v{task.workflow_version}
                 {' · '}
-                {memberName(task.assigned_to)}
+                {memberName(task.assigned_to)}{' · '}{taskTypeLabel(task.task_type)}
               </small>
             </span>
             <span className={`workspace-task-status status-${task.status}`}>
@@ -1159,6 +1296,23 @@ export default function WorkspaceTasksPage({
                   })
                 }
               />
+            </label>
+            <label className="form-field">
+              Task type
+              <select
+                className="form-control"
+                value={createForm.task_type}
+                onChange={(event) =>
+                  setCreateForm({ ...createForm, task_type: event.target.value })
+                }
+              >
+                {taskTypes.map((item) => (
+                  <option key={item.value} value={item.value}>{item.label}</option>
+                ))}
+              </select>
+              <small className="muted">
+                {taskTypes.find((item) => item.value === createForm.task_type)?.description}. Example: {taskTypes.find((item) => item.value === createForm.task_type)?.example}
+              </small>
             </label>
             <div className="workspace-task-form-grid">
               <label className="form-field">
@@ -1685,14 +1839,7 @@ export default function WorkspaceTasksPage({
         {showLoading ? (
           <LoadingState label="Loading tasks…" />
         ) : viewMode === 'board' ? (
-          [
-            'pending',
-            'in_progress',
-            'pending_review',
-            'changes_requested',
-            'completed',
-            'cancelled',
-          ].map((status) => {
+          taskStatusOrder.map((status) => {
             const columnTasks = visibleTasks.filter(
               (task) => task.status === status,
             )
@@ -1790,12 +1937,12 @@ export default function WorkspaceTasksPage({
                       Approve
                     </button>
                   )}
-                  {allows(selectedTask, 'complete') && (
-                    <button type="button" className="button button-primary button-compact" disabled={busy} onClick={() => completeTask(selectedTask)}>
+                  {standaloneTask && allows(selectedTask, 'complete') && (
+                    <button type="button" className="button button-primary button-compact" disabled={busy} onClick={completeTask}>
                       Mark complete
                     </button>
                   )}
-                  {canEditTaskWorkflow && onEditWorkflowDraft && (
+                  {selectedTask.task_type !== 'review' && canEditTaskWorkflow && onEditWorkflowDraft && (
                     <button
                       className="button button-outline button-compact"
                       type="button"
@@ -1805,7 +1952,7 @@ export default function WorkspaceTasksPage({
                       Edit workflow draft
                     </button>
                   )}
-                  {allows(selectedTask, 'open_workflow') && (
+                  {!standaloneTask && allows(selectedTask, 'open_workflow') && (
                     <button
                       className="button button-primary button-compact"
                       type="button"
@@ -1822,7 +1969,7 @@ export default function WorkspaceTasksPage({
                 role="tablist"
                 aria-label="Task details"
               >
-                {(selectedTask.approval || inputTask ? ['overview'] : standaloneTask ? ['overview', 'attachments'] : ['overview', 'attachments', 'executions', 'submissions']).map(
+                {(selectedTask.approval || inputTask ? ['overview'] : standaloneTask || selectedTask.task_type === 'file_upload' ? ['overview', 'attachments'] : !selectedTask.task_type || selectedTask.task_type === 'input_required' ? ['overview', 'attachments', 'executions', 'submissions'] : ['overview']).map(
                   (value) => (
                     <button
                       key={value}
@@ -1896,7 +2043,36 @@ export default function WorkspaceTasksPage({
                       ))}
                     </dl>
                   )}
+                  {!standaloneTask && selectedTask.task_type && (
+                  <div className="workspace-task-type-guidance">
+                    <strong>{taskTypeLabel(selectedTask.task_type)} task</strong>
+                    <p>
+                      {selectedTask.task_type === 'general_task' && 'Complete the work, add an optional comment, then mark the task as completed.'}
+                      {selectedTask.task_type === 'input_required' && 'Fill in the workflow input fields, run the workflow, and submit the result for review.'}
+                      {selectedTask.task_type === 'file_upload' && 'Upload the required file in Attachments, then mark the task as completed.'}
+                      {selectedTask.task_type === 'approval' && 'Review the submitted information, then approve it or reject it with a reason.'}
+                      {selectedTask.task_type === 'review' && 'Check the submitted information and enter your review result before approving or requesting changes.'}
+                    </p>
+                  </div>
+                  )}
+                  {selectedTask.completion_comment && typeof selectedTask.decision_approved !== 'boolean' && (
+                    <div className="workspace-task-completion-comment">
+                      <strong>{selectedTask.task_type === 'review' ? 'Review message' : 'Completion comments'}</strong>
+                      <p>{selectedTask.completion_comment}</p>
+                    </div>
+                  )}
+                  {typeof selectedTask.decision_approved === 'boolean' && (
+                    <div className="workspace-task-completion-comment">
+                      <strong>Decision</strong>
+                      <p>{selectedTask.decision_approved ? 'Approved' : 'Rejected'}</p>
+                      {selectedTask.completion_comment && <p>{selectedTask.completion_comment}</p>}
+                    </div>
+                  )}
                   <dl className="task-window-meta">
+                    <div>
+                      <dt>Task type</dt>
+                      <dd>{taskTypeLabel(selectedTask.task_type)}</dd>
+                    </div>
                     <div>
                       <dt>{selectedTask.approval ? 'Approver' : 'Assignee'}</dt>
                       <dd>{memberName(selectedTask.assigned_to)}</dd>
@@ -1988,7 +2164,10 @@ export default function WorkspaceTasksPage({
                   className="task-window-actions-panel"
                   hidden={detailTab !== 'overview'}
                 >
-                  {runTask?.id === selectedTask.id && allows(selectedTask, 'execute') && (
+                  {runFieldsLoading && selectedTask.task_type === 'input_required' && (
+                    <p className="muted">Loading workflow input fields…</p>
+                  )}
+                  {runTask?.id === selectedTask.id && selectedTask.task_type === 'input_required' && allows(selectedTask, 'execute') && (
                     <form
                       className="workspace-task-action-form"
                       onSubmit={startExecution}
@@ -2024,7 +2203,7 @@ export default function WorkspaceTasksPage({
                       </button>
                     </form>
                   )}
-                  {allows(selectedTask, 'submit') && (
+                  {allows(selectedTask, 'submit') && selectedTask.task_type === 'input_required' && (
                       <form
                         className="workspace-task-action-form"
                         onSubmit={submitResult}
@@ -2033,7 +2212,7 @@ export default function WorkspaceTasksPage({
                           Result
                           <textarea
                             className="form-control"
-                            required
+                            required={selectedTask.task_type === 'review'}
                             rows={3}
                             value={result}
                             onChange={(event) => setResult(event.target.value)}
@@ -2053,12 +2232,85 @@ export default function WorkspaceTasksPage({
                         </button>
                       </form>
                     )}
+                  {!standaloneTask && allows(selectedTask, 'complete') && ['general_task', 'file_upload'].includes(selectedTask.task_type) && (
+                    <div className="workspace-task-action-form">
+                      {selectedTask.task_type === 'file_upload' && (
+                        <p className="muted">
+                          {selectedTask.attachments?.length
+                            ? `${selectedTask.attachments.length} file(s) uploaded.`
+                            : 'Upload the required file below before completing.'}
+                        </p>
+                      )}
+                      <button
+                        className="button button-primary"
+                        type="button"
+                        disabled={busy || (selectedTask.task_type === 'file_upload' && !selectedTask.attachments?.length)}
+                        onClick={() => setCompleteConfirmationOpen(true)}
+                      >
+                        Mark as Completed
+                      </button>
+                    </div>
+                  )}
+                  {allows(selectedTask, 'review_result') && selectedTask.task_type === 'review' && (
+                    <div className="workspace-task-action-form">
+                      <label className="form-field">
+                        Review message
+                        <textarea
+                          className="form-control"
+                          required
+                          rows={3}
+                          value={result}
+                          onChange={(event) => setResult(event.target.value)}
+                        />
+                      </label>
+                      <button
+                        className="button button-primary"
+                        type="button"
+                        disabled={busy || !result.trim()}
+                        onClick={submitReviewResult}
+                      >
+                        Submit Review
+                      </button>
+                    </div>
+                  )}
+                  {allows(selectedTask, 'decide') && selectedTask.task_type === 'approval' && (
+                    <div className="workspace-task-action-form">
+                      <label className="form-field">
+                        Rejection reason {selectedTask.task_type === 'approval' ? '(required to reject)' : ''}
+                        <textarea
+                          className="form-control"
+                          rows={3}
+                          value={feedback}
+                          onChange={(event) => setFeedback(event.target.value)}
+                        />
+                      </label>
+                      <div className="workspace-task-review-actions">
+                        <button
+                          className="button button-outline"
+                          type="button"
+                          disabled={busy || !feedback.trim()}
+                          onClick={() => decideTask(false)}
+                        >
+                          Reject
+                        </button>
+                        <button
+                          className="button button-primary"
+                          type="button"
+                          disabled={busy}
+                          onClick={() => decideTask(true)}
+                        >
+                          Approve
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   {allows(selectedTask, 'review') && (
                       <div className="workspace-task-action-form">
                         <label className="form-field">
-                          Review feedback
+                          Review result
                           <textarea
                             className="form-control"
+                            required={selectedTask.task_type === 'review'}
                             rows={3}
                             value={feedback}
                             onChange={(event) =>
@@ -2073,12 +2325,12 @@ export default function WorkspaceTasksPage({
                             disabled={busy}
                             onClick={() => reviewTask(false)}
                           >
-                            Request changes
+                            {selectedTask.task_type === 'approval' ? 'Reject' : 'Request changes'}
                           </button>
                           <button
                             className="button button-primary"
                             type="button"
-                            disabled={busy}
+                            disabled={busy || (selectedTask.task_type === 'review' && !feedback.trim())}
                             onClick={() => reviewTask(true)}
                           >
                             Approve
@@ -2107,6 +2359,22 @@ export default function WorkspaceTasksPage({
             </div>
           )}
         </DialogShell>
+      )}
+      {completeConfirmationOpen && (
+        <ConfirmationDialog
+          title="Mark this task as completed?"
+          confirmLabel="Mark as Completed"
+          confirmClassName="button button-primary"
+          busy={busy}
+          onClose={() => setCompleteConfirmationOpen(false)}
+          onConfirm={completeTask}
+        >
+          <p>
+            {selectedTask?.task_type === 'file_upload'
+              ? 'The uploaded file will remain attached to this task.'
+              : 'This will complete the task and save your optional comment.'}
+          </p>
+        </ConfirmationDialog>
       )}
       {bulkConfirmation && (
         <ConfirmationDialog
