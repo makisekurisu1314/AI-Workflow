@@ -3,7 +3,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { listById } from '../services/listById'
 import { api } from '../api'
 import { LoadingState } from './LoadingState'
+import { NodeIcon } from './NodeIcon'
 import { useDelayedLoading } from '../hooks/useDelayedLoading'
+
+const accountConnectionProviders = [
+  { id: 'google', icon: 'google_sheets' },
+  { id: 'microsoft', icon: 'microsoft_365' },
+]
 
 const credentialServices = {
   discord: {
@@ -52,7 +58,7 @@ const credentialServices = {
 
 export default function WorkspaceCredentials({ workspaceId, canManage, liveRevision }) {
   const [credentials, setCredentials] = useState([])
-  const [oauthProviders, setOauthProviders] = useState([])
+  const [oauthProviders, setOauthProviders] = useState(null)
   const [aiConnections, setAiConnections] = useState(null)
   const [aiConnectionsLoading, setAiConnectionsLoading] = useState(true)
   const [aiConnectionsError, setAiConnectionsError] = useState('')
@@ -62,7 +68,6 @@ export default function WorkspaceCredentials({ workspaceId, canManage, liveRevis
   const [platformDefault, setPlatformDefault] = useState(null)
   const [service, setService] = useState('discord')
   const [name, setName] = useState('')
-  const [oauthName, setOauthName] = useState('')
   const [secret, setSecret] = useState('')
   const [aiName, setAiName] = useState('')
   const [aiProviderId, setAiProviderId] = useState('')
@@ -113,13 +118,13 @@ export default function WorkspaceCredentials({ workspaceId, canManage, liveRevis
           api(
             `/api/workspaces/${encodeURIComponent(workspaceId)}/ai/defaults`,
           ).catch(() => null),
-          api('/api/oauth/providers').catch(() => []),
+          api('/api/oauth/providers').catch(() => null),
         ])
       setCredentials(rows || [])
       setAiProviders(providerData?.providers || [])
       setAiDefaults(defaults)
       setPlatformDefault(providerData?.platform_default || null)
-      setOauthProviders(oauthData || [])
+      setOauthProviders(Array.isArray(oauthData) ? oauthData : null)
       setError('')
     } catch (err) {
       setCredentials([])
@@ -194,11 +199,8 @@ export default function WorkspaceCredentials({ workspaceId, canManage, liveRevis
   }
 
   async function connectOAuth(provider, existing = null) {
-    const connectionName = existing?.name || oauthName.trim()
-    if (!connectionName) {
-      setError('Enter a connection name first.')
-      return
-    }
+    const label = providerLabel(provider)
+    const connectionName = existing?.name || `${label}: Account`
 
     const popup = window.open(
       'about:blank',
@@ -247,7 +249,6 @@ export default function WorkspaceCredentials({ workspaceId, canManage, liveRevis
             method: 'POST',
           })
           completed = true
-          setOauthName('')
           setNotice(
             `${providerLabel(provider)} connected as ${saved.oauth?.account_name || saved.name}.`,
           )
@@ -441,21 +442,22 @@ export default function WorkspaceCredentials({ workspaceId, canManage, liveRevis
             className="reference-card create-form settings-form service-connection-form"
             onSubmit={createCredential}
           >
-            <h3>Add service connection</h3>
-            <p className="muted credentials-intro">
-              Save API tokens for supported services here. OAuth providers use
-              the sign-in flow below.
-            </p>
+            <div className="credential-form-heading">
+              <h3>Add service connection</h3>
+              <p className="muted credentials-intro">Use an API token to connect a service.</p>
+            </div>
             <label className="form-field">
               Connection type
               <select className="form-control"
                 value={service}
-                onChange={(event) => setService(event.target.value)}
+                disabled={saving || Boolean(connectingProvider)}
+                onChange={(event) => {
+                  setService(event.target.value)
+                  setSecret('')
+                }}
               >
                 {services.map(([value, config]) => (
-                  <option value={value} key={value}>
-                    {config.label}
-                  </option>
+                  <option value={value} key={value}>{config.label}</option>
                 ))}
               </select>
             </label>
@@ -466,7 +468,7 @@ export default function WorkspaceCredentials({ workspaceId, canManage, liveRevis
                 maxLength={90}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
-                placeholder="For example, Team bot"
+                placeholder="For example, Operations account"
               />
             </label>
             <label className="form-field">
@@ -479,57 +481,31 @@ export default function WorkspaceCredentials({ workspaceId, canManage, liveRevis
                 onChange={(event) => setSecret(event.target.value)}
               />
             </label>
-            <button
-              className="button button-primary"
-              disabled={saving || !secret.trim()}
-            >
+            <button className="button button-primary" disabled={saving || !secret.trim()}>
               {saving ? 'Saving...' : 'Save connection'}
             </button>
           </form>
         )}
 
-        {canManage && oauthProviders.length > 0 && (
-          <div className="reference-card create-form settings-form">
-            <h3>Connect an account</h3>
-            <p className="muted credentials-intro">
-              Sign in with the service. The access token is encrypted and saved
-              as a workspace connection.
-            </p>
-            <label className="form-field">
-              Connection name
-              <input className="form-control"
-                required
-                maxLength={80}
-                value={oauthName}
-                onChange={(event) => setOauthName(event.target.value)}
-                placeholder="For example, Operations account"
-              />
-            </label>
-            <div className="credential-row-actions">
-              {oauthProviders.map(
-                ({ id, enabled }) =>
-                  enabled && (
-                    <button
-                      className="button button-subtle"
-                      type="button"
-                      key={id}
-                      disabled={
-                        Boolean(connectingProvider) || !oauthName.trim()
-                      }
-                      onClick={() => connectOAuth(id)}
-                    >
-                      {connectingProvider === id
-                        ? 'Connecting...'
-                        : `Connect ${providerLabel(id)}`}
-                    </button>
-                  ),
-              )}
-            </div>
-          </div>
-        )}
-
         <div className="reference-card credentials-list-card">
-          <h3>Service connections</h3>
+          <div className="service-connections-heading">
+            <h3>Service connections</h3>
+            {canManage && (
+              <div className="service-connections-actions">
+                {accountConnectionProviders.map(({ id: provider, icon }) => {
+                  const enabled = oauthProviders?.some(({ id, enabled }) => id === provider && enabled)
+                  return (
+                    <button key={provider} type="button" className="button button-subtle button-compact service-connect-button"
+                      disabled={!enabled || Boolean(connectingProvider)}
+                      onClick={() => connectOAuth(provider)}>
+                      <NodeIcon icon={icon} size={16} />
+                      <span>{connectingProvider === provider ? 'Connecting…' : `Connect ${providerLabel(provider)}`}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
           {showLoading ? (
             <LoadingState label="Loading connections…" />
           ) : credentials.length ? (
@@ -608,11 +584,13 @@ export default function WorkspaceCredentials({ workspaceId, canManage, liveRevis
             className="reference-card create-form settings-form"
             onSubmit={createAiConnection}
           >
-            <h3>Add AI connection</h3>
-            <p className="muted credentials-intro">
-              AI nodes need a provider and model. For authenticated providers,
-              first save an AI provider API key above.
-            </p>
+            <div className="credential-form-heading">
+              <h3>Add AI connection</h3>
+              <p className="muted credentials-intro">
+                AI nodes need a provider and model. For authenticated providers,
+                first save an AI provider API key above.
+              </p>
+            </div>
             <label className="form-field">
               Provider
               <select className="form-control"

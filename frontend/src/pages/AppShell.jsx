@@ -1847,7 +1847,7 @@ export default function AppShell({ session }) {
             <span className="brand-mark">
               <Icon name="spark" size={19} />
             </span>
-            <span>FlowPilot</span>
+            <span>Workflow</span>
           </a>
           <button
             className="sidebar-toggle"

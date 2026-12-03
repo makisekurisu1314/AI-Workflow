@@ -24,6 +24,7 @@ import {
   nodeDragAlignment,
   nodeInputSide,
   nodeOutputSide,
+  orderOutputPorts,
   positionFromPointer,
   sameCanvasContent,
 } from '../utils/workflowCanvasGeometry'
@@ -87,10 +88,13 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
   const canvasRef = useRef(null)
   const nodeDefinitionsLoadingChangeRef = useRef(onNodeDefinitionsLoadingChange)
   nodeDefinitionsLoadingChangeRef.current = onNodeDefinitionsLoadingChange
-  const { preview: dragPreview, startDrag, activeKind } = useWorkflowPointerDrag()
+  const { preview: dragPreview, startDrag, activeKind, cancelDrag } = useWorkflowPointerDrag()
   const nodeDrag = dragPreview?.kind === 'node' ? dragPreview : null
   const draggingNode = Boolean(nodeDrag)
   const panStartRef = useRef(null)
+  const canvasTouches = useRef(new Map())
+  const canvasPinch = useRef(null)
+  const suppressPinchClick = useRef(false)
   const selectionBoxRef = useRef(null)
   const movedCanvasRef = useRef(false)
   const nodeClipboardRef = useRef(null)
@@ -324,6 +328,37 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
   const routingPortsKey = useMemo(() => JSON.stringify(definitions.map(({ node_type, version, inputs, outputs }) =>
     [`${node_type}:${version}`, { inputs, outputs }])), [definitions])
   const routingPorts = useMemo(() => new Map(JSON.parse(routingPortsKey)), [routingPortsKey])
+  const outputLayouts = useMemo(() => {
+    const nodesById = new Map(routingNodes.map((node) => [node.id, node]))
+    const outgoingByNode = new Map()
+    for (const edge of routingEdges) {
+      const outgoing = outgoingByNode.get(edge.source_node_id) || []
+      outgoing.push(edge)
+      outgoingByNode.set(edge.source_node_id, outgoing)
+    }
+    return new Map(routingNodes.map((node) => {
+      const outgoing = outgoingByNode.get(node.id) || []
+      const defaultSide = nodeOutputSide(node, routingNodes, outgoing)
+      const ports = routingPorts.get(`${node.node_type}:${node.node_type_version}`)?.outputs || []
+      const bySide = new Map()
+      for (const port of ports) {
+        const destinations = outgoing.filter((edge) => edge.source_port === port.id)
+        const side = ports.length > 1 && destinations.length
+          ? nodeOutputSide(node, routingNodes, destinations)
+          : defaultSide
+        const group = bySide.get(side) || []
+        group.push(port)
+        bySide.set(side, group)
+      }
+      const groups = Array.from(bySide, ([side, group]) => ({
+        side,
+        ports: orderOutputPorts(group, side, outgoing, nodesById),
+      }))
+      const byPort = new Map(groups.flatMap(({ side, ports: group }) =>
+        group.map((port, index) => [port.id, { side, index, count: group.length }])))
+      return [node.id, { defaultSide, groups, byPort, multiple: ports.length > 1 }]
+    }))
+  }, [routingNodes, routingEdges, routingPorts])
   const layerNodes = useMemo(() => {
     if (layerPanelCollapsed) return []
     const nodesById = new Map(nodes.map((node) => [node.id, node]))
@@ -1368,6 +1403,48 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
     setZoom(boundedZoom)
   }
 
+  function trackCanvasTouch(event) {
+    if (event.isPrimary) {
+      canvasTouches.current.clear()
+      canvasPinch.current = null
+      suppressPinchClick.current = false
+    }
+    if (event.pointerType !== 'touch') return
+    if (event.target !== event.currentTarget && !event.target.closest(
+      '.workflow-canvas-grid, .workflow-canvas-node, .workflow-edge-hit-target',
+    )) return
+
+    const touches = canvasTouches.current
+    touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    if (touches.size < 2) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (canvasPinch.current) {
+      event.currentTarget.setPointerCapture(event.pointerId)
+      return
+    }
+
+    cancelDrag()
+    panStartRef.current = null
+    setPendingConnection(null)
+    suppressPinchClick.current = true
+    const [firstId, secondId] = touches.keys()
+    const first = touches.get(firstId)
+    const second = touches.get(secondId)
+    const bounds = event.currentTarget.getBoundingClientRect()
+    const centerX = (first.x + second.x) / 2 - bounds.left
+    const centerY = (first.y + second.y) / 2 - bounds.top
+    canvasPinch.current = {
+      firstId,
+      secondId,
+      distance: Math.max(1, Math.hypot(first.x - second.x, first.y - second.y)),
+      zoom,
+      worldX: (centerX - pan.x) / zoom,
+      worldY: (centerY - pan.y) / zoom,
+    }
+    for (const id of touches.keys()) event.currentTarget.setPointerCapture(id)
+  }
+
   function handleCanvasPointerDown(event) {
     if (event.button !== 0 || !event.isPrimary) return
     const nodeTarget = event.target.closest('.workflow-canvas-node')
@@ -1406,6 +1483,25 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
   }
 
   function handleCanvasPointerMove(event) {
+    const touches = canvasTouches.current
+    if (event.pointerType === 'touch' && touches.has(event.pointerId)) {
+      touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      const pinch = canvasPinch.current
+      if (pinch) {
+        const first = touches.get(pinch.firstId)
+        const second = touches.get(pinch.secondId)
+        if (!first || !second) return
+        const bounds = event.currentTarget.getBoundingClientRect()
+        const distance = Math.hypot(first.x - second.x, first.y - second.y)
+        const nextZoom = clamp(pinch.zoom * distance / pinch.distance, 0.5, 2)
+        setZoom(nextZoom)
+        setPan({
+          x: (first.x + second.x) / 2 - bounds.left - pinch.worldX * nextZoom,
+          y: (first.y + second.y) / 2 - bounds.top - pinch.worldY * nextZoom,
+        })
+        return
+      }
+    }
     if (!event.isPrimary) return
     if (selectionBoxRef.current) {
       const bounds = canvasRef.current.getBoundingClientRect()
@@ -1434,6 +1530,13 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
   }
 
   function handleCanvasPointerUp(event) {
+    if (event?.pointerType === 'touch') {
+      canvasTouches.current.delete(event.pointerId)
+      if (canvasPinch.current) {
+        if (!canvasTouches.current.size) canvasPinch.current = null
+        return
+      }
+    }
     if (event && !event.isPrimary) return
     const box = selectionBoxRef.current
     if (box) {
@@ -1507,6 +1610,27 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
     return () => stage.removeEventListener('wheel', handleCanvasWheel)
   }, [handleCanvasWheel])
 
+  useEffect(() => {
+    const stage = canvasRef.current
+    if (!stage) return undefined
+
+    // Safari can expose native page zoom as a gesture event.
+    const preventPageZoom = (event) => {
+      if (event.cancelable) event.preventDefault()
+    }
+    const preventNativePinch = (event) => {
+      if (canvasPinch.current && event.touches.length > 1) preventPageZoom(event)
+    }
+    stage.addEventListener('gesturestart', preventPageZoom, { passive: false })
+    stage.addEventListener('gesturechange', preventPageZoom, { passive: false })
+    stage.addEventListener('touchmove', preventNativePinch, { passive: false })
+    return () => {
+      stage.removeEventListener('gesturestart', preventPageZoom)
+      stage.removeEventListener('gesturechange', preventPageZoom)
+      stage.removeEventListener('touchmove', preventNativePinch)
+    }
+  }, [])
+
   function cancelConnection(event) {
     event?.stopPropagation()
     setPendingConnection(null)
@@ -1567,19 +1691,13 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
     const edgesForRouting = [...edges].sort((left, right) => {
       const sourceOrder = left.source_node_id.localeCompare(right.source_node_id)
       if (sourceOrder) return sourceOrder
-      const source = nodesById.get(left.source_node_id)
-      const definition = source
-        ? definitionsByIdentity.get(
-            `${source.node_type}:${source.node_type_version}`,
-          )
-        : null
-      const leftPort =
-        definition?.outputs?.findIndex((port) => port.id === left.source_port) ??
-        -1
-      const rightPort =
-        definition?.outputs?.findIndex((port) => port.id === right.source_port) ??
-        -1
-      if (leftPort !== rightPort) return leftPort - rightPort
+      const ports = outputLayouts.get(left.source_node_id)?.byPort
+      const leftPort = ports?.get(left.source_port)
+      const rightPort = ports?.get(right.source_port)
+      const sideOrder = (leftPort?.side || '').localeCompare(rightPort?.side || '')
+      if (sideOrder) return sideOrder
+      const portOrder = (leftPort?.index ?? 0) - (rightPort?.index ?? 0)
+      if (portOrder) return portOrder
       const leftTarget = nodesById.get(left.target_node_id)
       const rightTarget = nodesById.get(right.target_node_id)
       const leftY = leftTarget ? nodeCanvasPosition(leftTarget).y : 0
@@ -1596,16 +1714,9 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
         return null
       const sourcePosition = nodeCanvasPosition(source)
       const targetPosition = nodeCanvasPosition(target)
-      const sourceDefinition = definitionsByIdentity.get(
-        `${source.node_type}:${source.node_type_version}`,
-      )
-      const sourcePorts = sourceDefinition?.outputs || []
-      const sourcePortIndex = Math.max(
-        0,
-        sourcePorts.findIndex((port) => port.id === edge.source_port),
-      )
-      const sourcePortCount = Math.max(sourcePorts.length, 1)
-      const sourceSide = nodeOutputSide(source, nodes, edges)
+      const layout = outputLayouts.get(source.id)
+      const { side: sourceSide, index: sourcePortIndex, count: sourcePortCount } =
+        layout.byPort.get(edge.source_port) || { side: layout.defaultSide, index: 0, count: 1 }
       const sourceX =
         sourceSide === 'right'
           ? sourcePosition.x + cardWidth + 10.5
@@ -1642,7 +1753,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
           ? targetPosition.y - 15
           : targetSide === 'bottom'
             ? targetPosition.y + 147
-            : targetPosition.y + 58
+            : targetPosition.y + 66
       const fallbackTargetPoint = {
         x: ((targetX * zoom + pan.x) / bounds.width) * 100,
         y: ((targetY * zoom + pan.y) / bounds.height) * 100,
@@ -1687,9 +1798,8 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
         bounds.width,
         bounds.height,
       )
-      const sourcePort = sourcePorts.find(
-        (port) => port.id === edge.source_port,
-      )
+      const sourcePort = definitionsByIdentity.get(`${source.node_type}:${source.node_type_version}`)
+        ?.outputs?.find((port) => port.id === edge.source_port)
       const targetDefinition = definitionsByIdentity.get(
         `${target.node_type}:${target.node_type_version}`,
       )
@@ -1699,7 +1809,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
       return { edge, sourcePoint, targetPoint, sourceSide, targetSide, path: routedPath.d, arrowPath,
         sourcePortLabel: sourcePort?.label || edge.source_port, targetPortLabel: targetPort?.label || edge.target_port }
     }).filter(Boolean)
-  }, [routingCanvasSize, routingNodes, routingEdges, routingPorts, inputAnchors, outputAnchors, pan, zoom])
+  }, [routingCanvasSize, routingNodes, routingEdges, routingPorts, outputLayouts, inputAnchors, outputAnchors, pan, zoom])
 
   return (
     <div className="workflow-builder">
@@ -1740,6 +1850,12 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
         ref={canvasRef}
         tabIndex={0}
         onClick={handleCanvasClick}
+        onClickCapture={(event) => {
+          if (!suppressPinchClick.current || event.detail === 0) return
+          event.preventDefault()
+          event.stopPropagation()
+        }}
+        onPointerDownCapture={trackCanvasTouch}
         onPointerDown={handleCanvasPointerDown}
         onPointerMove={handleCanvasPointerMove}
         onPointerUp={handleCanvasPointerUp}
@@ -1782,17 +1898,12 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
             const settingIssues = nodeSettingIssuesById.get(node.id) || []
             const editingThisNode = collaboratorsByNode.get(node.id) || []
             const position = displayedNodePosition(node)
-            const outputSide = nodeOutputSide(node, nodes, edges)
+            const { groups: outputGroups, multiple: multipleOutputs } = outputLayouts.get(node.id)
             const inputSide = nodeInputSide(node, nodes, edges)
             const inputPort = definition?.inputs?.[0]
-            const outputPorts = definition?.outputs || []
-            const sharedPortClass =
-              inputPort && outputPorts.length && inputSide === outputSide
-                ? `has-shared-ports-${inputSide}`
-                : ''
             return (
               <article
-                className={`workflow-canvas-node category-${definition?.category || 'other'} has-output-${outputSide} has-input-${inputSide} ${sharedPortClass} ${selectedNodeIds.includes(node.id) ? 'is-selected' : ''}`}
+                className={`workflow-canvas-node category-${definition?.category || 'other'} has-input-${inputSide} ${selectedNodeIds.includes(node.id) ? 'is-selected' : ''}`}
                 key={node.id}
                 style={{
                   left: `${position.x}px`,
@@ -1852,14 +1963,16 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
                   {node.name || definition?.name || node.node_type}
                 </strong>
                 <small>{definition?.description || node.node_type}</small>
-                <div className="workflow-node-outputs">
-                  {outputPorts.map((port) => (
+                {outputGroups.map(({ side, ports }) => (
+                  <div key={side} className={`workflow-node-outputs is-${side}${inputPort && inputSide === side ? ' shares-input' : ''}${multipleOutputs ? ' has-branches' : ''}`}>
+                  {ports.map((port) => (
                     <button
                       type="button"
                       key={port.id}
                       data-output-port={port.id}
+                      aria-label={`Connect ${port.label}`}
                       disabled={readOnly}
-                      onPointerDown={(event) => handleEdgePointerDown(event, node, port, outputSide)}
+                      onPointerDown={(event) => handleEdgePointerDown(event, node, port, side)}
                       className={
                         pendingConnection?.nodeId === node.id &&
                         pendingConnection?.port === port.id
@@ -1869,7 +1982,7 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
                       title={
                         pendingConnection?.nodeId === node.id &&
                         pendingConnection?.port === port.id
-                          ? 'Click again or double-click to cancel connection'
+                          ? `${port.label} · Click again or double-click to cancel connection`
                           : `Connect ${port.label}`
                       }
                       onClick={(event) => {
@@ -1877,11 +1990,12 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
                         handleOutputClick(node, port)
                       }}
                     >
-                      <span>{port.label}</span>
+                      <span aria-hidden="true">{multipleOutputs || port.label.length <= 5 ? port.label : 'out'}</span>
                       <i />
                     </button>
                   ))}
-                </div>
+                  </div>
+                ))}
               </article>
             )
           })}

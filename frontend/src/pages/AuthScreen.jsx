@@ -98,7 +98,7 @@ export default function AuthScreen() {
           <span className="brand-mark">
             <Icon name="spark" size={20} />
           </span>{' '}
-          FlowPilot
+          Workflow
         </a>
         <div className="story-copy">
           <span className="eyebrow light-eyebrow">

@@ -1,0 +1,632 @@
+{
+  "format": "ai_workflow.workflow",
+  "format_version": 1,
+  "workflow": {
+    "name": "Procurement — Purchase Request to Trello",
+    "description": "Log internal purchase requests to Trello, set the needed-by date, and create a purchasing checklist. Standard purchases advance immediately. Manager approval routes the existing card to Ready to order, Needs changes, or Escalated.",
+    "variables": {},
+    "inputs": {
+      "request_no": {
+        "label": "Purchase request number",
+        "kind": "string",
+        "required": true
+      },
+      "department": {
+        "label": "Requesting department",
+        "kind": "string",
+        "required": true
+      },
+      "item": {
+        "label": "Item or service requested",
+        "kind": "string",
+        "required": true
+      },
+      "supplier": {
+        "label": "Proposed supplier",
+        "kind": "string",
+        "required": true
+      },
+      "estimated_cost_myr": {
+        "label": "Estimated cost (MYR)",
+        "kind": "number",
+        "required": true
+      },
+      "justification": {
+        "label": "Business justification",
+        "kind": "string",
+        "required": true
+      },
+      "needed_by": {
+        "label": "Required by (ISO 8601, e.g. 2026-12-18T17:00:00+08:00)",
+        "kind": "string",
+        "required": true
+      },
+      "approval_route": {
+        "label": "Approval route",
+        "kind": "string",
+        "required": true,
+        "choices": [
+          "manager_approval",
+          "standard_purchase"
+        ]
+      },
+      "intake_list_id": {
+        "label": "Trello list ID · Incoming requests",
+        "kind": "string",
+        "required": true
+      },
+      "ready_list_id": {
+        "label": "Trello list ID · Ready to order",
+        "kind": "string",
+        "required": true
+      },
+      "changes_list_id": {
+        "label": "Trello list ID · Needs changes",
+        "kind": "string",
+        "required": true
+      },
+      "escalation_list_id": {
+        "label": "Trello list ID · Escalated",
+        "kind": "string",
+        "required": true
+      }
+    },
+    "nodes": [
+      {
+        "id": "01M7PTR3110000000000000000",
+        "node_type": "manual_trigger",
+        "node_type_version": 1,
+        "name": "Enter purchase request",
+        "position": {
+          "x": 60,
+          "y": 240
+        },
+        "setting": {},
+        "bindings": {}
+      },
+      {
+        "id": "01M7PTR3110000000000000001",
+        "node_type": "trello_create_card",
+        "node_type_version": 1,
+        "name": "Create purchase request card",
+        "position": {
+          "x": 340,
+          "y": 240
+        },
+        "setting": {},
+        "bindings": {
+          "list_id": {
+            "source": "input",
+            "field": "intake_list_id"
+          },
+          "name": {
+            "source": "template",
+            "parts": [
+              {
+                "source": "literal",
+                "value": "["
+              },
+              {
+                "source": "input",
+                "field": "request_no"
+              },
+              {
+                "source": "literal",
+                "value": "] "
+              },
+              {
+                "source": "input",
+                "field": "item"
+              }
+            ]
+          },
+          "description": {
+            "source": "template",
+            "parts": [
+              {
+                "source": "literal",
+                "value": "Department: "
+              },
+              {
+                "source": "input",
+                "field": "department"
+              },
+              {
+                "source": "literal",
+                "value": "\nProposed supplier: "
+              },
+              {
+                "source": "input",
+                "field": "supplier"
+              },
+              {
+                "source": "literal",
+                "value": "\nEstimated cost: MYR "
+              },
+              {
+                "source": "input",
+                "field": "estimated_cost_myr"
+              },
+              {
+                "source": "literal",
+                "value": "\nRequired by: "
+              },
+              {
+                "source": "input",
+                "field": "needed_by"
+              },
+              {
+                "source": "literal",
+                "value": "\nApproval route: "
+              },
+              {
+                "source": "input",
+                "field": "approval_route"
+              },
+              {
+                "source": "literal",
+                "value": "\n\nBusiness justification\n"
+              },
+              {
+                "source": "input",
+                "field": "justification"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "01M7PTR3110000000000000002",
+        "node_type": "trello_set_due_date",
+        "node_type_version": 1,
+        "name": "Set the required-by date",
+        "position": {
+          "x": 620,
+          "y": 240
+        },
+        "setting": {},
+        "bindings": {
+          "card_id": {
+            "source": "node_output",
+            "node_id": "01M7PTR3110000000000000001",
+            "field": "card_id"
+          },
+          "due": {
+            "source": "input",
+            "field": "needed_by"
+          }
+        }
+      },
+      {
+        "id": "01M7PTR3110000000000000003",
+        "node_type": "trello_create_checklist",
+        "node_type_version": 1,
+        "name": "Add purchasing checklist",
+        "position": {
+          "x": 900,
+          "y": 240
+        },
+        "setting": {
+          "name": "Before placing the order"
+        },
+        "bindings": {
+          "card_id": {
+            "source": "node_output",
+            "node_id": "01M7PTR3110000000000000001",
+            "field": "card_id"
+          }
+        }
+      },
+      {
+        "id": "01M7PTR3110000000000000004",
+        "node_type": "trello_add_checklist_item",
+        "node_type_version": 1,
+        "name": "Add quote check",
+        "position": {
+          "x": 1180,
+          "y": 240
+        },
+        "setting": {
+          "name": "Confirm the latest quote, stock and delivery date"
+        },
+        "bindings": {
+          "checklist_id": {
+            "source": "node_output",
+            "node_id": "01M7PTR3110000000000000003",
+            "field": "checklist_id"
+          }
+        }
+      },
+      {
+        "id": "01M7PTR3110000000000000005",
+        "node_type": "trello_add_checklist_item",
+        "node_type_version": 1,
+        "name": "Add budget and PO check",
+        "position": {
+          "x": 1460,
+          "y": 240
+        },
+        "setting": {
+          "name": "Confirm budget, raise the purchase order and attach it to the card"
+        },
+        "bindings": {
+          "checklist_id": {
+            "source": "node_output",
+            "node_id": "01M7PTR3110000000000000003",
+            "field": "checklist_id"
+          }
+        }
+      },
+      {
+        "id": "01M7PTR3110000000000000006",
+        "node_type": "condition",
+        "node_type_version": 1,
+        "name": "Does this need manager approval?",
+        "position": {
+          "x": 1740,
+          "y": 240
+        },
+        "setting": {
+          "variable": "approval_route",
+          "operator": "equals",
+          "value": "manager_approval"
+        },
+        "bindings": {}
+      },
+      {
+        "id": "01M7PTR3110000000000000007",
+        "node_type": "wait_for_approval",
+        "node_type_version": 1,
+        "name": "Request manager approval",
+        "position": {
+          "x": 2020,
+          "y": 80
+        },
+        "setting": {
+          "timeout_minutes": 1440
+        },
+        "bindings": {
+          "title": {
+            "source": "template",
+            "parts": [
+              {
+                "source": "literal",
+                "value": "Approve purchase "
+              },
+              {
+                "source": "input",
+                "field": "request_no"
+              },
+              {
+                "source": "literal",
+                "value": " · "
+              },
+              {
+                "source": "input",
+                "field": "item"
+              }
+            ]
+          },
+          "description": {
+            "source": "template",
+            "parts": [
+              {
+                "source": "literal",
+                "value": "Department: "
+              },
+              {
+                "source": "input",
+                "field": "department"
+              },
+              {
+                "source": "literal",
+                "value": "\nSupplier: "
+              },
+              {
+                "source": "input",
+                "field": "supplier"
+              },
+              {
+                "source": "literal",
+                "value": "\nEstimated cost: MYR "
+              },
+              {
+                "source": "input",
+                "field": "estimated_cost_myr"
+              },
+              {
+                "source": "literal",
+                "value": "\nReason: "
+              },
+              {
+                "source": "input",
+                "field": "justification"
+              },
+              {
+                "source": "literal",
+                "value": "\nTrello card: "
+              },
+              {
+                "source": "node_output",
+                "node_id": "01M7PTR3110000000000000001",
+                "field": "card_url"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "01M7PTR3110000000000000008",
+        "node_type": "trello_move_card",
+        "node_type_version": 1,
+        "name": "Move to Ready to order",
+        "position": {
+          "x": 2320,
+          "y": -130
+        },
+        "setting": {},
+        "bindings": {
+          "card_id": {
+            "source": "node_output",
+            "node_id": "01M7PTR3110000000000000001",
+            "field": "card_id"
+          },
+          "list_id": {
+            "source": "input",
+            "field": "ready_list_id"
+          }
+        }
+      },
+      {
+        "id": "01M7PTR3110000000000000009",
+        "node_type": "trello_add_comment",
+        "node_type_version": 1,
+        "name": "Log ready to order",
+        "position": {
+          "x": 2600,
+          "y": -130
+        },
+        "setting": {
+          "text": "Ready for purchasing. Complete the checklist and attach the PO before ordering."
+        },
+        "bindings": {
+          "card_id": {
+            "source": "node_output",
+            "node_id": "01M7PTR3110000000000000001",
+            "field": "card_id"
+          }
+        }
+      },
+      {
+        "id": "01M7PTR311000000000000000A",
+        "node_type": "trello_move_card",
+        "node_type_version": 1,
+        "name": "Move to Needs changes",
+        "position": {
+          "x": 2320,
+          "y": 80
+        },
+        "setting": {},
+        "bindings": {
+          "card_id": {
+            "source": "node_output",
+            "node_id": "01M7PTR3110000000000000001",
+            "field": "card_id"
+          },
+          "list_id": {
+            "source": "input",
+            "field": "changes_list_id"
+          }
+        }
+      },
+      {
+        "id": "01M7PTR311000000000000000B",
+        "node_type": "trello_add_comment",
+        "node_type_version": 1,
+        "name": "Log needs changes",
+        "position": {
+          "x": 2600,
+          "y": 80
+        },
+        "setting": {
+          "text": "Manager rejected this request. Check with the manager and revise the justification or quote before resubmitting."
+        },
+        "bindings": {
+          "card_id": {
+            "source": "node_output",
+            "node_id": "01M7PTR3110000000000000001",
+            "field": "card_id"
+          }
+        }
+      },
+      {
+        "id": "01M7PTR311000000000000000C",
+        "node_type": "trello_move_card",
+        "node_type_version": 1,
+        "name": "Move to Escalated",
+        "position": {
+          "x": 2320,
+          "y": 290
+        },
+        "setting": {},
+        "bindings": {
+          "card_id": {
+            "source": "node_output",
+            "node_id": "01M7PTR3110000000000000001",
+            "field": "card_id"
+          },
+          "list_id": {
+            "source": "input",
+            "field": "escalation_list_id"
+          }
+        }
+      },
+      {
+        "id": "01M7PTR311000000000000000D",
+        "node_type": "trello_add_comment",
+        "node_type_version": 1,
+        "name": "Log escalated",
+        "position": {
+          "x": 2600,
+          "y": 290
+        },
+        "setting": {
+          "text": "No manager decision within 24 hours. Follow up with the approver before placing the order."
+        },
+        "bindings": {
+          "card_id": {
+            "source": "node_output",
+            "node_id": "01M7PTR3110000000000000001",
+            "field": "card_id"
+          }
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "01M7PTR3110000000000000040",
+        "source_node_id": "01M7PTR3110000000000000008",
+        "target_node_id": "01M7PTR3110000000000000009",
+        "source_port": "out",
+        "target_port": "in"
+      },
+      {
+        "id": "01M7PTR3110000000000000041",
+        "source_node_id": "01M7PTR311000000000000000A",
+        "target_node_id": "01M7PTR311000000000000000B",
+        "source_port": "out",
+        "target_port": "in"
+      },
+      {
+        "id": "01M7PTR3110000000000000042",
+        "source_node_id": "01M7PTR311000000000000000C",
+        "target_node_id": "01M7PTR311000000000000000D",
+        "source_port": "out",
+        "target_port": "in"
+      },
+      {
+        "id": "01M7PTR3110000000000000043",
+        "source_node_id": "01M7PTR3110000000000000000",
+        "target_node_id": "01M7PTR3110000000000000001",
+        "source_port": "next",
+        "target_port": "in"
+      },
+      {
+        "id": "01M7PTR3110000000000000044",
+        "source_node_id": "01M7PTR3110000000000000001",
+        "target_node_id": "01M7PTR3110000000000000002",
+        "source_port": "out",
+        "target_port": "in"
+      },
+      {
+        "id": "01M7PTR3110000000000000045",
+        "source_node_id": "01M7PTR3110000000000000002",
+        "target_node_id": "01M7PTR3110000000000000003",
+        "source_port": "out",
+        "target_port": "in"
+      },
+      {
+        "id": "01M7PTR3110000000000000046",
+        "source_node_id": "01M7PTR3110000000000000003",
+        "target_node_id": "01M7PTR3110000000000000004",
+        "source_port": "out",
+        "target_port": "in"
+      },
+      {
+        "id": "01M7PTR3110000000000000047",
+        "source_node_id": "01M7PTR3110000000000000004",
+        "target_node_id": "01M7PTR3110000000000000005",
+        "source_port": "out",
+        "target_port": "in"
+      },
+      {
+        "id": "01M7PTR3110000000000000048",
+        "source_node_id": "01M7PTR3110000000000000005",
+        "target_node_id": "01M7PTR3110000000000000006",
+        "source_port": "out",
+        "target_port": "in"
+      },
+      {
+        "id": "01M7PTR3110000000000000049",
+        "source_node_id": "01M7PTR3110000000000000006",
+        "target_node_id": "01M7PTR3110000000000000007",
+        "source_port": "true",
+        "target_port": "in"
+      },
+      {
+        "id": "01M7PTR311000000000000004A",
+        "source_node_id": "01M7PTR3110000000000000006",
+        "target_node_id": "01M7PTR3110000000000000008",
+        "source_port": "false",
+        "target_port": "in"
+      },
+      {
+        "id": "01M7PTR311000000000000004B",
+        "source_node_id": "01M7PTR3110000000000000007",
+        "target_node_id": "01M7PTR3110000000000000008",
+        "source_port": "approved",
+        "target_port": "in"
+      },
+      {
+        "id": "01M7PTR311000000000000004C",
+        "source_node_id": "01M7PTR3110000000000000007",
+        "target_node_id": "01M7PTR311000000000000000A",
+        "source_port": "rejected",
+        "target_port": "in"
+      },
+      {
+        "id": "01M7PTR311000000000000004D",
+        "source_node_id": "01M7PTR3110000000000000007",
+        "target_node_id": "01M7PTR311000000000000000C",
+        "source_port": "timed_out",
+        "target_port": "in"
+      }
+    ]
+  },
+  "reconfigure_required": [
+    {
+      "node_id": "01M7PTR3110000000000000001",
+      "field": "connection"
+    },
+    {
+      "node_id": "01M7PTR3110000000000000002",
+      "field": "connection"
+    },
+    {
+      "node_id": "01M7PTR3110000000000000003",
+      "field": "connection"
+    },
+    {
+      "node_id": "01M7PTR3110000000000000004",
+      "field": "connection"
+    },
+    {
+      "node_id": "01M7PTR3110000000000000005",
+      "field": "connection"
+    },
+    {
+      "node_id": "01M7PTR3110000000000000008",
+      "field": "connection"
+    },
+    {
+      "node_id": "01M7PTR3110000000000000009",
+      "field": "connection"
+    },
+    {
+      "node_id": "01M7PTR311000000000000000A",
+      "field": "connection"
+    },
+    {
+      "node_id": "01M7PTR311000000000000000B",
+      "field": "connection"
+    },
+    {
+      "node_id": "01M7PTR311000000000000000C",
+      "field": "connection"
+    },
+    {
+      "node_id": "01M7PTR311000000000000000D",
+      "field": "connection"
+    }
+  ]
+}

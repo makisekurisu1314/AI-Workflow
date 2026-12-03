@@ -1101,6 +1101,7 @@
   box-shadow: inset 0 0 0 1px #fff8;
   -webkit-user-select: none;
   user-select: none;
+  touch-action: pan-x pan-y;
 }
 
 .workflow-canvas-stage input,
@@ -1111,8 +1112,13 @@
 }
 
 .workflow-canvas-grid,
+.workflow-edge-layer,
 .workflow-canvas-node {
   touch-action: none;
+}
+
+.workflow-canvas-stage .workflow-float-panel {
+  touch-action: pan-x pan-y;
 }
 
 .workflow-canvas-world {
@@ -1693,7 +1699,7 @@
 }
 
 .workflow-node-input-port {
-  top: 49px;
+  top: calc(50% - 9px);
   left: -24px;
   width: 18px;
   height: 18px;
@@ -1742,17 +1748,21 @@
   gap: 3px;
 }
 
-.workflow-canvas-node.has-output-top .workflow-node-outputs {
-  top: -10px;
-  right: 0;
+.workflow-node-outputs.is-bottom {
+  top: calc(100% + 1px);
   bottom: auto;
-  left: 0;
-  justify-content: space-around;
-  transform: translateY(-100%);
 }
 
-.workflow-canvas-node.has-output-right .workflow-node-outputs,
-.workflow-canvas-node.has-output-left .workflow-node-outputs {
+.workflow-node-outputs.is-top {
+  top: auto;
+  right: 0;
+  bottom: calc(100% + 1px);
+  left: 0;
+  justify-content: space-around;
+}
+
+.workflow-node-outputs.is-right,
+.workflow-node-outputs.is-left {
   top: 50%;
   right: auto;
   bottom: auto;
@@ -1761,46 +1771,36 @@
   transform: translateY(-50%);
 }
 
-.workflow-canvas-node.has-output-left .workflow-node-outputs {
+.workflow-node-outputs.is-left {
   left: auto;
   right: calc(100% + 6px);
   align-items: flex-end;
   gap: 9px;
 }
 
-.workflow-canvas-node.has-output-right .workflow-node-outputs {
+.workflow-node-outputs.is-right {
   left: calc(100% + 6px);
   align-items: flex-start;
   gap: 9px;
 }
 
-.workflow-canvas-node.has-shared-ports-left .workflow-node-input-port,
-.workflow-canvas-node.has-shared-ports-right .workflow-node-input-port {
-  top: 27px;
+.workflow-node-outputs.is-left.shares-input,
+.workflow-node-outputs.is-right.shares-input {
+  top: calc(50% + 12px);
+  transform: none;
 }
 
-.workflow-canvas-node.has-shared-ports-left .workflow-node-outputs,
-.workflow-canvas-node.has-shared-ports-right .workflow-node-outputs {
-  top: 78%;
-  transform: translateY(-50%);
-}
-
-.workflow-canvas-node.has-shared-ports-top .workflow-node-input-port,
-.workflow-canvas-node.has-shared-ports-bottom .workflow-node-input-port {
-  left: 25%;
-}
-
-.workflow-canvas-node.has-shared-ports-top .workflow-node-outputs,
-.workflow-canvas-node.has-shared-ports-bottom .workflow-node-outputs {
+.workflow-node-outputs.is-top.shares-input,
+.workflow-node-outputs.is-bottom.shares-input {
   right: 0;
-  left: 50%;
+  left: calc(50% + 12px);
 }
 
-.workflow-canvas-node.has-output-left .workflow-node-outputs button i {
+.workflow-node-outputs.is-left button i {
   order: 1;
 }
 
-.workflow-canvas-node.has-output-left .workflow-node-outputs button span {
+.workflow-node-outputs.is-left button span {
   order: 2;
 }
 
@@ -1816,16 +1816,28 @@
   order: 2;
 }
 
+.workflow-node-outputs.is-bottom button {
+  flex-direction: column;
+}
+
+.workflow-node-outputs.is-top button {
+  flex-direction: column-reverse;
+}
+
 .workflow-node-outputs button span {
   order: 1;
   display: block;
-  max-width: 100px;
+  max-inline-size: 7ch;
   overflow: hidden;
   padding: 2px 4px;
   border-radius: 4px;
   background: #fff;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.workflow-node-outputs.has-branches button span {
+  max-inline-size: 12ch;
 }
 
 .workflow-canvas-empty-state {
