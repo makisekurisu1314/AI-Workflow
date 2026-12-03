@@ -190,18 +190,18 @@ async fn canvas_presence(
         })
         .collect();
     let ids: Vec<_> = actors.iter().map(|entry| entry.actor).collect();
-    let names: std::collections::HashMap<_, _> = s
+    let users: std::collections::HashMap<_, _> = s
         .user_repository
         .find_by_ids(&ids)
         .await
         .map_err(|_| Error::Storage)?
         .into_iter()
-        .map(|user| (user.id, user.name))
+        .map(|user| (user.id, user))
         .collect();
     let editors: Vec<_> = actors.into_iter().filter_map(|entry| {
-        let name = names.get(&entry.actor)?;
+        let user = users.get(&entry.actor)?;
         Some(serde_json::json!({
-            "user_id": entry.actor, "name": name, "node_id": entry.node_id, "self": entry.actor == actor,
+            "user_id": entry.actor, "name": user.name, "avatar": user.avatar, "node_id": entry.node_id, "self": entry.actor == actor,
         }))
     }).collect();
     Ok(

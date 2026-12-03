@@ -176,6 +176,7 @@ mod tests {
             join_code_enabled: false,
             name: String::new(),
             description: String::new(),
+            logo_style: None,
             owner_id: owner,
             members: vec![owner, admin, member],
             deleted: false,

@@ -75,6 +75,7 @@ pub trait WorkspaceRepository: Send + Sync {
         user: UserId,
         name: &str,
         description: Option<&str>,
+        logo_style: Option<crate::shared::logo_style::LogoStyle>,
     ) -> Result<Workspace, WorkspaceError>;
     async fn update_test_delivery(
         &self,

@@ -58,6 +58,7 @@ pub fn router() -> Router<AppState> {
 struct CreateWorkflowRequest {
     name: String,
     description: Option<String>,
+    logo_style: Option<crate::shared::logo_style::LogoStyle>,
     folder_id: Option<WorkflowFolderId>,
 }
 
@@ -66,6 +67,7 @@ struct CreateWorkflowRequest {
 struct UpdateWorkflowRequest {
     name: String,
     description: Option<String>,
+    logo_style: Option<crate::shared::logo_style::LogoStyle>,
     revision: i64,
     inputs: Option<crate::modules::workflow::domain::input_contract::InputContract>,
 }
@@ -287,6 +289,7 @@ async fn create(
         actor,
         body.name,
         body.description,
+        body.logo_style,
         body.folder_id,
     )
     .await?;
@@ -490,6 +493,7 @@ async fn update(
         body.revision,
         body.name,
         body.description,
+        body.logo_style,
         body.inputs,
     )
     .await?;

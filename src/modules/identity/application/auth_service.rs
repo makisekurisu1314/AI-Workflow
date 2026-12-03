@@ -27,24 +27,53 @@ pub struct AuthenticatedUser {
 
 pub struct AuthService;
 
+fn valid_avatar(value: &str) -> bool {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+
+    if value.is_empty() {
+        return true;
+    }
+    if value.len() > 180_000 {
+        return false;
+    }
+    let Some((kind, encoded)) = value.split_once(",") else {
+        return false;
+    };
+    let Ok(bytes) = STANDARD.decode(encoded) else {
+        return false;
+    };
+    match kind {
+        "data:image/png;base64" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "data:image/jpeg;base64" => bytes.starts_with(b"\xff\xd8\xff"),
+        "data:image/webp;base64" => {
+            bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(&b"WEBP"[..])
+        }
+        _ => false,
+    }
+}
+
 impl AuthService {
     pub async fn update_profile(
         s: &AuthServiceDependencies,
         token: &str,
         name: String,
+        avatar: Option<String>,
     ) -> Result<User, AuthError> {
         let auth = Self::authenticate(s, token).await?;
         let user = auth.user;
 
         let name = name.trim();
 
-        if name.is_empty() || name.chars().count() > 100 {
+        if name.is_empty()
+            || name.chars().count() > 100
+            || avatar.as_deref().is_some_and(|value| !valid_avatar(value))
+        {
             return Err(AuthError::InvalidInput);
         }
 
         let updated = s
             .user_repository
-            .update_name(user.id, name)
+            .update_profile(user.id, name, avatar.as_deref())
             .await
             .map_err(|_| AuthError::Storage)?
             .ok_or(AuthError::InvalidCredentials)?;
@@ -83,6 +112,7 @@ impl AuthService {
         let now = Utc::now();
 
         let user = User {
+            avatar: None,
             id: UserId::new(),
             name,
             email,
@@ -229,6 +259,7 @@ impl AuthService {
             let now = Utc::now();
 
             let candidate = User {
+                avatar: None,
                 id: UserId::new(),
                 name: name.chars().take(100).collect(),
                 email,

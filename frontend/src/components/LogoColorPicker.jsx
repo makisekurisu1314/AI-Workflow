@@ -44,7 +44,7 @@ export function LogoColorPicker({
           <div
             className="icon-options"
             role="group"
-            aria-label="Workflow logo icon"
+            aria-label="Logo icon"
           >
             {[
               'spark',

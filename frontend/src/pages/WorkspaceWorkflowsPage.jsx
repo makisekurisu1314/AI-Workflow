@@ -1,4 +1,3 @@
-import { readLogoStyle } from '../utils/logoStyle'
 import { useDismissableLayer } from '../hooks/useDismissableLayer'
 import { FormFeedback } from '../components/FormFeedback'
 import React, { useRef, useState } from 'react'
@@ -40,7 +39,6 @@ export default function WorkspaceWorkflowsPage({
   versionsToReopen,
   onCloseReopenedVersions,
   onRename,
-  onLogoChange,
   onDelete,
   onToggle,
   onMoveToFolder,
@@ -273,7 +271,7 @@ export default function WorkspaceWorkflowsPage({
         <>
           <div className="workflow-card-grid">
             {visibleWorkflows.map((item, index) => {
-              const logoColors = readLogoStyle('workflow', item.id)
+              const logoColors = (item?.logo_style || {})
               const isPublished = Boolean(item.published_version)
               const triggerBadge = triggerBadges[item.trigger_status] || triggerBadges.unavailable
               const description = item.description || `Revision ${item.revision}`
@@ -312,13 +310,12 @@ export default function WorkspaceWorkflowsPage({
                   <WorkflowActions
                     liveUpdates={liveUpdates}
                     workflow={item}
-                    onLogoChange={onLogoChange}
                     onAnalytics={() => setAnalyticsWorkflow(item)}
                     onOpenWorkflowVersion={onOpenWorkflowVersion}
                     reopenVersions={versionsToReopen === item.id}
                     onCloseReopenedVersions={onCloseReopenedVersions}
-                    onRename={(name, description) =>
-                      onRename(item, name, description)
+                    onRename={(name, description, style) =>
+                      onRename(item, name, description, style)
                     }
                     onDelete={onDelete}
                     onDuplicate={onDuplicateWorkflow}

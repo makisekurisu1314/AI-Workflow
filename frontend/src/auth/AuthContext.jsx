@@ -85,13 +85,13 @@ export function AuthProvider({ children }) {
           body: JSON.stringify({ name, email, password }),
         })
       },
-      async updateProfile(name) {
+      async updateProfile(name, avatar) {
         const data = await api('/api/users/me', {
           method: 'PUT',
-          body: JSON.stringify({ name }),
+          body: JSON.stringify({ name, avatar }),
         })
         setSession((current) =>
-          current ? { ...current, user: data } : current,
+          current?.user?.id === data.id ? { ...current, user: data } : current,
         )
         return data
       },

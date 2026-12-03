@@ -59,6 +59,8 @@ pub struct Workflow {
     pub created_by: UserId,
     pub name: String,
     pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo_style: Option<crate::shared::logo_style::LogoStyle>,
     pub status: WorkflowStatus,
     pub revision: i64,
     pub published_version: Option<u32>,
@@ -89,6 +91,7 @@ impl Workflow {
             created_by,
             name,
             description,
+            logo_style: None,
             status: WorkflowStatus::Draft,
             revision: 1,
             published_version: None,

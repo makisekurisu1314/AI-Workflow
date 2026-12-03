@@ -7,6 +7,7 @@ use crate::{modules::identity::domain::user::User, shared::types::id::UserId};
 pub struct UserResponse {
     pub id: UserId,
     pub name: String,
+    pub avatar: Option<String>,
     pub email: String,
     pub email_verified: bool,
     pub created_at: DateTime<Utc>,
@@ -18,6 +19,7 @@ impl From<User> for UserResponse {
         Self {
             id: user.id,
             name: user.name,
+            avatar: user.avatar,
             email: user.email,
             email_verified: user.email_verified,
             created_at: user.created_at,

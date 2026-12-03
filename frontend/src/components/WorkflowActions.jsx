@@ -1,6 +1,5 @@
 import { allows } from '../utils/allowedActions'
 import { useDismissableLayer } from '../hooks/useDismissableLayer'
-import { readLogoStyle } from '../utils/logoStyle'
 import { FormFeedback } from './FormFeedback'
 import { ConfirmationDialog } from './ConfirmationDialog'
 import { downloadBlob } from '../utils/download'
@@ -16,7 +15,6 @@ export function WorkflowActions({
   workflow,
   liveUpdates,
   onRename,
-  onLogoChange,
   onDelete,
   onToggle,
   onTriggerStatusChange,
@@ -299,7 +297,7 @@ export function WorkflowActions({
             >
               <Icon name="settings" size={15} /> Workflow controls
             </button>
-            {canEdit && onLogoChange && onRename && (
+            {canEdit && onRename && (
               <button
                 className="menu-item"
                 type="button"
@@ -484,19 +482,13 @@ export function WorkflowActions({
         </ConfirmationDialog>
       )}
 
-      {dialog === 'logo' && canEdit && onLogoChange && onRename && (
+      {dialog === 'logo' && canEdit && onRename && (
         <WorkflowLogoDialog
           workflow={workflow}
-          initialStyle={readLogoStyle('workflow', workflow.id)}
+          initialStyle={(workflow?.logo_style || {})}
           onClose={() => setDialog('')}
           onSave={async ({ name, description, style }) => {
-            if (
-              name !== workflow.name ||
-              description !== (workflow.description || '')
-            ) {
-              await onRename(name, description)
-            }
-            onLogoChange(workflow, style)
+            await onRename(name, description, style)
             setDialog('')
           }}
         />

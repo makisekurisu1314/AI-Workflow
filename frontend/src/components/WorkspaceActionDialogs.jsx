@@ -1,4 +1,3 @@
-import { readLogoStyle } from '../utils/logoStyle'
 import { FormFeedback } from './FormFeedback'
 import { ConfirmationDialog } from './ConfirmationDialog'
 import React, { useState } from 'react'
@@ -8,7 +7,8 @@ import { LogoColorPicker, logoColorPresets } from './LogoColorPicker'
 export function WorkspaceRenameDialog({ workspace, busy, onClose, onSave }) {
   const [name, setName] = useState(workspace.name)
   const [description, setDescription] = useState(workspace.description || '')
-  const preferences = readLogoStyle('workspace', workspace.id)
+  const preferences = workspace.logo_style || {}
+  const [icon, setIcon] = useState(preferences.icon || 'layers')
   const [borderColor, setBorderColor] = useState(
     preferences.borderColor || preferences.color || logoColorPresets[0].border,
   )
@@ -24,6 +24,7 @@ export function WorkspaceRenameDialog({ workspace, busy, onClose, onSave }) {
       await onSave(workspace, {
         name: name.trim(),
         description: description.trim(),
+        icon,
         borderColor,
         backgroundColor,
       })
@@ -60,7 +61,8 @@ export function WorkspaceRenameDialog({ workspace, busy, onClose, onSave }) {
           backgroundColor={backgroundColor}
           onBorderColorChange={setBorderColor}
           onBackgroundColorChange={setBackgroundColor}
-          icon={preferences.icon || 'layers'}
+          icon={icon}
+          onIconChange={setIcon}
         />
         <FormFeedback error={error} />
         <div className="modal-actions">

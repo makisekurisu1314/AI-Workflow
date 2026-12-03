@@ -147,8 +147,12 @@ impl WorkflowService {
         actor: UserId,
         name: String,
         description: Option<String>,
+        logo_style: Option<crate::shared::logo_style::LogoStyle>,
         folder_id: Option<WorkflowFolderId>,
     ) -> Result<Workflow, WorkflowRepositoryError> {
+        if logo_style.as_ref().is_some_and(|style| !style.is_valid()) {
+            return Err(WorkflowRepositoryError::InvalidInput);
+        }
         Self::authorize(s, workspace, actor, WorkspacePermission::CreateWorkflows).await?;
         Self::input(&name, description.as_deref())?;
         let mut workflow = Workflow::new(
@@ -158,6 +162,7 @@ impl WorkflowService {
             description.map(|value| value.trim().to_owned()),
         );
         workflow.folder_id = folder_id;
+        workflow.logo_style = logo_style;
         s.workflow_repository
             .create(
                 &workflow,
@@ -214,8 +219,12 @@ impl WorkflowService {
         revision: i64,
         name: String,
         description: Option<String>,
+        logo_style: Option<crate::shared::logo_style::LogoStyle>,
         inputs: Option<crate::modules::workflow::domain::input_contract::InputContract>,
     ) -> Result<Workflow, WorkflowRepositoryError> {
+        if logo_style.as_ref().is_some_and(|style| !style.is_valid()) {
+            return Err(WorkflowRepositoryError::InvalidInput);
+        }
         let mut workflow = Self::get(s, id, actor, WorkspacePermission::UpdateWorkflows).await?;
         Self::input(&name, description.as_deref())?;
         if revision < 1 {
@@ -241,6 +250,10 @@ impl WorkflowService {
             }
             workflow.inputs = inputs;
             event.metadata.changed_fields.push("inputs".to_owned());
+        }
+        if let Some(style) = logo_style {
+            workflow.logo_style = Some(style);
+            event.metadata.changed_fields.push("logo_style".to_owned());
         }
         event.metadata.changed_fields.push("name".to_owned());
         if let Some(description) = description {

@@ -1,3 +1,4 @@
+import { ProfileAvatar } from '../components/ProfileAvatar'
 import React, { useEffect, useState } from 'react'
 import { Pagination } from '../components/Pagination'
 import { LoadingState } from '../components/LoadingState'
@@ -85,9 +86,7 @@ export function WorkspaceActivityPage({
                 <div className="activity-table-row" key={item.id}>
                   <strong title={title}>{title}</strong>
                   <span className="activity-member-cell" title={name}>
-                    <span className="activity-member-avatar">
-                      {name.slice(0, 1).toUpperCase()}
-                    </span>
+                    <ProfileAvatar className="activity-member-avatar" name={name} avatar={item.actor_avatar} />
                     {name}
                   </span>
                   <span title={detail}>{detail}</span>

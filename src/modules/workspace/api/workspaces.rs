@@ -43,6 +43,7 @@ pub fn router() -> Router<AppState> {
 pub struct CreateWorkspace {
     workspace_name: String,
     description: Option<String>,
+    logo_style: Option<crate::shared::logo_style::LogoStyle>,
 }
 
 #[derive(Deserialize)]
@@ -50,6 +51,7 @@ pub struct CreateWorkspace {
 pub struct UpdateWorkspace {
     name: String,
     description: Option<String>,
+    logo_style: Option<crate::shared::logo_style::LogoStyle>,
 }
 
 #[derive(Deserialize)]
@@ -172,6 +174,7 @@ async fn create(
         user,
         body.workspace_name,
         body.description,
+        body.logo_style,
     )
     .await?;
     Ok((
@@ -269,6 +272,7 @@ async fn update(
         id(&value)?,
         body.name,
         body.description,
+        body.logo_style,
     )
     .await?;
     Ok(success(WorkspaceResponse::new(workspace, user)).into_response())

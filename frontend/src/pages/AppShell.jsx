@@ -1,3 +1,4 @@
+import { ProfileAvatar } from '../components/ProfileAvatar'
 import { useWorkflowFolderSelection } from '../hooks/useWorkflowFolderSelection'
 import { WorkspaceTestDeliverySettings } from '../components/WorkspaceTestDeliverySettings'
 import { DraftTestDeliveryFields } from '../components/DraftTestDeliveryFields'
@@ -10,7 +11,6 @@ import { WorkflowDraftTestPanel } from '../components/WorkflowTestResult'
 import { LoadingState } from '../components/LoadingState'
 import { createRequestKey } from '../utils/requestKey'
 import { ConfirmationDialog } from '../components/ConfirmationDialog'
-import { readLogoStyle, writeLogoStyle } from '../utils/logoStyle'
 import React, {
   lazy,
   Suspense,
@@ -172,7 +172,6 @@ export default function AppShell({ session }) {
     workflowId: initialRoute.workflowId || '',
   })
   const [workflows, setWorkflows] = useState([])
-  const [, setWorkflowLogoRevision] = useState(0)
   const [workflowLogoDialogOpen, setWorkflowLogoDialogOpen] = useState(false)
   const [workflowFolderData, setWorkflowFolderData] = useState(null)
   const [workflowFolderFilter, setWorkflowFolderFilter] = useWorkflowFolderSelection({
@@ -263,6 +262,7 @@ export default function AppShell({ session }) {
     description: '',
   })
   const [workspaceIcon, setWorkspaceIcon] = useState('layers')
+  const [workspaceSettingsIcon, setWorkspaceSettingsIcon] = useState('layers')
   const [workspaceBorderColor, setWorkspaceBorderColor] = useState(
     logoColorPresets[0].border,
   )
@@ -293,9 +293,6 @@ export default function AppShell({ session }) {
   )
   const [confirmSignOut, setConfirmSignOut] = useState(false)
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
-  const [profileAvatar, setProfileAvatar] = useState(
-    () => localStorage.getItem('ai-workflow-profile-avatar') || '',
-  )
 
   useEffect(() => {
     localStorage.setItem(
@@ -323,17 +320,18 @@ export default function AppShell({ session }) {
     || aiWorkspaceOptions?.find((item) => item.id === workspaceId)
     || aiWorkspaceOptions?.[0]
   const workspacePrefs = workspace
-    ? readLogoStyle('workspace', workspace.id)
+    ? (workspace?.logo_style || {})
     : {}
   const activeWorkflowForHeader = canvas?.workflow || selectedWorkflow
-  const workflowLogoPrefs = readLogoStyle(
-    'workflow',
-    activeWorkflowForHeader?.id,
-  )
-  function saveWorkflowLogo(workflow, style) {
-    writeLogoStyle('workflow', workflow.id, style)
-    setWorkflowLogoRevision((revision) => revision + 1)
-  }
+  const workflowLogoPrefs = (activeWorkflowForHeader?.logo_style || {})
+  useEffect(() => {
+    if (page !== 'workspace' || tab !== 'settings' || !workspace) return
+    setWorkspaceForm({ name: workspace.name, description: workspace.description || '' })
+    setWorkspaceSettingsIcon(workspace.logo_style?.icon || 'layers')
+    setWorkspaceSettingsBorderColor(workspace.logo_style?.borderColor || logoColorPresets[0].border)
+    setWorkspaceSettingsBackgroundColor(workspace.logo_style?.backgroundColor || logoColorPresets[0].background)
+  }, [page, tab, workspace?.id, workspace?.name, workspace?.description,
+    workspace?.logo_style?.icon, workspace?.logo_style?.borderColor, workspace?.logo_style?.backgroundColor])
   const parameterPreviewEvents = useRef(null)
   parameterPreviewEvents.current ??= new EventTarget()
   const liveUpdates = useLiveUpdates({
@@ -968,6 +966,7 @@ export default function AppShell({ session }) {
         method: 'POST',
         body: JSON.stringify({
           workspace_name: workspaceForm.name.trim(),
+          logo_style: { icon: workspaceIcon, borderColor: workspaceBorderColor, backgroundColor: workspaceBackgroundColor },
           description: workspaceForm.description.trim() || null,
         }),
       })
@@ -979,11 +978,6 @@ export default function AppShell({ session }) {
       )
       setWorkspaceId(created.id)
       localStorage.setItem('ai-workflow-workspace', created.id)
-      writeLogoStyle('workspace', created.id, {
-        icon: workspaceIcon,
-        borderColor: workspaceBorderColor,
-        backgroundColor: workspaceBackgroundColor,
-      })
       setWorkspaceForm({ name: '', description: '' })
       navigate('workspace', 'dashboard', created.id)
     } catch (err) {
@@ -996,21 +990,21 @@ export default function AppShell({ session }) {
   async function createWorkflow(
     name,
     description,
-    logoColors = logoColorPresets[0],
+    logoStyle,
   ) {
-    const created = await api(
+    await api(
       `/api/workspaces/${encodeURIComponent(workspaceId)}/workflows`,
       {
         method: 'POST',
         body: JSON.stringify({
           name,
           description: description || null,
+          logo_style: logoStyle,
           folder_id: workflowFolderFilter === 'all' ? null : workflowFolderFilter,
         }),
       },
     )
     refreshWorkflowList()
-    writeLogoStyle('workflow', created.id, logoColors)
   }
 
   function openAiBuilder(target) {
@@ -1468,7 +1462,7 @@ export default function AppShell({ session }) {
     ))
   }
 
-  async function renameWorkflow(name, description = '') {
+  async function renameWorkflow(name, description = '', logoStyle) {
     if (workflowDirtyRef.current) {
       throw new Error('Save the pending workflow changes before renaming it.')
     }
@@ -1482,9 +1476,11 @@ export default function AppShell({ session }) {
           name,
           description,
           revision: workflow.revision,
+          logo_style: logoStyle,
         }),
       },
     )
+    refreshWorkflowList()
     setSelectedWorkflow(updated)
     setCanvas((current) =>
       current ? { ...current, workflow: updated } : current,
@@ -1494,10 +1490,10 @@ export default function AppShell({ session }) {
     )
   }
 
-  async function updateWorkflowDetails(item, name, description) {
+  async function updateWorkflowDetails(item, name, description, logoStyle) {
     const updated = await api(`/api/workflows/${encodeURIComponent(item.id)}`, {
       method: 'PUT',
-      body: JSON.stringify({ name, description, revision: item.revision }),
+      body: JSON.stringify({ name, description, revision: item.revision, logo_style: logoStyle }),
     })
     refreshWorkflowList()
     setWorkflows((items) =>
@@ -1595,6 +1591,7 @@ export default function AppShell({ session }) {
           method: 'PUT',
           body: JSON.stringify({
             name: workspaceForm.name.trim(),
+            logo_style: { icon: workspaceSettingsIcon, borderColor: workspaceSettingsBorderColor, backgroundColor: workspaceSettingsBackgroundColor },
             description: workspaceForm.description.trim() || null,
           }),
         },
@@ -1602,11 +1599,6 @@ export default function AppShell({ session }) {
       setWorkspaces((items) =>
         items.map((item) => (item.id === updated.id ? { ...updated, summary: item.summary } : item)),
       )
-      writeLogoStyle('workspace', updated.id, {
-        ...readLogoStyle('workspace', updated.id),
-        borderColor: workspaceSettingsBorderColor,
-        backgroundColor: workspaceSettingsBackgroundColor,
-      })
       setNotice('Workspace settings saved.')
     } catch (err) {
       setError(err.message)
@@ -1624,6 +1616,7 @@ export default function AppShell({ session }) {
           method: 'PUT',
           body: JSON.stringify({
             name: changes.name,
+            logo_style: { icon: changes.icon || item.logo_style?.icon || 'layers', borderColor: changes.borderColor, backgroundColor: changes.backgroundColor },
             description: changes.description || null,
           }),
         },
@@ -1633,12 +1626,6 @@ export default function AppShell({ session }) {
           workspaceItem.id === updated.id ? { ...updated, summary: workspaceItem.summary } : workspaceItem,
         ),
       )
-      const preferences = readLogoStyle('workspace', updated.id)
-      writeLogoStyle('workspace', updated.id, {
-        ...preferences,
-        borderColor: changes.borderColor,
-        backgroundColor: changes.backgroundColor,
-      })
       if (workspaceId === item.id) {
         setWorkspaceForm({
           name: updated.name,
@@ -1663,7 +1650,6 @@ export default function AppShell({ session }) {
         (workspaceItem) => workspaceItem.id !== item.id,
       )
       setWorkspaces(remainingWorkspaces)
-      localStorage.removeItem(`ai-workflow-workspace-style:${item.id}`)
       if (workspaceId === item.id) {
         const nextWorkspaceId = remainingWorkspaces[0]?.id || ''
         setWorkspaceId(nextWorkspaceId)
@@ -1690,7 +1676,6 @@ export default function AppShell({ session }) {
         (workspaceItem) => workspaceItem.id !== item.id,
       )
       setWorkspaces(remainingWorkspaces)
-      localStorage.removeItem(`ai-workflow-workspace-style:${item.id}`)
 
       if (workspaceId === item.id) {
         const nextWorkspaceId = remainingWorkspaces[0]?.id || ''
@@ -1954,13 +1939,7 @@ export default function AppShell({ session }) {
                 setProfileMenuOpen((open) => !open)
               }}
             >
-              <span className="profile-avatar">
-                {profileAvatar ? (
-                  <img src={profileAvatar} alt="" />
-                ) : (
-                  user.name?.slice(0, 1)?.toUpperCase() || 'A'
-                )}
-              </span>
+              <ProfileAvatar className="profile-avatar" name={user.name} avatar={user.avatar} fallback="A" />
               <span className="profile-copy">
                 <strong>{user.name || 'Account'}</strong>
                 <small>{user.email || ''}</small>
@@ -1976,13 +1955,7 @@ export default function AppShell({ session }) {
                 aria-label="User profile"
               >
                 <div className="reference-profile-summary">
-                  <span className="profile-avatar">
-                    {profileAvatar ? (
-                      <img src={profileAvatar} alt="" />
-                    ) : (
-                      user.name?.slice(0, 1)?.toUpperCase() || 'A'
-                    )}
-                  </span>
+                  <ProfileAvatar className="profile-avatar" name={user.name} avatar={user.avatar} fallback="A" />
                   <span>
                     <strong>{user.name || 'Account'}</strong>
                     <small>{user.email || ''}</small>
@@ -1995,7 +1968,7 @@ export default function AppShell({ session }) {
                     setPage('profile')
                   }}
                 >
-                  <Icon name="user" size={16} /> Profile
+                  <ProfileAvatar className="profile-menu-avatar" name={user.name} avatar={user.avatar} /> Profile
                 </button>
                 <button
                   type="button"
@@ -2368,25 +2341,6 @@ export default function AppShell({ session }) {
                       onClick={() => {
                         setTab(value)
                         setError('')
-                        if (value === 'settings') {
-                          setWorkspaceForm({
-                            name: workspace.name,
-                            description: workspace.description || '',
-                          })
-                          const preferences = readLogoStyle(
-                            'workspace',
-                            workspace.id,
-                          )
-                          setWorkspaceSettingsBorderColor(
-                            preferences.borderColor ||
-                              preferences.color ||
-                              logoColorPresets[0].border,
-                          )
-                          setWorkspaceSettingsBackgroundColor(
-                            preferences.backgroundColor ||
-                              logoColorPresets[0].background,
-                          )
-                        }
                       }}
                     >
                       {value[0].toUpperCase() + value.slice(1)}
@@ -2439,7 +2393,6 @@ export default function AppShell({ session }) {
                     versionsToReopen={versionsToReopen}
                     onCloseReopenedVersions={closeReopenedVersions}
                     onRename={updateWorkflowDetails}
-                    onLogoChange={saveWorkflowLogo}
                     onDelete={deleteWorkflowItem}
                     onDuplicateWorkflow={duplicateWorkflow}
                     onToggle={toggleWorkflow}
@@ -2586,13 +2539,14 @@ export default function AppShell({ session }) {
                           <LogoColorPicker
                             borderColor={workspaceSettingsBorderColor}
                             backgroundColor={workspaceSettingsBackgroundColor}
+                            onIconChange={setWorkspaceSettingsIcon}
                             onBorderColorChange={
                               setWorkspaceSettingsBorderColor
                             }
                             onBackgroundColorChange={
                               setWorkspaceSettingsBackgroundColor
                             }
-                            icon={workspacePrefs.icon || 'layers'}
+                            icon={workspaceSettingsIcon}
                           />
                           <div className="workspace-settings-actions">
                             <button className="button button-primary button-compact" disabled={busy}>
@@ -2734,7 +2688,6 @@ export default function AppShell({ session }) {
                     <WorkflowActions
                       liveUpdates={liveUpdates}
                       workflow={canvas?.workflow || selectedWorkflow}
-                      onLogoChange={saveWorkflowLogo}
                       onOpenWorkflowVersion={openWorkflowVersion}
                       reopenVersions={versionsToReopen === (canvas?.workflow || selectedWorkflow)?.id}
                       onCloseReopenedVersions={closeReopenedVersions}
@@ -2873,6 +2826,7 @@ export default function AppShell({ session }) {
 
           {page === 'profile' && (
             <ProfilePage
+              key={user.id}
               user={user}
               onUpdateProfile={updateProfile}
               onChangePassword={changePassword}
@@ -2903,13 +2857,7 @@ export default function AppShell({ session }) {
           initialStyle={workflowLogoPrefs}
           onClose={() => setWorkflowLogoDialogOpen(false)}
           onSave={async ({ name, description, style }) => {
-            if (
-              name !== activeWorkflowForHeader.name ||
-              description !== (activeWorkflowForHeader.description || '')
-            ) {
-              await renameWorkflow(name, description)
-            }
-            saveWorkflowLogo(activeWorkflowForHeader, style)
+            await renameWorkflow(name, description, style)
             setWorkflowLogoDialogOpen(false)
           }}
         />

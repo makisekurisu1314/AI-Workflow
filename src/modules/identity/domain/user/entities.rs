@@ -6,6 +6,8 @@ use crate::shared::types::id::UserId;
 pub struct User {
     pub id: UserId,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
     pub email: String,
     pub password_hash: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

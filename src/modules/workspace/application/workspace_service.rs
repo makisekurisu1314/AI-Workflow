@@ -31,7 +31,11 @@ impl WorkspaceService {
         user: UserId,
         name: String,
         description: Option<String>,
+        logo_style: Option<crate::shared::logo_style::LogoStyle>,
     ) -> Result<Workspace, WorkspaceError> {
+        if logo_style.as_ref().is_some_and(|style| !style.is_valid()) {
+            return Err(WorkspaceError::InvalidInput);
+        }
         let now = Utc::now();
         let mut workspace = Workspace {
             id: WorkspaceId::new(),
@@ -39,6 +43,7 @@ impl WorkspaceService {
             join_code_enabled: true,
             name: Self::name(&name)?.to_owned(),
             description: Self::description(description.as_deref().unwrap_or(""))?.to_owned(),
+            logo_style,
             owner_id: user,
             members: vec![user],
             deleted: false,
@@ -69,12 +74,16 @@ impl WorkspaceService {
         id: WorkspaceId,
         name: String,
         description: Option<String>,
+        logo_style: Option<crate::shared::logo_style::LogoStyle>,
     ) -> Result<Workspace, WorkspaceError> {
+        if logo_style.as_ref().is_some_and(|style| !style.is_valid()) {
+            return Err(WorkspaceError::InvalidInput);
+        }
         let name = Self::name(&name)?;
         let description = description.as_deref().map(Self::description).transpose()?;
         audit::target("workspace", id);
         s.workspace_repository
-            .update(id, user, name, description)
+            .update(id, user, name, description, logo_style)
             .await
     }
 }

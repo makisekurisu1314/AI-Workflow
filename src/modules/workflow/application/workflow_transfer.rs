@@ -207,6 +207,7 @@ pub async fn duplicate(
     }
 
     let mut workflow = Workflow::new(source.workspace_id, actor, name, source.description.clone());
+    workflow.logo_style = source.logo_style;
     workflow.variables = source.variables;
     workflow.inputs = source.inputs;
     workflow.nodes = source.nodes;

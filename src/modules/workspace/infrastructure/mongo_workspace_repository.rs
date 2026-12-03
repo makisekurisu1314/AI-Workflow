@@ -343,6 +343,7 @@ impl WorkspaceRepository for MongoWorkspaceRepository {
         user: UserId,
         name: &str,
         description: Option<&str>,
+        logo_style: Option<crate::shared::logo_style::LogoStyle>,
     ) -> Result<Workspace, WorkspaceError> {
         let mut fields = doc! { "name": name, "updated_at": DateTime::now() };
         let mut event = Self::event(action::WORKSPACE_UPDATED, id);
@@ -350,6 +351,10 @@ impl WorkspaceRepository for MongoWorkspaceRepository {
         if let Some(description) = description {
             fields.insert("description", description);
             event.metadata.changed_fields.push("description".to_owned());
+        }
+        if let Some(style) = logo_style {
+            fields.insert("logo_style", bson::serialize_to_bson(&style).map_err(|_| WorkspaceError::Storage)?);
+            event.metadata.changed_fields.push("logo_style".to_owned());
         }
         self.mutate(id, user, doc! { "$set": fields }, event, |workspace| {
             workspace.can(user, WorkspacePermission::UpdateWorkspace)

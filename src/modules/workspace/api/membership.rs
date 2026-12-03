@@ -125,6 +125,8 @@ struct MemberQuery {
 struct MemberResponse {
     user_id: UserId,
     name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    avatar: Option<String>,
     email: String,
     role: String,
     role_id: String,
@@ -240,6 +242,7 @@ async fn members(
         result.push(MemberResponse {
             user_id: id,
             name: member.name.clone(),
+            avatar: member.avatar.clone(),
             email: member.email.clone(),
             role: role.name.clone(),
             role_id: role.id.clone(),

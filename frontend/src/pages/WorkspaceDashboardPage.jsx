@@ -1,3 +1,4 @@
+import { ProfileAvatar } from '../components/ProfileAvatar'
 import { AnalyticsScopeFields } from '../components/AnalyticsScopeFields'
 import { FormFeedback } from '../components/FormFeedback'
 import React, { useEffect, useState } from 'react'
@@ -267,9 +268,7 @@ export function WorkspaceDashboardPage({
           </div>
           {members.slice(0, 4).map((member) => (
             <div className="team-member-item" key={member.user_id}>
-              <span className="member-avatar">
-                {member.name?.slice(0, 1)?.toUpperCase() || 'U'}
-              </span>
+              <ProfileAvatar className="member-avatar" name={member.name} avatar={member.avatar} fallback="U" />
               <div>
                 <strong>{member.name || 'Workspace member'}</strong>
                 <small>{member.email}</small>

@@ -10,6 +10,8 @@ pub struct Workspace {
     pub join_code_enabled: bool,
     pub name: String,
     pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo_style: Option<crate::shared::logo_style::LogoStyle>,
     pub owner_id: UserId,
     pub members: Vec<UserId>,
     pub deleted: bool,

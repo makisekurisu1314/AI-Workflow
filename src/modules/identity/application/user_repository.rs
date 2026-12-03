@@ -50,10 +50,11 @@ pub trait UserRepository: Send + Sync {
         credential_version: &str,
     ) -> Result<Option<ConsumedUserToken>, UserRepositoryError>;
 
-    async fn update_name(
+    async fn update_profile(
         &self,
         user_id: UserId,
         name: &str,
+        avatar: Option<&str>,
     ) -> Result<Option<User>, UserRepositoryError>;
 
     async fn set_token(

@@ -1,3 +1,4 @@
+import { ProfileAvatar } from '../components/ProfileAvatar'
 import { allows } from '../utils/allowedActions'
 import { FilterCheckbox } from '../components/FilterCheckbox'
 import { FormFeedback } from '../components/FormFeedback'
@@ -862,8 +863,12 @@ export default function WorkspaceTasksPage({
     }
   }
 
+  function memberById(id) {
+    return members.find((item) => item.user_id === id)
+  }
+
   function memberName(id) {
-    const member = members.find((item) => item.user_id === id)
+    const member = memberById(id)
     return member?.name || member?.email || 'Workspace member'
   }
 
@@ -930,7 +935,7 @@ export default function WorkspaceTasksPage({
           </button>
           <div className="workspace-task-board-meta">
             <span className="workspace-task-board-assignee">
-              <Icon name="user" size={13} />
+              <ProfileAvatar className="task-assignee-avatar" name={memberName(task.assigned_to)} avatar={memberById(task.assigned_to)?.avatar} />
               {memberName(task.assigned_to)}
             </span>
             <span

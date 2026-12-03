@@ -1,3 +1,4 @@
+import { ProfileAvatar } from '../components/ProfileAvatar'
 import React from 'react'
 import { Icon } from '../components/Icon'
 import { Pagination } from '../components/Pagination'
@@ -71,9 +72,7 @@ export default function WorkspaceMembersPage({
 
           return (
             <div className="member-row" key={member.user_id}>
-              <span className="member-avatar">
-                {member.name?.slice(0, 1)?.toUpperCase() || 'U'}
-              </span>
+              <ProfileAvatar className="member-avatar" name={member.name} avatar={member.avatar} fallback="U" />
               <div>
                 <strong>{member.name}</strong>
                 <small>{member.email}</small>

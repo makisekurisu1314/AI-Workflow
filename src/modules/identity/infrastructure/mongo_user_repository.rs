@@ -279,20 +279,29 @@ impl UserRepository for MongoUserRepository {
             .map_err(storage)
     }
 
-    async fn update_name(
+    async fn update_profile(
         &self,
         user_id: UserId,
         name: &str,
+        avatar: Option<&str>,
     ) -> Result<Option<User>, UserRepositoryError> {
         let filter = doc! { "id": Self::user_id_bson(user_id)? };
         let mut event = audit_outbox::event(action::USER_PROFILE_UPDATED, "user", user_id);
         event.metadata.changed_fields = vec!["name".to_owned()];
-        let update = audit_outbox::append(
-            doc! { "$set": { "name": name, "updated_at": DateTime::now() } },
-            &event,
-            false,
-        )
-        .map_err(storage)?;
+        let mut fields = doc! { "name": name, "updated_at": DateTime::now() };
+        if let Some(avatar) = avatar {
+            fields.insert(
+                "avatar",
+                if avatar.is_empty() {
+                    bson::Bson::Null
+                } else {
+                    bson::Bson::String(avatar.to_owned())
+                },
+            );
+            event.metadata.changed_fields.push("avatar".to_owned());
+        }
+        let update =
+            audit_outbox::append(doc! { "$set": fields }, &event, false).map_err(storage)?;
         let result = self
             .collection
             .find_one_and_update(audit_outbox::bounded(filter.clone()), update)

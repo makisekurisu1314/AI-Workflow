@@ -1,5 +1,4 @@
 import { useDismissableLayer } from '../hooks/useDismissableLayer'
-import { readLogoStyle } from '../utils/logoStyle'
 import React, { useRef, useState } from 'react'
 import { Icon } from './Icon'
 import { formatDate } from '../utils/format'
@@ -14,7 +13,7 @@ export function WorkspaceCard({
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef(null)
-  const preferences = readLogoStyle('workspace', workspace.id)
+  const preferences = (workspace?.logo_style || {})
   const borderColor = preferences.borderColor || preferences.color
   const summary = workspace.summary
   const canDeleteWorkspace = summary?.can_delete_workspace

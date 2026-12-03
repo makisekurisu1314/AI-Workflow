@@ -6,7 +6,6 @@ import { formatDate, formatDateTime, formatDuration, titleCase, toLocalDateTime 
 import { applyPublishedVersion, getTriggerNodes, layoutWorkflowPreview, roundCoordinateUp, edgeIdentity } from '../src/utils/workflowGraph.js'
 import { workflowReportHtml } from '../src/utils/workflowAnalytics.js'
 import { activityDetail } from '../src/utils/activityDetails.js'
-import { readLogoStyle, writeLogoStyle } from '../src/utils/logoStyle.js'
 import { downloadBlob } from '../src/utils/download.js'
 import { fetchExecutionMetrics, cancelExecution, retryExecution } from '../src/services/executions.js'
 import { mount, nodes, text, field, button, event } from './helpers/component-harness.mjs'
@@ -629,19 +628,30 @@ test('PDF reports escape workflow, node, and recommendation text and retain tren
   assert.ok(html.includes('Node performance'))
 })
 
-test('logo preferences tolerate corrupt storage and preserve workspace/workflow namespaces', (t) => {
-  const values = new Map()
-  const previous = globalThis.localStorage
-  globalThis.localStorage = { getItem: (key) => values.get(key), setItem: (key, value) => values.set(key, value) }
-  t.after(() => { globalThis.localStorage = previous })
-  for (const bad of ['bad json', 'null', '[]', '4']) {
-    values.set('ai-workflow-workflow-style:w', bad)
-    assert.deepEqual(readLogoStyle('workflow', 'w'), {})
-  }
-  writeLogoStyle('workflow', 'w', { icon: 'clock' })
-  writeLogoStyle('workspace', 'w', { icon: 'layers' })
-  assert.deepEqual(readLogoStyle('workflow', 'w'), { icon: 'clock' })
-  assert.deepEqual(readLogoStyle('workspace', 'w'), { icon: 'layers' })
+test('account avatars show the uploaded image and fall back to initials', async () => {
+  const uploadedAvatar = 'data:image/webp;base64,example'
+  const uploaded = await mount('components/ProfileAvatar.jsx', 'ProfileAvatar', {
+    name: 'Ada Lee',
+    avatar: uploadedAvatar,
+  })
+  assert.equal(uploaded.render().props.children.props.src, uploadedAvatar)
+
+  const fallback = await mount('components/ProfileAvatar.jsx', 'ProfileAvatar', { name: 'Ada Lee', letters: 2 })
+  assert.equal(fallback.render().props.children, 'AL')
+})
+
+test('workspace cards render the shared logo from the workspace record', async () => {
+  const view = await mount('components/WorkspaceCard.jsx', 'WorkspaceCard', {
+    workspace: {
+      id: 'w',
+      name: 'Finance',
+      logo_style: { icon: 'clock', borderColor: '#3293d1', backgroundColor: '#eff9ff' },
+    },
+  })
+  const logo = nodes(view.render(), (node) => node.props?.className === 'workspace-card-icon')[0]
+  assert.equal(logo.props.style.borderColor, '#3293d1')
+  assert.equal(logo.props.style.backgroundColor, '#eff9ff')
+  assert.equal(logo.props.children.props.name, 'clock')
 })
 
 test('downloads remove temporary links and revoke URLs after starting the download', (t) => {

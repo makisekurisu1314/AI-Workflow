@@ -13,6 +13,7 @@ pub struct WorkspaceResponse {
     join_code_enabled: bool,
     name: String,
     description: String,
+    logo_style: Option<crate::shared::logo_style::LogoStyle>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -36,6 +37,7 @@ impl WorkspaceResponse {
             join_code_enabled: w.join_code_enabled,
             name: w.name,
             description: w.description,
+            logo_style: w.logo_style,
             created_at: w.created_at,
             updated_at: w.updated_at,
             summary: None,

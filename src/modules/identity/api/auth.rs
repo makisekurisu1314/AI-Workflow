@@ -46,7 +46,12 @@ pub fn router() -> Router<AppState> {
 
 pub fn users_router() -> Router<AppState> {
     Router::new()
-        .route("/me", get(me).put(update_me))
+        .route(
+            "/me",
+            get(me)
+                .put(update_me)
+                .layer(DefaultBodyLimit::max(192 * 1024)),
+        )
         .route("/me/password", put(change_password))
         .route("/me/google", post(link_google))
         .route("/me/email", put(request_email_change))
@@ -111,6 +116,7 @@ struct EmailRequest {
 #[serde(deny_unknown_fields)]
 struct UpdateProfileRequest {
     name: String,
+    avatar: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -304,8 +310,13 @@ async fn update_me(
     headers: HeaderMap,
     ApiJson(body): ApiJson<UpdateProfileRequest>,
 ) -> Result<Json<Success<UserResponse>>, ApiError> {
-    let user =
-        AuthService::update_profile(&s.auth_service(), bearer_token(&headers)?, body.name).await?;
+    let user = AuthService::update_profile(
+        &s.auth_service(),
+        bearer_token(&headers)?,
+        body.name,
+        body.avatar,
+    )
+    .await?;
     Ok(success(UserResponse::from(user)))
 }
 

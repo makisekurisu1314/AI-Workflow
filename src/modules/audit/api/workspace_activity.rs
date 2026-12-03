@@ -102,6 +102,8 @@ pub struct WorkspaceActivityItem {
     kind: String,
     actor_id: Option<String>,
     actor_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    actor_avatar: Option<String>,
     actor_kind: &'static str,
     outcome: &'static str,
     resource_type: Option<String>,
@@ -213,7 +215,7 @@ pub async fn list_home(
         state.audit.workspace_activity_page(&ids, None, query.page, limit).await
             .map_err(|_| audit_unavailable())?
     };
-    let names = activity_actor_names(&state, &events).await?;
+    let actors = activity_actors(&state, &events).await?;
     #[derive(Serialize)]
     struct HomeItem<'a> {
         workspace_id: String,
@@ -224,7 +226,7 @@ pub async fn list_home(
     let items: Vec<_> = events.into_iter().filter_map(|event| {
         let workspace_id = event.workspace_id.clone()?;
         let (can_read, workspace_name) = scopes.get(&workspace_id)?;
-        Some(HomeItem { workspace_id, workspace_name, activity: map_event(event, &names, *can_read) })
+        Some(HomeItem { workspace_id, workspace_name, activity: map_event(event, &actors, *can_read) })
     }).collect();
     Ok(success(serde_json::json!({"items": items, "total": total})))
 }
@@ -431,17 +433,19 @@ async fn describe_events(
     events: Vec<AuditEvent>,
     can_read_workflows: bool,
 ) -> Result<Vec<WorkspaceActivityItem>, ApiError> {
-    let names = activity_actor_names(state, &events).await?;
+    let actors = activity_actors(state, &events).await?;
     Ok(events
         .into_iter()
-        .map(|event| map_event(event, &names, can_read_workflows))
+        .map(|event| map_event(event, &actors, can_read_workflows))
         .collect())
 }
 
-async fn activity_actor_names(
+type ActivityActors = HashMap<String, (String, Option<String>)>;
+
+async fn activity_actors(
     state: &AppState,
     events: &[AuditEvent],
-) -> Result<HashMap<String, String>, ApiError> {
+) -> Result<ActivityActors, ApiError> {
     let user_ids: Vec<UserId> = events
         .iter()
         .filter_map(|event| event.actor.id.as_deref()?.parse().ok())
@@ -452,13 +456,13 @@ async fn activity_actor_names(
         .await
         .map_err(|_| audit_unavailable())?
         .into_iter()
-        .map(|user| (user.id.to_string(), user.name))
+        .map(|user| (user.id.to_string(), (user.name, user.avatar)))
         .collect())
 }
 
 fn map_event(
     event: AuditEvent,
-    names: &HashMap<String, String>,
+    actors: &ActivityActors,
     can_read_workflows: bool,
 ) -> WorkspaceActivityItem {
     let actor_id = event.actor.id;
@@ -467,14 +471,18 @@ fn map_event(
         ActorKind::User => "user",
         ActorKind::System => "system",
     };
+    let actor = actor_id.as_ref().and_then(|id| actors.get(id));
     let actor_name = match actor_kind {
         "system" => "System".to_owned(),
         "anonymous" => "Unknown".to_owned(),
-        _ => actor_id
-            .as_ref()
-            .and_then(|id| names.get(id))
-            .cloned()
+        _ => actor
+            .map(|(name, _)| name.clone())
             .unwrap_or_else(|| "Former member".to_owned()),
+    };
+    let actor_avatar = if actor_kind == "user" {
+        actor.and_then(|(_, avatar)| avatar.clone())
+    } else {
+        None
     };
     let outcome = match event.outcome {
         AuditOutcome::Success => "success",
@@ -488,6 +496,7 @@ fn map_event(
         kind: event.action,
         actor_id,
         actor_name,
+        actor_avatar,
         actor_kind,
         outcome,
         resource_type: event

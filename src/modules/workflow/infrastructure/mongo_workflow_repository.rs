@@ -523,6 +523,7 @@ impl MongoWorkflowRepository {
         } else {
             fields.insert("name", &workflow.name);
             fields.insert("description", Self::value(&workflow.description)?);
+            fields.insert("logo_style", Self::value(&workflow.logo_style)?);
         }
         if updates_canvas {
             fields.insert("credential_ids", credential_ids);

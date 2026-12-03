@@ -1,3 +1,4 @@
+import { ProfileAvatar } from '../components/ProfileAvatar'
 import { SignOutDialog } from '../components/SignOutDialog'
 import { FormFeedback } from '../components/FormFeedback'
 import React, { useEffect, useState } from 'react'
@@ -5,6 +6,30 @@ import { PageHeader } from '../components/PageHeader'
 import { GoogleLoginButton } from '../components/GoogleLoginButton'
 import { api } from '../api'
 import '../styles/profile.css'
+
+const legacyAvatarKey = 'ai-workflow-profile-avatar'
+const avatarImageType = /^data:image\/(?:png|jpeg|webp);base64,/
+
+async function makeAvatar(file) {
+  if (file.size > 5_000_000 || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+    throw new Error('Choose a PNG, JPEG, or WebP image under 5 MB.')
+  }
+  const image = await createImageBitmap(file)
+  try {
+    const size = Math.min(256, image.width, image.height)
+    const crop = Math.min(image.width, image.height)
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = size
+    canvas.getContext('2d').drawImage(
+      image,
+      (image.width - crop) / 2, (image.height - crop) / 2, crop, crop,
+      0, 0, size, size,
+    )
+    return canvas.toDataURL('image/webp', 0.85)
+  } finally {
+    image.close()
+  }
+}
 
 function formatSessionDateTime(value) {
   if (!value) return '-'
@@ -28,6 +53,16 @@ export default function ProfilePage({
 }) {
   const [confirmSignOut, setConfirmSignOut] = useState(false)
   const [name, setName] = useState(user?.name || '')
+  const [avatarDraft, setAvatarDraft] = useState(undefined)
+  const [legacyAvatar, setLegacyAvatar] = useState(() => {
+    try {
+      const value = localStorage.getItem(legacyAvatarKey) || ''
+      return avatarImageType.test(value) ? value : ''
+    } catch {
+      return ''
+    }
+  })
+  const avatar = avatarDraft?.value ?? user?.avatar
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -59,13 +94,41 @@ export default function ProfilePage({
     void loadSessions()
   }, [])
 
+  async function selectAvatar(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (file) await prepareAvatar(() => file)
+  }
+
+  async function prepareAvatar(getImage, legacy = false) {
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      setAvatarDraft({ value: await makeAvatar(await getImage()), legacy })
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function saveProfile(event) {
     event.preventDefault()
     setBusy(true)
     setError('')
     setMessage('')
     try {
-      await onUpdateProfile(name.trim())
+      await onUpdateProfile(name.trim(), avatarDraft?.value)
+      if (avatarDraft?.legacy) {
+        setLegacyAvatar('')
+        try {
+          if (localStorage.getItem(legacyAvatarKey) === legacyAvatar) localStorage.removeItem(legacyAvatarKey)
+        } catch {
+          // The avatar is already saved to the account.
+        }
+      }
+      setAvatarDraft(undefined)
       setMessage('Profile updated.')
     } catch (err) {
       setError(err.message)
@@ -199,6 +262,8 @@ export default function ProfilePage({
           ['sessions', 'Sessions'],
         ].map(([tab, label]) => (
           <button
+            id={`profile-tab-${tab}`}
+            aria-controls="profile-panel"
             key={tab}
             type="button"
             role="tab"
@@ -211,12 +276,49 @@ export default function ProfilePage({
         ))}
       </div>
 
-      <div className="profile-card-grid">
+      <div
+        id="profile-panel"
+        role="tabpanel"
+        aria-labelledby={`profile-tab-${activeTab}`}
+        className={`profile-card-grid profile-card-grid--${activeTab}`}
+      >
         {activeTab === 'account' && (
           <>
             <article className="reference-card profile-card">
               <h2>Personal information</h2>
               <form className="profile-form" onSubmit={saveProfile}>
+                <div className="profile-avatar-editor">
+                  <ProfileAvatar className="profile-avatar-preview" name={user?.name} avatar={avatar} />
+                  <div>
+                    <strong>Profile photo</strong>
+                    <div className="profile-photo-actions">
+                      <label className="button button-subtle button-compact profile-photo-upload">
+                        <input type="file" accept="image/png,image/jpeg,image/webp" onChange={selectAvatar} disabled={busy} />
+                        {avatar ? 'Change photo' : 'Upload photo'}
+                      </label>
+                      {avatar && (
+                        <button type="button" className="button button-subtle button-compact" disabled={busy} onClick={() => setAvatarDraft({ value: '' })}>
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                {!user?.avatar && legacyAvatar && avatarDraft === undefined && (
+                  <div className="profile-avatar-editor profile-avatar-editor--legacy">
+                    <span className="profile-avatar-preview"><img src={legacyAvatar} alt="Photo stored in this browser" /></span>
+                    <div>
+                      <small>Is this your photo? Review it before saving it to your account.</small>
+                      <button type="button" className="button button-subtle button-compact" disabled={busy} onClick={() => prepareAvatar(() => {
+                        const [header, encoded] = legacyAvatar.split(',')
+                        const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0))
+                        return new Blob([bytes], { type: header.slice(5, -7) })
+                      }, true)}>
+                        Use this photo
+                      </button>
+                    </div>
+                  </div>
+                )}
                 <label className="form-field">
                   Name
                   <input

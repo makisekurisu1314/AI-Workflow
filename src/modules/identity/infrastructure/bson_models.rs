@@ -5,6 +5,8 @@ use serde_with::serde_as;
 pub(crate) struct UserDocument {
     pub id: crate::shared::types::id::UserId,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
     pub email: String,
     pub password_hash: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -27,6 +29,7 @@ impl From<&crate::modules::identity::domain::user::entities::User> for UserDocum
         Self {
             id: value.id,
             name: value.name.clone(),
+            avatar: value.avatar.clone(),
             email: value.email.clone(),
             password_hash: value.password_hash.clone(),
             google_sub: value.google_sub.clone(),
@@ -44,6 +47,7 @@ impl From<UserDocument> for crate::modules::identity::domain::user::entities::Us
         Self {
             id: value.id,
             name: value.name,
+            avatar: value.avatar,
             email: value.email,
             password_hash: value.password_hash,
             google_sub: value.google_sub,

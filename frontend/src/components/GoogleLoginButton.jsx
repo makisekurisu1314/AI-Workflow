@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 
-const GOOGLE_IDENTITY_SCRIPT = 'https://accounts.google.com/gsi/client'
+const GOOGLE_IDENTITY_SCRIPT = 'https://accounts.google.com/gsi/client?hl=en'
 
 export function GoogleLoginButton({ onCredential, disabled = false }) {
   const buttonRef = useRef(null)
@@ -66,6 +66,7 @@ export function GoogleLoginButton({ onCredential, disabled = false }) {
       theme: 'outline',
       size: 'large',
       text: 'continue_with',
+      locale: 'en',
       shape: 'rect',
       width: Math.min(380, buttonRef.current.clientWidth || 380),
     })

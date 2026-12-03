@@ -3,12 +3,14 @@
 }
 
 .workflow-collaborator-avatar {
+  position: relative;
   display: inline-grid;
   flex: none;
   place-items: center;
-  min-width: 24px;
+  width: 24px;
   height: 24px;
-  padding: 0 3px;
+  padding: 0;
+  box-sizing: border-box;
   border: 2px solid var(--dark-surface, #fff);
   border-radius: 999px;
   background: #e9edf1;
@@ -16,6 +18,11 @@
   white-space: nowrap;
   font-size: 10px;
   font-weight: 700;
+}
+
+.workflow-collaborator-avatar > img {
+  position: absolute;
+  inset: 0;
 }
 
 .workflow-collaborator-avatar[data-tone='0'] { background: #dcecf9; color: #265575; }
@@ -78,10 +85,10 @@
 }
 
 .workflow-node-collaborators .workflow-collaborator-avatar {
-  min-width: 17px;
+  width: 17px;
   height: 17px;
-  padding: 0 2px;
   border-width: 1px;
+  border-color: color-mix(in srgb, var(--muted, #64748b) 48%, var(--dark-surface, #fff));
   font-size: 8px;
 }
 

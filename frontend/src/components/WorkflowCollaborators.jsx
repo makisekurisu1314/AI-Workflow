@@ -1,10 +1,9 @@
+import { ProfileAvatar } from './ProfileAvatar'
 import React from 'react'
 
-function CollaboratorAvatar({ editor: { name, user_id: userId } }) {
-  const initials = (name || '').trim().split(/\s+/u).slice(0, 2)
-    .map((part) => Array.from(part)[0]).join('').toLocaleUpperCase()
+function CollaboratorAvatar({ editor: { name, avatar, user_id: userId } }) {
   const tone = (userId?.charCodeAt(userId.length - 1) || 0) % 4
-  return <span className="workflow-collaborator-avatar" data-tone={tone} aria-hidden="true">{initials || '?'}</span>
+  return <ProfileAvatar className="workflow-collaborator-avatar" data-tone={tone} name={name} avatar={avatar} letters={2} />
 }
 
 export function WorkflowCollaborators({ editors, nodes, onLocate }) {
