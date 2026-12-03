@@ -2786,6 +2786,19 @@ export default function AppShell({ session }) {
                   hasConfirmedWorkspacePermission('credentials.use') ||
                   hasConfirmedWorkspacePermission('credentials.manage')
                 }
+                taskRevision={liveUpdates.tasks}
+                executionRevision={liveUpdates.executions}
+                onViewTaskWorkflow={(task) => {
+                  navigate(
+                    'editor',
+                    'tasks',
+                    workspaceId,
+                    task.workflow_id,
+                    false,
+                    task.workflow_version,
+                  )
+                  setTaskViewer(task)
+                }}
                 canManageNodeTypes={hasConfirmedWorkspacePermission(
                   'node_types.manage',
                 )}

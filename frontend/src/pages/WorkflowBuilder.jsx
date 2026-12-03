@@ -43,6 +43,7 @@ import { NodeIcon } from '../components/NodeIcon'
 import { WorkflowNodeInspector } from '../components/WorkflowNodeInspector'
 import { WorkflowNodeLibrary } from '../components/WorkflowNodeLibrary'
 import { WorkflowCollaborators, WorkflowNodeCollaborators } from '../components/WorkflowCollaborators'
+import { WorkflowBuilderTaskActionForm } from '../components/WorkflowBuilderTaskActionForm'
 import {
   WorkflowEdgeDeleteDialog,
   WorkflowNodeDeleteDialog,
@@ -73,6 +74,9 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
     canManageNodeTypes = false,
     canUseCredentials = false,
     canListAiConnections = false,
+    taskRevision,
+    executionRevision,
+    onViewTaskWorkflow,
     readOnly = false,
     readOnlyMessage = 'You have view-only access to this workflow.',
   },
@@ -108,6 +112,19 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
   const [layerPanelCollapsed, setLayerPanelCollapsed] = useState(true)
   const [inspectorCollapsed, setInspectorCollapsed] = useState(false)
   const [onlinePanelOpen, setOnlinePanelOpen] = useState(false)
+  const [tasksPanelOpen, setTasksPanelOpen] = useState(false)
+  const [userTasks, setUserTasks] = useState([])
+  const [userTasksLoading, setUserTasksLoading] = useState(false)
+  const [userTasksError, setUserTasksError] = useState('')
+  const [userTasksCursor, setUserTasksCursor] = useState('')
+  const [userTasksHasMore, setUserTasksHasMore] = useState(false)
+  const [taskDetailId, setTaskDetailId] = useState('')
+  const [taskDetail, setTaskDetail] = useState(null)
+  const [taskDetailExecutions, setTaskDetailExecutions] = useState([])
+  const [taskDetailTab, setTaskDetailTab] = useState('overview')
+  const [taskDetailLoading, setTaskDetailLoading] = useState(false)
+  const [taskDetailError, setTaskDetailError] = useState('')
+  const taskDetailRequest = useRef(0)
   const [saving, setSaving] = useState(false)
   const saveInFlight = useRef(false)
   const savePromiseRef = useRef(null)
@@ -551,7 +568,13 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
     ? 'layers'
     : selectedNode && !inspectorCollapsed
       ? 'node'
-      : onlinePanelOpen && collaborators.length > 0 ? 'online' : selectedEdge ? 'connection' : null
+      : tasksPanelOpen
+        ? 'tasks'
+        : onlinePanelOpen && collaborators.length > 0
+          ? 'online'
+          : selectedEdge
+            ? 'connection'
+            : null
 
   useEffect(() => {
     if (onlinePanelOpen && rightPanelTab !== 'online') setOnlinePanelOpen(false)
@@ -584,8 +607,82 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
     setLayerPanelCollapsed(tab !== 'layers')
     setInspectorCollapsed(tab !== 'node')
     setOnlinePanelOpen(tab === 'online')
+    setTasksPanelOpen(tab === 'tasks')
     if (!tab && selectedEdge) setSelectedEdgeId('')
   }
+
+  async function loadUserTasks(before = '') {
+    if (!workspaceId || userTasksLoading) return
+    setUserTasksLoading(true)
+    setUserTasksError('')
+    try {
+      const query = new URLSearchParams({
+        workspace_id: workspaceId,
+        limit: '100',
+        status: 'pending',
+      })
+      if (before) query.set('before', before)
+      const result = await api(`/api/tasks/my?${query}`)
+      const rows = Array.isArray(result) ? result : result?.items || []
+      setUserTasks((current) =>
+        before
+          ? [...current, ...rows.filter((row) => !current.some((item) => item.id === row.id))]
+          : rows,
+      )
+      setUserTasksCursor(rows.at(-1)?.id || '')
+      setUserTasksHasMore(rows.length === 100)
+    } catch (err) {
+      setUserTasksError(err.message)
+    } finally {
+      setUserTasksLoading(false)
+    }
+  }
+
+  async function openTaskDetail(taskId) {
+    const request = ++taskDetailRequest.current
+    setTaskDetailId(taskId)
+    setTaskDetail(null)
+    setTaskDetailExecutions([])
+    setTaskDetailTab('overview')
+    setTaskDetailError('')
+    setTaskDetailLoading(true)
+    try {
+      const detail = await api(`/api/tasks/${encodeURIComponent(taskId)}`)
+      if (request === taskDetailRequest.current) {
+        setTaskDetail(detail)
+        if (detail.task_type === 'input_required') {
+          try {
+            const rows = await api(
+              `/api/tasks/${encodeURIComponent(taskId)}/executions?limit=20`,
+            )
+            if (request === taskDetailRequest.current)
+              setTaskDetailExecutions(Array.isArray(rows) ? rows : rows?.items || [])
+          } catch {
+            // Task details remain available if execution history cannot load.
+          }
+        }
+      }
+    } catch (err) {
+      if (request === taskDetailRequest.current) setTaskDetailError(err.message)
+    } finally {
+      if (request === taskDetailRequest.current) setTaskDetailLoading(false)
+    }
+  }
+
+  function closeTaskDetail() {
+    taskDetailRequest.current += 1
+    setTaskDetailId('')
+    setTaskDetail(null)
+    setTaskDetailExecutions([])
+    setTaskDetailError('')
+  }
+
+  useEffect(() => {
+    if (!tasksPanelOpen) return
+    setUserTasks([])
+    setUserTasksCursor('')
+    void loadUserTasks()
+  }, [tasksPanelOpen, workspaceId, taskRevision])
 
   function selectSingleNode(nodeId) {
     setSelectedNodeIds(nodeId ? [nodeId] : [])
@@ -2004,9 +2101,16 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
                 aria-pressed={rightPanelTab === 'node'}
                 onClick={() => openRightPanel('node')}
               >
-                <Icon name="settings" size={15} /> Node settings
+                <Icon name="settings" size={15} /> Node
               </button>
             )}
+            <button
+              type="button"
+              aria-pressed={rightPanelTab === 'tasks'}
+              onClick={() => openRightPanel('tasks')}
+            >
+              <Icon name="grid" size={15} /> Tasks
+            </button>
             {selectedEdge && (
               <button
                 type="button"
@@ -2097,6 +2201,59 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
                 <p className="workflow-node-layer-empty">
                   Nodes added to the canvas will appear here.
                 </p>
+              )}
+            </div>
+          )}
+          {rightPanelTab === 'tasks' && (
+            <div className="workflow-task-list" aria-label="Tasks related to you">
+              <div className="workflow-task-list-heading">
+                <strong>Your tasks</strong>
+                <button
+                  type="button"
+                  disabled={userTasksLoading}
+                  onClick={() => {
+                    setUserTasks([])
+                    setUserTasksCursor('')
+                    void loadUserTasks()
+                  }}
+                >
+                  Refresh
+                </button>
+              </div>
+              {userTasksError && <p className="workflow-task-list-error" role="alert">{userTasksError}</p>}
+              {userTasksLoading && !userTasks.length && <p className="workflow-node-layer-empty">Loading tasks…</p>}
+              {!userTasksLoading && !userTasksError && !userTasks.length && (
+                <p className="workflow-node-layer-empty">No pending tasks assigned to you or awaiting your review.</p>
+              )}
+              {userTasks.map((task) => (
+                <button
+                  className="workflow-task-list-item"
+                  key={task.id}
+                  type="button"
+                  onClick={() => openTaskDetail(task.id)}
+                >
+                  <div className="workflow-task-list-item-heading">
+                    <strong title={task.title}>{task.title}</strong>
+                    <span className={`workspace-task-status status-${task.status}`}>
+                      {task.status.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())}
+                    </span>
+                  </div>
+                  <small>
+                    {task.assigned_to === viewportUserId ? 'Assigned to you' : 'Your review'}
+                    {' · '}
+                    {(task.task_type || 'general_task').replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())}
+                  </small>
+                </button>
+              ))}
+              {userTasksHasMore && (
+                <button
+                  className="workflow-task-list-more"
+                  type="button"
+                  disabled={userTasksLoading || !userTasksCursor}
+                  onClick={() => void loadUserTasks(userTasksCursor)}
+                >
+                  {userTasksLoading ? 'Loading…' : 'Load more tasks'}
+                </button>
               )}
             </div>
           )}
@@ -2227,6 +2384,143 @@ const WorkflowBuilder = forwardRef(function WorkflowBuilder(
           ? 'You can view this workflow, but your role does not allow changes.'
           : 'Drag nodes to reposition them. Click an output, then another node’s input, to connect steps.'}
       </div>
+      {taskDetailId && (
+        <DialogShell
+          title="Task details"
+          backdropClassName="workspace-action-backdrop task-detail-backdrop"
+          dialogClassName="workspace-action-dialog task-detail-window"
+          onClose={closeTaskDetail}
+        >
+          {taskDetailLoading ? (
+            <div className="task-window-loading" role="status">Loading task details…</div>
+          ) : taskDetailError ? (
+            <div className="task-window-loading">
+              <p className="form-alert" role="alert">{taskDetailError}</p>
+              <button className="button button-outline" type="button" onClick={() => openTaskDetail(taskDetailId)}>
+                Retry
+              </button>
+            </div>
+          ) : taskDetail && (
+            <div className="workspace-task-detail">
+              <div className="task-window-hero">
+                <div className="task-window-title">
+                  <span className="task-window-eyebrow">
+                    Workflow · Version {taskDetail.workflow_version}
+                  </span>
+                  <h3>{taskDetail.title}</h3>
+                  <span className={`workspace-task-status status-${taskDetail.status}`}>
+                    {taskDetail.status.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())}
+                  </span>
+                </div>
+              </div>
+              <div className="task-window-tabs" role="tablist" aria-label="Task details">
+                {(taskDetail.task_type === 'input_required'
+                  ? ['overview', 'executions', 'submissions']
+                  : ['overview']
+                ).map((tab) => (
+                  <button
+                    key={tab}
+                    id={`workflow-task-tab-${tab}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={taskDetailTab === tab}
+                    aria-controls="workflow-task-detail-panel"
+                    onClick={() => setTaskDetailTab(tab)}
+                  >
+                    {tab.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())}
+                    {tab === 'submissions' && <span>{taskDetail.submissions?.length || 0}</span>}
+                  </button>
+                ))}
+              </div>
+              <div
+                className="task-window-body"
+                id="workflow-task-detail-panel"
+                role="tabpanel"
+                aria-labelledby={`workflow-task-tab-${taskDetailTab}`}
+                tabIndex={0}
+              >
+                {taskDetailTab === 'overview' && (
+                  <section className="task-overview-panel">
+                    <h4>Description</h4>
+                    <p className="task-window-description">
+                      {taskDetail.description || 'No description provided.'}
+                    </p>
+                    <dl className="task-window-meta">
+                      <div><dt>Task type</dt><dd>{(taskDetail.task_type || 'general_task').replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())}</dd></div>
+                      <div><dt>Priority</dt><dd>{taskDetail.priority.replace(/\b\w/g, (letter) => letter.toUpperCase())}</dd></div>
+                      <div><dt>Due date</dt><dd>{taskDetail.due_at ? new Intl.DateTimeFormat('en-GB').format(new Date(taskDetail.due_at)) : 'No due date'}</dd></div>
+                      <div><dt>Workflow version</dt><dd>v{taskDetail.workflow_version}</dd></div>
+                      <div><dt>Created</dt><dd>{new Intl.DateTimeFormat('en-GB').format(new Date(taskDetail.created_at))}</dd></div>
+                      <div><dt>Updated</dt><dd>{new Intl.DateTimeFormat('en-GB').format(new Date(taskDetail.updated_at))}</dd></div>
+                    </dl>
+                    {taskDetail.completion_comment && (
+                      <div className="workspace-task-completion-comment">
+                        <strong>{taskDetail.task_type === 'review' ? 'Review message' : 'Completion comments'}</strong>
+                        <p>{taskDetail.completion_comment}</p>
+                      </div>
+                    )}
+                    {typeof taskDetail.decision_approved === 'boolean' && (
+                      <div className="workspace-task-completion-comment">
+                        <strong>Decision</strong>
+                        <p>{taskDetail.decision_approved ? 'Approved' : 'Rejected'}</p>
+                      </div>
+                    )}
+                    {taskDetail.task_type === 'file_upload' && (
+                      <section className="task-tools-section">
+                        <h4>Uploaded files</h4>
+                        {taskDetail.attachments?.length ? taskDetail.attachments.map((file) => (
+                          <div className="task-attachment-row" key={file.id}>
+                            <strong>{file.filename}</strong>
+                            <small>{Math.ceil(file.size / 1024)} KB</small>
+                          </div>
+                        )) : <p>No files uploaded yet.</p>}
+                      </section>
+                    )}
+                  </section>
+                )}
+                {taskDetailTab === 'executions' && (
+                  <section className="task-tools-section">
+                    <h4>Execution history</h4>
+                    {taskDetailExecutions.length ? taskDetailExecutions.map((execution) => (
+                      <div className="task-execution-row" key={execution.id}>
+                        <span>{new Intl.DateTimeFormat('en-GB', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(execution.created_at))}</span>
+                        <strong>{execution.status.replaceAll('_', ' ')}</strong>
+                      </div>
+                    )) : <p>No executions yet.</p>}
+                  </section>
+                )}
+                {taskDetailTab === 'submissions' && (
+                  <section className="task-submissions-panel">
+                    {taskDetail.submissions?.length ? taskDetail.submissions.map((submission, index) => (
+                      <div className="workspace-task-submission" key={submission.execution_id}>
+                        <div className="task-submission-heading">
+                          <strong>Submission {index + 1}</strong>
+                          <span>{submission.approved === true ? 'Approved' : submission.approved === false ? 'Changes requested' : 'Awaiting review'}</span>
+                        </div>
+                        <p>{submission.result}</p>
+                        {submission.feedback && <small>Reviewer feedback: {submission.feedback}</small>}
+                      </div>
+                    )) : <p>No submissions yet.</p>}
+                  </section>
+                )}
+                {taskDetailTab === 'overview' && (
+                  <WorkflowBuilderTaskActionForm
+                    task={taskDetail}
+                    taskRevision={taskRevision}
+                    executionRevision={executionRevision}
+                    onTaskUpdated={setTaskDetail}
+                    onViewWorkflow={onViewTaskWorkflow}
+                  />
+                )}
+              </div>
+              <div className="task-window-footer">
+                <small>Revision {taskDetail.revision}</small>
+                <button className="button button-subtle button-compact" type="button" onClick={closeTaskDetail}>Done</button>
+              </div>
+            </div>
+          )}
+        </DialogShell>
+      )}
       {shortcutHelpOpen && (
         <DialogShell
           title="Shortcut Help"
