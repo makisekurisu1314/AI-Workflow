@@ -218,6 +218,7 @@ impl CredentialRepository for MongoCredentialRepository {
                         "bearer_token"
                     }
                     crate::modules::credential::domain::CredentialKind::ApiKey => "api_key",
+                    crate::modules::credential::domain::CredentialKind::Trello => "trello",
                 },
             );
         }

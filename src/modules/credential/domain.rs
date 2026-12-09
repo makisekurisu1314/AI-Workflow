@@ -8,6 +8,29 @@ use serde::{Deserialize, Serialize};
 pub enum CredentialKind {
     BearerToken,
     ApiKey,
+    Trello,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TrelloSecret {
+    pub api_key: String,
+    pub user_token: String,
+}
+
+impl TrelloSecret {
+    pub fn parse(secret: &str) -> Option<Self> {
+        let value: Self = serde_json::from_str(secret).ok()?;
+        let valid = [&value.api_key, &value.user_token]
+            .into_iter()
+            .all(|field| {
+                !field.is_empty()
+                    && field.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~')
+                    })
+            });
+        valid.then_some(value)
+    }
 }
 
 #[derive(Default)]
@@ -102,6 +125,16 @@ pub fn compatible(
     id: CredentialId,
     kind: CredentialKind,
 ) -> bool {
+    compatible_or_retain(workflow, types, id, kind, |_, _| false)
+}
+
+pub(crate) fn compatible_or_retain(
+    workflow: &crate::modules::workflow::domain::Workflow,
+    types: &[crate::modules::node_catalog::domain::node_type::NodeType],
+    id: CredentialId,
+    kind: CredentialKind,
+    retain: impl Fn(&crate::modules::workflow::domain::Node, &str) -> bool,
+) -> bool {
     use crate::modules::node_catalog::domain::node_type::ExecutionDefinition;
     workflow.nodes.iter().all(|node| {
         let definition = types.iter().find(|item| {
@@ -120,6 +153,10 @@ pub fn compatible(
             .get(field)
             .and_then(serde_json::Value::as_str)
             .and_then(|value| value.parse::<CredentialId>().ok());
-        referenced != Some(id) || injection.kind() == kind
+        referenced != Some(id)
+            || injection.kind() == kind
+            || (kind == CredentialKind::BearerToken
+                && injection.kind() == CredentialKind::Trello
+                && retain(node, field))
     })
 }

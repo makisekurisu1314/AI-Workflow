@@ -16,6 +16,7 @@ impl CredentialCipher {
         let kind = match kind {
             CredentialKind::BearerToken => "bearer_token",
             CredentialKind::ApiKey => "api_key",
+            CredentialKind::Trello => "trello",
         };
         format!("credential:v1:{workspace}:{id}:{kind}")
     }

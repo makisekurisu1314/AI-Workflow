@@ -1,0 +1,3 @@
+Test suite,Command,Passed,Failed,Skipped,Run date
+Rust backend unit tests,cargo test --offline,16,0,0,2026-12-09
+Frontend automated tests,pnpm test,99,0,0,2026-12-09

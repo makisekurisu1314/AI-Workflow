@@ -31,9 +31,9 @@ const credentialServices = {
     prefix: 'HubSpot:',
   },
   trello: {
-    label: 'Trello access token',
-    kind: 'bearer_token',
-    secretLabel: 'Access token',
+    label: 'Trello',
+    kind: 'trello',
+    secretLabel: 'User Token',
     prefix: 'Trello:',
   },
   zoho: {
@@ -69,6 +69,7 @@ export default function WorkspaceCredentials({ workspaceId, canManage, liveRevis
   const [service, setService] = useState('discord')
   const [name, setName] = useState('')
   const [secret, setSecret] = useState('')
+  const [trelloApiKey, setTrelloApiKey] = useState('')
   const [aiName, setAiName] = useState('')
   const [aiProviderId, setAiProviderId] = useState('')
   const [aiModel, setAiModel] = useState('')
@@ -182,10 +183,17 @@ export default function WorkspaceCredentials({ workspaceId, canManage, liveRevis
         `/api/workspaces/${encodeURIComponent(workspaceId)}/credentials`,
         {
           method: 'POST',
-          body: JSON.stringify({ name: savedName, kind: config.kind, secret }),
+          body: JSON.stringify({
+            name: savedName,
+            kind: config.kind,
+            secret: service === 'trello'
+              ? JSON.stringify({ api_key: trelloApiKey.trim(), user_token: secret.trim() })
+              : secret,
+          }),
         },
       )
       setSecret('')
+      setTrelloApiKey('')
       setName('')
       setNotice(
         `${config.label} saved securely. Choose it in the matching workflow node.`,
@@ -454,6 +462,7 @@ export default function WorkspaceCredentials({ workspaceId, canManage, liveRevis
                 onChange={(event) => {
                   setService(event.target.value)
                   setSecret('')
+                  setTrelloApiKey('')
                 }}
               >
                 {services.map(([value, config]) => (
@@ -471,6 +480,18 @@ export default function WorkspaceCredentials({ workspaceId, canManage, liveRevis
                 placeholder="For example, Operations account"
               />
             </label>
+            {service === 'trello' && (
+              <label className="form-field">
+                API Key
+                <input className="form-control"
+                  required
+                  type="password"
+                  autoComplete="new-password"
+                  value={trelloApiKey}
+                  onChange={(event) => setTrelloApiKey(event.target.value)}
+                />
+              </label>
+            )}
             <label className="form-field">
               {credentialServices[service].secretLabel}
               <input className="form-control"
@@ -481,7 +502,7 @@ export default function WorkspaceCredentials({ workspaceId, canManage, liveRevis
                 onChange={(event) => setSecret(event.target.value)}
               />
             </label>
-            <button className="button button-primary" disabled={saving || !secret.trim()}>
+            <button className="button button-primary" disabled={saving || !secret.trim() || (service === 'trello' && !trelloApiKey.trim())}>
               {saving ? 'Saving...' : 'Save connection'}
             </button>
           </form>
@@ -793,10 +814,8 @@ export default function WorkspaceCredentials({ workspaceId, canManage, liveRevis
         </p>
       )}
       <p className="muted credentials-help">
-        Tokens are encrypted when saved and never shown again. Discord uses an
-        API key connection; GitHub, ntfy, and AI provider keys use bearer token
-        credentials. AI workflow nodes select a saved AI connection, while other
-        service nodes select their saved token.
+        Credentials are encrypted when saved. Select your saved connection in
+        the node settings.
       </p>
       {credentialToDelete && (
         <ConfirmationDialog title="Delete connection?" busy={Boolean(deletingId)} error={error}

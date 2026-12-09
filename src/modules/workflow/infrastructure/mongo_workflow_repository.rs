@@ -305,6 +305,26 @@ impl MongoWorkflowRepository {
         Err(WorkflowRepositoryError::Storage)
     }
 
+    async fn previous_draft(
+        &self,
+        workflow: &Workflow,
+        session: &mut ClientSession,
+    ) -> Result<Workflow, WorkflowRepositoryError> {
+        self.collection
+            .find_one(doc! {
+                "id": Self::value(&workflow.id)?,
+                "workspace_id": Self::value(&workflow.workspace_id)?,
+                "deleted": false,
+                "status": "draft",
+                "revision": workflow.revision,
+            })
+            .session(&mut *session)
+            .await
+            .map_err(storage)?
+            .map(WorkflowDocument::into_domain)
+            .ok_or(WorkflowRepositoryError::Conflict)
+    }
+
     pub(super) async fn validate_snapshot(
         &self,
         workflow: &Workflow,
@@ -346,26 +366,14 @@ impl MongoWorkflowRepository {
         }
         let ids = crate::modules::credential::domain::references(workflow, &types)
             .map_err(WorkflowRepositoryError::NodeSettings)?;
+        let mut previous = None;
         if credential_policy != SnapshotCredentialPolicy::CheckAtExecution
             && !ids.is_empty()
             && !workspace.can(actor, WorkspacePermission::UseCredentials)
         {
             let retained = if credential_policy == SnapshotCredentialPolicy::RetainDraftBindings {
                 // Compare with the exact draft revision inside the write transaction.
-                let previous = self
-                    .collection
-                    .find_one(doc! {
-                        "id": Self::value(&workflow.id)?,
-                        "workspace_id": Self::value(&workflow.workspace_id)?,
-                        "deleted": false,
-                        "status": "draft",
-                        "revision": workflow.revision,
-                    })
-                    .session(&mut *session)
-                    .await
-                    .map_err(storage)?
-                    .ok_or(WorkflowRepositoryError::Conflict)?
-                    .into_domain();
+                let previous = previous.insert(self.previous_draft(workflow, session).await?);
                 workflow.nodes.iter().all(|node| {
                     crate::modules::credential::domain::credential_field(node, &types)
                         .filter(|field| node.setting.contains_key(*field))
@@ -394,9 +402,34 @@ impl MongoWorkflowRepository {
                 id,
                 credential.kind,
             ) {
-                return Err(WorkflowRepositoryError::InvalidGraph(
-                    "Credential type does not match HTTP injection",
-                ));
+                // Let editors replace old Trello bindings one node at a time.
+                // Complete snapshots still require a valid connection on every node.
+                let retained = if !complete
+                    && credential_policy == SnapshotCredentialPolicy::RetainDraftBindings
+                    && credential.kind == crate::modules::credential::domain::CredentialKind::BearerToken
+                {
+                    if previous.is_none() {
+                        previous = Some(self.previous_draft(workflow, session).await?);
+                    }
+                    crate::modules::credential::domain::compatible_or_retain(
+                        workflow,
+                        &types,
+                        id,
+                        credential.kind,
+                        |node, field| {
+                            previous.as_ref().is_some_and(|draft| {
+                                retains_credential_binding(&draft.nodes, node, field)
+                            })
+                        },
+                    )
+                } else {
+                    false
+                };
+                if !retained {
+                    return Err(WorkflowRepositoryError::InvalidGraph(
+                        "Credential type does not match HTTP injection",
+                    ));
+                }
             }
             credential_ids.push(id.to_string());
         }

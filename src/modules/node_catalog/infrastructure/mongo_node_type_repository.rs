@@ -1,7 +1,11 @@
 use crate::modules::workspace::infrastructure::bson_models::WorkspaceDocument;
 use crate::modules::{
     node_catalog::{
-        application::node_type_repository::NodeTypeRepository, domain::node_type::NodeType,
+        application::node_type_repository::NodeTypeRepository,
+        domain::{
+            http::CredentialInjection,
+            node_type::{ExecutionDefinition, NodeType},
+        },
     },
     workflow::application::workflow_repository::WorkflowRepositoryError,
 };
@@ -17,7 +21,7 @@ pub struct MongoNodeTypeRepository {
     database: Database,
 }
 
-fn presentation_update(existing: &NodeType, desired: &NodeType) -> Option<NodeType> {
+fn builtin_update(existing: &NodeType, desired: &NodeType) -> Option<NodeType> {
     if existing.fields.len() != desired.fields.len()
         || existing.inputs.len() != desired.inputs.len()
         || existing.outputs.len() != desired.outputs.len()
@@ -60,6 +64,23 @@ fn presentation_update(existing: &NodeType, desired: &NodeType) -> Option<NodeTy
         output.description = target.description.clone();
     }
 
+    // Repair the shipped Trello v1 definitions so existing workflows can rebind
+    // credentials without replacing nodes or changing their version references.
+    if updated.builtin && updated.version == 1 && updated.node_type.starts_with("trello_") {
+        if let (
+            Some(ExecutionDefinition::Http {
+                credential_injection: injection @ Some(CredentialInjection::Bearer),
+                ..
+            }),
+            Some(ExecutionDefinition::Http {
+                credential_injection: Some(CredentialInjection::Trello),
+                ..
+            }),
+        ) = (&mut updated.execution, &desired.execution)
+        {
+            *injection = Some(CredentialInjection::Trello);
+        }
+    }
     (updated == *desired).then_some(updated)
 }
 
@@ -106,7 +127,7 @@ impl MongoNodeTypeRepository {
                 }
                 Some(stored) if stored == *definition => {}
                 Some(stored) => {
-                    let Some(updated) = presentation_update(&stored, definition) else {
+                    let Some(updated) = builtin_update(&stored, definition) else {
                         return Err(mongodb::error::Error::custom(format!(
                             "System node {} version {} changed outside its presentation metadata; use a new version",
                             definition.node_type, definition.version

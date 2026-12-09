@@ -27,6 +27,7 @@ pub enum JsonTemplate {
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CredentialInjection {
     Bearer,
+    Trello,
     ApiKey {
         header: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -38,12 +39,13 @@ impl CredentialInjection {
     pub fn kind(&self) -> CredentialKind {
         match self {
             Self::Bearer => CredentialKind::BearerToken,
+            Self::Trello => CredentialKind::Trello,
             Self::ApiKey { .. } => CredentialKind::ApiKey,
         }
     }
     pub(crate) fn header(&self) -> &str {
         match self {
-            Self::Bearer => "authorization",
+            Self::Bearer | Self::Trello => "authorization",
             Self::ApiKey { header, .. } => header,
         }
     }
@@ -293,6 +295,11 @@ pub fn validate(
         }
     }
     if let Some(injection) = credential_injection {
+        if matches!(injection, CredentialInjection::Trello)
+            && (url_field.is_some() || url != "https://api.trello.com")
+        {
+            return Err("Trello credentials require the fixed Trello API URL");
+        }
         if let CredentialInjection::ApiKey {
             prefix: Some(prefix),
             ..

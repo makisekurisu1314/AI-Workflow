@@ -30,7 +30,7 @@
       },
       "headers": { "accept": { "source": "literal", "value": "application/json" } },
       "body": null,
-      "credential_injection": { "mode": "bearer" },
+      "credential_injection": { "mode": "trello" },
       "response": {
         "card_id": { "source": "json", "pointer": "/id" },
         "card_url": { "source": "json", "pointer": "/url" },

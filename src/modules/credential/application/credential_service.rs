@@ -6,7 +6,7 @@ use crate::{
         },
         credential::{
             application::credential_repository::{CredentialChange, CredentialError as Error},
-            domain::{Credential, CredentialKind},
+            domain::{Credential, CredentialKind, TrelloSecret},
         },
         workspace::domain::WorkspacePermission,
     },
@@ -116,6 +116,9 @@ impl CredentialService {
     ) -> Result<Credential, Error> {
         Self::authorize(s, workspace, actor, true).await?;
         Self::input(&name, Some(&secret))?;
+        if kind == CredentialKind::Trello && TrelloSecret::parse(&secret).is_none() {
+            return Err(Error::InvalidInput);
+        }
         let id = CredentialId::new();
         let encrypted = s
             .credential_cipher
@@ -175,6 +178,9 @@ impl CredentialService {
         }
         let mut fields = vec!["name"];
         let encrypted = if let Some(secret) = secret {
+            if current.kind == CredentialKind::Trello && TrelloSecret::parse(&secret).is_none() {
+                return Err(Error::InvalidInput);
+            }
             fields.push("secret");
             Some(
                 s.credential_cipher

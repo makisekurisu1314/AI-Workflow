@@ -19,7 +19,7 @@
       "path": [{ "source": "literal", "value": "1" }, { "source": "literal", "value": "cards" }, { "source": "setting", "field": "card_id" }],
       "query": { "idList": { "source": "setting", "field": "list_id" } },
       "headers": { "accept": { "source": "literal", "value": "application/json" } }, "body": null,
-      "credential_injection": { "mode": "bearer" },
+      "credential_injection": { "mode": "trello" },
       "response": { "card_id": { "source": "json", "pointer": "/id" }, "card_url": { "source": "json", "pointer": "/url" }, "list_id": { "source": "json", "pointer": "/idList" } },
       "success_statuses": [200], "max_response_bytes": 65536, "credential_field": "connection", "timeout_seconds": 30, "max_retries": 0
     },

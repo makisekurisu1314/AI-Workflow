@@ -22,7 +22,7 @@
       ],
       "query": { "text": { "source": "setting", "field": "text" } },
       "headers": { "accept": { "source": "literal", "value": "application/json" } }, "body": null,
-      "credential_injection": { "mode": "bearer" },
+      "credential_injection": { "mode": "trello" },
       "response": { "comment_id": { "source": "json", "pointer": "/id" }, "comment_text": { "source": "json", "pointer": "/data/text" } },
       "success_statuses": [200], "max_response_bytes": 65536, "credential_field": "connection", "timeout_seconds": 30, "max_retries": 0
     },

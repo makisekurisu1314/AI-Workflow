@@ -19,7 +19,7 @@
       "path": [{ "source": "literal", "value": "1" }, { "source": "literal", "value": "cards" }, { "source": "setting", "field": "card_id" }, { "source": "literal", "value": "checklists" }],
       "query": { "name": { "source": "setting", "field": "name" } },
       "headers": { "accept": { "source": "literal", "value": "application/json" } }, "body": null,
-      "credential_injection": { "mode": "bearer" },
+      "credential_injection": { "mode": "trello" },
       "response": { "checklist_id": { "source": "json", "pointer": "/id" }, "checklist_name": { "source": "json", "pointer": "/name" } },
       "success_statuses": [200], "max_response_bytes": 65536, "credential_field": "connection", "timeout_seconds": 30, "max_retries": 0
     },

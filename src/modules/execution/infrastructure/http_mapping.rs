@@ -196,6 +196,16 @@ pub fn prepare(
             }
             let text = match injection {
                 CredentialInjection::Bearer => format!("Bearer {}", material.secret),
+                CredentialInjection::Trello => {
+                    let secret = crate::modules::credential::domain::TrelloSecret::parse(
+                        &material.secret,
+                    )
+                    .ok_or("Invalid Trello credential material")?;
+                    format!(
+                        "OAuth oauth_consumer_key=\"{}\", oauth_token=\"{}\"",
+                        secret.api_key, secret.user_token
+                    )
+                }
                 CredentialInjection::ApiKey { prefix, .. } => {
                     format!("{}{}", prefix.as_deref().unwrap_or(""), material.secret)
                 }

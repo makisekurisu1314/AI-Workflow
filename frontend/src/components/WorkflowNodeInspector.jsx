@@ -276,7 +276,8 @@ export function WorkflowNodeInspector({
       return
     }
     const controller = new AbortController()
-    const kind = credentialMode === 'api_key' ? 'api_key' : 'bearer_token'
+    const kind = { api_key: 'api_key', bearer: 'bearer_token', trello: 'trello' }[credentialMode]
+    if (!kind) return
     setCredentials([])
     setCredentialsError('')
     listById(
@@ -310,12 +311,11 @@ export function WorkflowNodeInspector({
               ? 'microsoft'
               : node?.node_type?.startsWith('hubspot_')
                 ? 'HubSpot:'
-                : node?.node_type?.startsWith('trello_')
-                  ? 'Trello:'
-                  : node?.node_type?.startsWith('zoho_')
-                    ? 'Zoho:'
-                    : ''
+                : node?.node_type?.startsWith('zoho_')
+                  ? 'Zoho:'
+                  : ''
   const taggedCredentials = credentials.filter((credential) => {
+    if (credentialMode === 'trello') return credential.kind === 'trello'
     if (!nodeService) return true
     if (nodeService === 'Discord:') return credential.kind === 'api_key'
     if (nodeService === 'Zoho:')
@@ -331,7 +331,7 @@ export function WorkflowNodeInspector({
         (nodeService === 'GitHub:' && credential.oauth?.provider === 'github'))
     )
   })
-  const matchingCredentials = nodeService
+  const matchingCredentials = nodeService || credentialMode === 'trello'
     ? taggedCredentials
     : credentials.filter((credential) => credential.kind === 'bearer_token')
   const activeAiConnections = aiConnections.filter(
