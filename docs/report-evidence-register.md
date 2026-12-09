@@ -27,6 +27,9 @@ This register maps the Chapter 1 project objectives and Chapter 3 non-functional
 - [Queue prediction validation](queue-prediction-validation.json): 48 execution records and 20 burst comparisons.
 - [Current automated test summary](evidence/current-automated-test-results.pdf): 16 Rust backend unit tests and 99 frontend automated tests passed on 9 December 2026.
 - [Printable validation graphs](evidence/test-evidence-graphs.pdf): execution outcomes, concurrent execution timings, queue prediction error, and AI integration checks from retained validation records.
+- [Live NFR chart data](evidence/nfr-charts/nfr-chart-data.csv): measured values for NFR-01, NFR-02, NFR-03, and NFR-05, with the [Python generator](evidence/generate_nfr_charts.py), [NFR-01 chart](evidence/nfr-charts/nfr-01-reliability.svg), [NFR-02 chart](evidence/nfr-charts/nfr-02-availability.svg), [NFR-03 chart](evidence/nfr-charts/nfr-03-maintainability.svg), and [NFR-05 chart](evidence/nfr-charts/nfr-05-scalability.svg). NFR-04 uses module-structure screenshots.
+- [Live NFR validation details](evidence/nfr-live-validation-2026-12-10.md): concise results, method, and links to retained per-execution records.
+- [Live NFR data](evidence/nfr-live-validation-2026-12-10.json): sanitized execution IDs, node outcomes, restart timing, and concurrency counts. No credentials or access tokens are included.
 
 ## Screenshot and Test Record Naming
 

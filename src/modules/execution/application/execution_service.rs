@@ -158,7 +158,7 @@ impl ExecutionService {
         }
         Self::validate_input(&request_key, &input)?;
         s.execution_repository
-            .start(
+            .start_with_conflict_retry(
                 workflow,
                 actor,
                 crate::modules::execution::domain::execution::ExecutionSource::Draft {
@@ -236,7 +236,7 @@ impl ExecutionService {
         }
         Self::validate_input(&request_key, &input)?;
         s.execution_repository
-            .start(
+            .start_with_conflict_retry(
                 workflow,
                 actor,
                 crate::modules::execution::domain::execution::ExecutionSource::Published(version),
@@ -266,7 +266,7 @@ impl ExecutionService {
             return Err(Error::InvalidInput);
         }
         s.execution_repository
-            .start(
+            .start_with_conflict_retry(
                 original.workflow_id,
                 actor,
                 crate::modules::execution::domain::execution::ExecutionSource::Retry {

@@ -9,6 +9,24 @@ use crate::{
 };
 use async_trait::async_trait;
 use serde_json::{Map, Value};
+use std::{
+    sync::atomic::{AtomicU64, Ordering},
+    time::Duration,
+};
+
+static START_RETRY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+fn start_retry_delay(request_key: &str, attempt: u32) -> Duration {
+    let backoff_ms = 25_u64.saturating_mul(1_u64 << attempt.min(5));
+    let sequence = START_RETRY_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let key_hash = request_key
+        .bytes()
+        .fold(sequence ^ 0x9e37_79b9_7f4a_7c15, |hash, byte| {
+            hash.wrapping_mul(0x100_0000_01b3) ^ u64::from(byte)
+        });
+    let jitter_ms = key_hash % (backoff_ms / 2 + 1);
+    Duration::from_millis(backoff_ms + jitter_ms)
+}
 
 pub struct ExecutionJob {
     pub execution: Execution,
@@ -102,6 +120,43 @@ pub trait ExecutionRepository: Send + Sync {
         input: Map<String, Value>,
         event: AuditEvent,
     ) -> Result<Execution, ExecutionError>;
+    async fn start_with_conflict_retry(
+        &self,
+        workflow: WorkflowId,
+        actor: UserId,
+        source: crate::modules::execution::domain::execution::ExecutionSource,
+        task: Option<(TaskId, i64)>,
+        request_key: String,
+        entry_node_id: Option<crate::shared::types::id::NodeId>,
+        input: Map<String, Value>,
+        event: AuditEvent,
+    ) -> Result<Execution, ExecutionError> {
+        const MAX_ATTEMPTS: u32 = 16;
+
+        for attempt in 0..MAX_ATTEMPTS {
+            let result = self
+                .start(
+                    workflow,
+                    actor,
+                    source.clone(),
+                    task,
+                    request_key.clone(),
+                    entry_node_id,
+                    input.clone(),
+                    event.clone(),
+                )
+                .await;
+
+            match result {
+                Err(ExecutionError::Conflict) if attempt + 1 < MAX_ATTEMPTS => {
+                    tokio::time::sleep(start_retry_delay(&request_key, attempt)).await;
+                }
+                result => return result,
+            }
+        }
+
+        unreachable!()
+    }
     async fn get(&self, id: ExecutionId, actor: UserId) -> Result<Execution, ExecutionError>;
     async fn list(
         &self,

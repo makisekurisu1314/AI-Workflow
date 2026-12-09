@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="520" viewBox="0 0 1000 520" font-family="Arial, Helvetica, sans-serif">
+<rect width="100%" height="100%" fill="#ffffff" />
+<text x="56" y="58" fill="#16324f" font-size="28" font-weight="bold" text-anchor="start">NFR-01 Reliability</text>
+<text x="56" y="88" fill="#66727e" font-size="14" font-weight="normal" text-anchor="start">Observed workflow executions and required minimum · 20 requests</text>
+<line x1="300.0" y1="165" x2="300.0" y2="415" stroke="#e8edf1" stroke-width="1" />
+<text x="300.0" y="440" fill="#66727e" font-size="12" font-weight="normal" text-anchor="middle">0</text>
+<line x1="447.5" y1="165" x2="447.5" y2="415" stroke="#e8edf1" stroke-width="1" />
+<text x="447.5" y="440" fill="#66727e" font-size="12" font-weight="normal" text-anchor="middle">5</text>
+<line x1="595.0" y1="165" x2="595.0" y2="415" stroke="#e8edf1" stroke-width="1" />
+<text x="595.0" y="440" fill="#66727e" font-size="12" font-weight="normal" text-anchor="middle">10</text>
+<line x1="742.5" y1="165" x2="742.5" y2="415" stroke="#e8edf1" stroke-width="1" />
+<text x="742.5" y="440" fill="#66727e" font-size="12" font-weight="normal" text-anchor="middle">15</text>
+<line x1="890.0" y1="165" x2="890.0" y2="415" stroke="#e8edf1" stroke-width="1" />
+<text x="890.0" y="440" fill="#66727e" font-size="12" font-weight="normal" text-anchor="middle">20</text>
+<text x="56" y="219" fill="#1f2933" font-size="16" font-weight="normal" text-anchor="start">Required minimum</text>
+<rect x="300" y="197" width="590.00" height="30" rx="4" fill="#e8edf1" />
+<rect x="300" y="197" width="560.50" height="30" rx="4" fill="#3977a8" />
+<text x="908" y="219" fill="#3977a8" font-size="16" font-weight="bold" text-anchor="start">19/20</text>
+<text x="56" y="301" fill="#1f2933" font-size="16" font-weight="normal" text-anchor="start">Completed executions</text>
+<rect x="300" y="279" width="590.00" height="30" rx="4" fill="#e8edf1" />
+<rect x="300" y="279" width="590.00" height="30" rx="4" fill="#25805d" />
+<text x="908" y="301" fill="#25805d" font-size="16" font-weight="bold" text-anchor="start">20/20</text>
+<text x="56" y="383" fill="#1f2933" font-size="16" font-weight="normal" text-anchor="start">Correct recorded outputs</text>
+<rect x="300" y="361" width="590.00" height="30" rx="4" fill="#e8edf1" />
+<rect x="300" y="361" width="590.00" height="30" rx="4" fill="#25805d" />
+<text x="908" y="383" fill="#25805d" font-size="16" font-weight="bold" text-anchor="start">20/20</text>
+<text x="56" y="477" fill="#16324f" font-size="15" font-weight="bold" text-anchor="start">Result: 20/20 completed with the expected output; minimum required was 19/20.</text>
+</svg>

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="640" viewBox="0 0 1000 640" font-family="Arial, Helvetica, sans-serif">
+<rect width="100%" height="100%" fill="#ffffff" />
+<text x="56" y="58" fill="#16324f" font-size="28" font-weight="bold" text-anchor="start">NFR-05 Scalability</text>
+<text x="56" y="88" fill="#66727e" font-size="14" font-weight="normal" text-anchor="start">Initial concurrency run compared with the measured retest after the conflict-retry fix</text>
+<text x="56" y="145" fill="#16324f" font-size="17" font-weight="bold" text-anchor="start">Time to create and complete all 20 unique runs</text>
+<line x1="270.0" y1="188" x2="270.0" y2="438" stroke="#e8edf1" stroke-width="1" />
+<text x="270.0" y="463" fill="#66727e" font-size="12" font-weight="normal" text-anchor="middle">0s</text>
+<line x1="350.0" y1="188" x2="350.0" y2="438" stroke="#e8edf1" stroke-width="1" />
+<text x="350.0" y="463" fill="#66727e" font-size="12" font-weight="normal" text-anchor="middle">30s</text>
+<line x1="430.0" y1="188" x2="430.0" y2="438" stroke="#e8edf1" stroke-width="1" />
+<text x="430.0" y="463" fill="#66727e" font-size="12" font-weight="normal" text-anchor="middle">60s</text>
+<line x1="510.0" y1="188" x2="510.0" y2="438" stroke="#e8edf1" stroke-width="1" />
+<text x="510.0" y="463" fill="#66727e" font-size="12" font-weight="normal" text-anchor="middle">90s</text>
+<line x1="590.0" y1="188" x2="590.0" y2="438" stroke="#e8edf1" stroke-width="1" />
+<text x="590.0" y="463" fill="#66727e" font-size="12" font-weight="normal" text-anchor="middle">120s</text>
+<line x1="670.0" y1="188" x2="670.0" y2="438" stroke="#e8edf1" stroke-width="1" />
+<text x="670.0" y="463" fill="#66727e" font-size="12" font-weight="normal" text-anchor="middle">150s</text>
+<line x1="750.0" y1="188" x2="750.0" y2="438" stroke="#e8edf1" stroke-width="1" />
+<text x="750.0" y="463" fill="#66727e" font-size="12" font-weight="normal" text-anchor="middle">180s</text>
+<text x="56" y="237" fill="#1f2933" font-size="15" font-weight="normal" text-anchor="start">Initial run + replay</text>
+<rect x="270" y="216" width="480.00" height="28" rx="4" fill="#e8edf1" />
+<rect x="270" y="216" width="413.21" height="28" rx="4" fill="#b54646" />
+<text x="764" y="236" fill="#b54646" font-size="15" font-weight="bold" text-anchor="start">154.95s</text>
+<text x="56" y="297" fill="#1f2933" font-size="15" font-weight="normal" text-anchor="start">Retest</text>
+<rect x="270" y="276" width="480.00" height="28" rx="4" fill="#e8edf1" />
+<rect x="270" y="276" width="15.29" height="28" rx="4" fill="#25805d" />
+<text x="764" y="296" fill="#25805d" font-size="15" font-weight="bold" text-anchor="start">5.73s</text>
+<line x1="430.0" y1="180" x2="430.0" y2="338" stroke="#16324f" stroke-width="2" stroke-dasharray="6 5" />
+<text x="438.0" y="338" fill="#16324f" font-size="12" font-weight="bold" text-anchor="start">60s limit</text>
+<text x="56" y="400" fill="#16324f" font-size="17" font-weight="bold" text-anchor="start">HTTP request outcomes</text>
+<text x="56" y="448" fill="#1f2933" font-size="15" font-weight="normal" text-anchor="start">Initial burst</text>
+<rect x="270" y="427" width="240.00" height="28" rx="4" fill="#25805d" />
+<rect x="510.0" y="427" width="240.00" height="28" rx="4" fill="#b54646" />
+<text x="764" y="447" fill="#1f2933" font-size="14" font-weight="bold" text-anchor="start">10 accepted · 10 conflicts</text>
+<text x="56" y="513" fill="#1f2933" font-size="15" font-weight="normal" text-anchor="start">Retest</text>
+<rect x="270" y="492" width="480.00" height="28" rx="4" fill="#25805d" />
+<text x="764" y="512" fill="#1f2933" font-size="14" font-weight="bold" text-anchor="start">20 accepted · 0 conflicts</text>
+<text x="56" y="592" fill="#66727e" font-size="13" font-weight="normal" text-anchor="start">Initial duration includes the delayed replay; retest is a fresh burst. Both used 20 unique requests.</text>
+</svg>

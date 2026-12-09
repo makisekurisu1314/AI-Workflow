@@ -205,7 +205,7 @@ impl MongoTriggerRepository {
             id: Some(status.run_as.to_string()),
         });
         self.execution
-            .start(
+            .start_with_conflict_retry(
                 activation.workflow_id,
                 status.run_as,
                 ExecutionSource::Triggered {
